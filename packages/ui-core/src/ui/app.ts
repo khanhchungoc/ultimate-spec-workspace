@@ -36,6 +36,7 @@ import {
   collectKnownPaths,
   deleteFolder,
   findBlockIndex,
+  opensAsSpecs,
   findBookmark,
   makeTextHint,
   moveBookmark,
@@ -216,9 +217,12 @@ import { wantsNewTab } from './contextMenu.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
+import { headingSections } from '../specFile.ts';
 import { createSpecSource } from '../specSource.ts';
-import { ALL_SPECS, BOARD_VIEW_PATH, ancestorsOf, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
+import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
+import { collectTreeFilePaths } from './fileActivity.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
@@ -1214,11 +1218,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ? (scope: string) => void adapter.openInNewTab!(BOARD_VIEW_PATH, scope)
     : undefined;
 
-  /** The sidebar changed to Specs: Home gives way to the full board. An open file stays. */
-  function showBoardFromHome() {
-    if (startupSettled && !activePath && document.visibilityState !== 'hidden') openBoardView(ALL_SPECS);
-  }
-
   function destroyBoardPage() {
     if (!activeBoardPage) return;
     savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
@@ -1260,15 +1259,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         data,
         {
           // Same tab, so that Back returns to the board.
-          openFile: (path) => void loadFile(path),
-          openVisuals: (path) => {
-            const visuals = boardVisuals.get(path);
-            if (!visuals) return;
+          openFile: (path, heading) => void loadFile(path, heading),
+          openVisuals: (key) => {
+            const visuals = boardVisuals.get(key);
+            const path = boardModel?.items.get(key)?.path;
+            if (!visuals || !path) return;
             linkController.preview(path, visualsMarkdown(visuals));
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
           },
           openScope: openBoardView,
-          openFileInNewTab: adapter.openInNewTab ? (path) => void adapter.openInNewTab!(path) : undefined,
+          openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
           openScopeInNewTab: openBoardInNewTab,
           copyPath: (path) => void adapter.copyToClipboard(path, path),
           onSortChange: (specSort) => saveSpecSetting({ specSort }),
@@ -1286,12 +1286,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       );
     }
+    renderBoardFolder();
     scheduleStickyUpdate();
   }
 
   /** The Board and the path of an open spec need the specs. Home needs to know if there are any. */
   const showsSpecs = () =>
-    activePath === BOARD_VIEW_PATH || !activePath || (settings.sidebarMode === 'specs' && isMarkdownFile(activePath));
+    activePath === BOARD_VIEW_PATH || !activePath || isMarkdownFile(activePath);
 
   function showCurrentSpecs() {
     if (!specSource) return;
@@ -1307,11 +1308,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function refreshSpecs() {
-    if (!specSource || treeStale || !showsSpecs()) return;
+    // Before the first file list, an empty result would look like "the item on the board is gone".
+    if (!specSource || treeStale || !lastTreeFetchMs || !showsSpecs()) return;
     const seq = ++boardSeq;
     let items: SpecItem[];
     try {
-      items = await specSource.load(knownFiles.filter(isMarkdownFile).sort(), settings.specFolders);
+      const root = settings.specFolders?.roots?.[0];
+      if (root && knownPaths.size > 0 && isFolderGone(root, knownPaths, new Set(knownLazyDirs))) {
+        saveSpecSetting({ specFolders: { ...settings.specFolders, roots: [] } });
+        fileBrowser.setSpecState?.(settings);
+      }
+      items = await specSource.load(await boardPaths(), settings.specFolders);
     } catch {
       if (seq === boardSeq) specsFailed();
       return;
@@ -1321,14 +1328,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (items === boardItems && statuses === boardStatuses) return;
     const hadSpecs = Boolean(boardItems?.length);
     const known = new Set(knownFiles);
+    for (const item of items) if (item.path) known.add(item.path);
     const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
     if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
     boardDeleted = gone;
     if (items !== boardItems) {
       const visuals = new Map<string, SpecVisual[]>();
-      for (const { path } of items) {
-        const found = path ? findSpecVisuals(specSource.textOf(path) ?? '', path) : [];
-        if (found.length > 0) visuals.set(path!, found);
+      /** Items inside one file share its sections. */
+      const sections = new Map<string, Map<string, string>>();
+      for (const { key, path, heading, row } of items) {
+        // A table row has no section of its own.
+        if (!path || row) continue;
+        let text = specSource.textOf(path) ?? '';
+        if (heading !== null) {
+          let found = sections.get(path);
+          if (!found) sections.set(path, (found = headingSections(text)));
+          text = found.get(heading) ?? '';
+        }
+        const found = findSpecVisuals(text, path);
+        if (found.length > 0) visuals.set(key, found);
       }
       boardVisuals = visuals;
     }
@@ -1336,10 +1354,50 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     boardStatuses = statuses;
     boardModel = buildSpecModel([...items, ...boardDeleted], settings.specStatuses);
     boardFailed = false;
+    // The item on the board is outside the picked folder, or gone.
+    if (boardScope !== ALL_SPECS && !boardModel.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
     scheduleStickyUpdate();
     updateNavUi();
+  }
+
+  /** The Markdown files of the workspace, plus those of a picked folder that is not read yet. */
+  async function boardPaths(): Promise<string[]> {
+    const paths = knownFiles.filter(isMarkdownFile);
+    const root = settings.specFolders?.roots?.[0];
+    if (root && adapter.listDir && isInLazy(root, new Set(knownLazyDirs))) {
+      const inside = await readFolderTree((dir) => adapter.listDir!(dir), root);
+      for (const path of collectTreeFilePaths(inside)) if (isMarkdownFile(path)) paths.push(path);
+    }
+    return [...new Set(paths)].sort();
+  }
+
+  /** Narrows the sidebar and the board to this folder ('' for all specs). */
+  function pickSpecFolder(dir: string) {
+    saveSpecSetting({
+      specFolders: { ...settings.specFolders, roots: dir ? [dir] : [] },
+      ...(dir ? { specsOpen: true } : {}),
+    });
+    fileBrowser.setSpecState?.(settings);
+    void refreshSpecs();
+  }
+
+  /** Above the board: which folder it shows, and the way back to all specs. */
+  function renderBoardFolder() {
+    docEl.querySelector('.sb-bp-folder')?.remove();
+    const root = settings.specFolders?.roots?.[0];
+    if (!root) return;
+    const bar = document.createElement('div');
+    bar.className = 'sb-bp-folder';
+    bar.innerHTML = `${iconSvg('folder', 14)}<span></span><button type="button" class="sb-btn sb-btn-compact">Show all specs</button>`;
+    const label = bar.querySelector('span');
+    if (label) label.textContent = `Folder: ${root}`;
+    bar.querySelector('button')?.addEventListener('click', () => {
+      pickSpecFolder('');
+      if (activePath === BOARD_VIEW_PATH) renderBoardFolder();
+    });
+    docEl.prepend?.(bar);
   }
 
   /** Fades the deleted cards out, then draws the board without them. */
@@ -1597,6 +1655,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** A bookmark that opens a folder as specs. */
+  function showFolderSpecs(relPath: string) {
+    if (adapter.capabilities.sidebarFileBrowser) {
+      // The VS Code sidebar is another page: it follows the saved setting.
+      pickSpecFolder(relPath);
+      void adapter.revealFolder?.(relPath);
+      return;
+    }
+    const open = () => {
+      fileBrowser.openAsSpecs?.(relPath);
+    };
+    if (!drawerEl.classList.contains('open') || (dockedPanel && !drawerPinned)) void toggleDrawer(true).then(open);
+    else open();
+  }
+
   function scrollToBlockAnchor(anchor: BookmarkAnchor | null | undefined) {
     if (!anchor) return;
     if (anchor.headingSlug) {
@@ -1622,6 +1695,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     recordRecentBookmark(bookmark.id);
+    if (opensAsSpecs(bookmark)) {
+      showFolderSpecs(resolution.relPath);
+      return;
+    }
     if (bookmark.kind === 'dir') {
       revealFolderPath(resolution.relPath);
       return;
@@ -1637,12 +1714,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openLinkedPath(resolution.relPath, slug);
   }
 
-  function addBookmarkFromTree(relPath: string, kind: 'file' | 'dir') {
+  function addBookmarkFromTree(relPath: string, kind: 'file' | 'dir', specs?: boolean) {
     const absPath = toAbsPath(workspaceRoot, relPath);
     const label = getFileBasename(relPath) || relPath || workspaceRoot || 'Workspace';
     let created: Bookmark | null = null;
     updateBookmarkSettings((cur) => {
-      const res = addBookmark(cur.bookmarks ?? [], { absPath, kind, label });
+      const res = addBookmark(cur.bookmarks ?? [], { absPath, kind, label, ...(specs ? { specs } : {}) });
       created = res.bookmark;
       return { ...cur, bookmarks: res.list };
     });
@@ -1714,21 +1791,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   /**
-   * A search result while the sidebar shows Specs, or on the board itself. Items above a story open
+   * A search result on the board. Items above a story open
    * their board. Stories and places in a file open in this tab, so Back returns to the board.
-   * False: the result opens as it does in Files mode.
+   * False: the result opens as anywhere else.
    */
   async function openSearchResultInSpecs(item: SuggestItem): Promise<boolean> {
-    if (!specSource || (activePath !== BOARD_VIEW_PATH && settings.sidebarMode !== 'specs')) return false;
+    if (!specSource || activePath !== BOARD_VIEW_PATH) return false;
     const bm = item.group === 'bookmarks' ? (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
     const resolved = bm && resolveBookmark(bm, workspaceRoot, knownPaths);
-    if (resolved?.status === 'missing') return false;
+    if (resolved?.status === 'missing' || (bm && opensAsSpecs(bm))) return false;
     const path = resolved?.relPath ?? item.path;
     const isDir = (bm?.kind ?? item.kind) === 'dir';
     if (!isDir && !isSpecBrowserFile(path)) return false;
     const slug = bm?.anchor?.headingSlug ?? item.headingSlug ?? null;
     const inFile = !isDir && Boolean(slug || item.line || bm?.anchor);
-    // The open file: only scroll, as in Files mode.
+    // The open file: only scroll, as anywhere else.
     if (inFile && path === activePath && !item.line) return false;
     if (!inFile) {
       const from = activeLoadSeq;
@@ -2128,11 +2205,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
               openBoardView(scope);
             },
-            saveMode: (sidebarMode) => {
-              saveSpecSetting({ sidebarMode });
-              if (sidebarMode === 'specs') showBoardFromHome();
-              if (showsSpecs()) showCurrentSpecs();
-              scheduleStickyUpdate();
+            save: (patch) => {
+              saveSpecSetting(patch);
+              if (patch.specFolders) void refreshSpecs();
             },
           }
         : undefined,
@@ -2575,7 +2650,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksOpen: s.bookmarksOpen ?? settings.bookmarksOpen,
       bookmarksHeight: s.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
-      sidebarMode: s.sidebarMode ?? settings.sidebarMode,
+      specsOpen: s.specsOpen ?? settings.specsOpen,
+      specsHeight: s.specsHeight ?? settings.specsHeight,
       specFolders: s.specFolders ?? settings.specFolders,
       specStatuses: s.specStatuses ?? settings.specStatuses,
       specSort: s.specSort ?? settings.specSort,
@@ -3623,7 +3699,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     // Now, so that the bar does not move the page after its scroll place is set.
     renderSpecPath();
     fileBrowser.setActivePath(relPath);
-    if (settings.sidebarMode === 'specs' && isMarkdownFile(relPath)) showCurrentSpecs();
+    if (isMarkdownFile(relPath)) showCurrentSpecs();
     editingBlockId = null;
     activeEditor = null;
     activeEditorDirty = false;
@@ -3859,7 +3935,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       pendingExternal = dirtyRestore.diskText;
       renderNotices();
     }
-    // Reuse loaded text for the shared outline instead of reading the active file again.
     fileBrowser.setActivePath(relPath);
     diffEntries = [];
     syncFocusModeClasses();
@@ -4097,7 +4172,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let stickyRafId: number | null = null;
   /** What the path bar was drawn for. */
-  let specPathFor: { model: SpecModel | null; path: string; mode: UserSettings['sidebarMode'] } | null = null;
+  let specPathFor: { model: SpecModel | null; path: string } | null = null;
 
   function syncStickyTableScrollbar(wrapEl: HTMLElement, hiddenBySection: boolean, viewportBottom = window.innerHeight) {
     let bar = wrapEl.nextElementSibling as HTMLElement | null;
@@ -4347,29 +4422,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     stickyRafId = requestAnimationFrame(updateStickyHeaders);
   }
 
-  /** The items above the open spec, with the spec itself last. Empty: no bar. */
-  function specPathOf(): { model: SpecModel; items: { scope: string | null; title: string }[] } | null {
-    if (settings.sidebarMode !== 'specs' || !boardModel || !isMarkdownFile(activePath)) return null;
-    const model = boardModel;
-    const item = [...model.items.values()].find((it) => it.path === activePath);
-    if (!item) return null;
-    const items: { scope: string | null; title: string }[] = [
-      { scope: ALL_SPECS, title: model.all.title },
-      ...ancestorsOf(model, item.key).map((node) => ({ scope: node.key, title: node.title })),
-      // The last item is this page. Only an epic or a feature also has a board.
-      { scope: item.level === 'story' ? null : item.key, title: item.title },
-    ];
-    return { model, items };
-  }
-
-  /** Only a change of the page, the specs or the sidebar mode changes the path, not a scroll. */
+  /** Shows for each open spec, also while the Specs section is folded. Only a change of the page or the specs changes the path, not a scroll. */
   function renderSpecPath() {
-    if (specPathFor?.model === boardModel && specPathFor.path === activePath && specPathFor.mode === settings.sidebarMode) return;
-    specPathFor = { model: boardModel, path: activePath, mode: settings.sidebarMode };
-    const path = specPathOf();
-    breadcrumbsEl.hidden = !path;
-    document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(Boolean(path))}px`;
-    breadcrumbsInnerEl.innerHTML = (path?.items ?? [])
+    if (specPathFor?.model === boardModel && specPathFor.path === activePath) return;
+    specPathFor = { model: boardModel, path: activePath };
+    const path = boardModel && isMarkdownFile(activePath) ? specFilePath(boardModel, activePath) : [];
+    breadcrumbsEl.hidden = path.length === 0;
+    document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(path.length > 0)}px`;
+    breadcrumbsInnerEl.innerHTML = path
       .map(({ scope, title }, idx, all) => {
         const isLast = idx === all.length - 1;
         const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
@@ -14247,7 +14307,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   adapter.onSettingsChanged?.((next) => {
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
-    const toSpecs = next.sidebarMode === 'specs' && settings.sidebarMode !== 'specs';
     settings = {
       ...settings,
       fontSize: next.fontSize ?? settings.fontSize,
@@ -14268,7 +14327,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
       rightPanelWidth: next.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
-      sidebarMode: next.sidebarMode ?? settings.sidebarMode,
+      specsOpen: next.specsOpen ?? settings.specsOpen,
+      specsHeight: next.specsHeight ?? settings.specsHeight,
       specFolders: next.specFolders ?? settings.specFolders,
       specStatuses: next.specStatuses ?? settings.specStatuses,
       specSort: next.specSort ?? settings.specSort,
@@ -14276,7 +14336,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specScope: next.specScope ?? settings.specScope,
     };
     fileBrowser.setSpecState?.(settings);
-    if (toSpecs) showBoardFromHome();
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     scheduleStickyUpdate();
     void refreshSpecs();

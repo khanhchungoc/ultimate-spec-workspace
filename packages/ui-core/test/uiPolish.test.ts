@@ -495,7 +495,8 @@ test('sidebar menu shows single-line icon/check, uses end ellipsis in single-lin
   assert.match(css, /\.sb-tree-wrap:hover \.sb-tree-children::before,\s*\.sb-fb-split-pane:hover \.sb-tree-children::before\s*\{\s*opacity:\s*1;\s*\}/);
   assert.doesNotMatch(css, /\.sb-tree-dir:is\(\.is-active-parent, \.is-active-ancestor\) \+ \.sb-tree-children::before\s*\{\s*opacity:\s*1;\s*\}/);
   assert.match(css, /\.sb-fb-more-item\[aria-checked="true"\] \.sb-fb-more-check\s*\{\s*opacity:\s*1;\s*\}/);
-  assert.match(fbTs, /treeWrapEl\.classList\.toggle\('is-single-line', singleLineNames \|\| specsMode\)/);
+  assert.match(fbTs, /splitPaneEl\.classList\.toggle\('is-single-line', on\)/);
+  assert.match(css, /\.sb-fb-spec-tree \.sb-label-head,\s*\.sb-tree-wrap\.is-single-line/, 'spec rows always have one line');
   assert.match(fbTs, /syncMiddleTruncation\(splitTreeEl\)/);
   assert.match(css, /\.sb-fb-split-pane:hover \.sb-tree-scrollbar-thumb/);
   assert.match(fbTs, /SPLIT_WHEEL_SCALE\s*=\s*0\.45/);

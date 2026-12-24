@@ -3,21 +3,18 @@
  * how they nest, and which column a status belongs to.
  * Pure (no screen, no file access), and free of the page renderer so the sidebar stays light.
  */
-import { extractAtxHeadings } from './markdown/headings.ts';
-import { parseFrontmatterLineMeta, readFrontmatter, splitInlineList, unquoteYamlScalar } from './markdown/frontmatter.ts';
 import { frontmatterCandidatePaths } from './markdown/frontmatterLinks.ts';
-import { parseLocalMarkdownLink } from './markdown/linkSlicer.ts';
+import {
+  HEADING_ID_RE, LINK_RE, MARKDOWN_RE, SPEC_LEVELS, SUFFIX_RE, WORK_KINDS, factsOf, headingId, levelOfWord, nameId, outlineOf,
+  own, parseSpecs, realValue, stemOf, tableRows, tasksOf, words,
+} from './specFile.ts';
+import { readFrameworks } from './specFrameworks.ts';
+import type { FrameworkItem } from './specFrameworks.ts';
+import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
 import { baseName, parentDir } from './ui/fileManage.ts';
 
-/** Highest first. An item's parent is always from an earlier level. */
-export const SPEC_LEVELS = ['initiative', 'epic', 'feature', 'story'] as const;
-export type SpecLevel = (typeof SPEC_LEVELS)[number];
-
-export interface SpecFile {
-  /** Workspace-relative path with forward slashes. */
-  path: string;
-  text: string;
-}
+export { SPEC_LEVELS, parseSpecs };
+export type { SpecCache, SpecFile, SpecLevel };
 
 /** The user's own corrections. Every key is a folder path. */
 export interface SpecFolderSetup {
@@ -29,7 +26,7 @@ export interface SpecFolderSetup {
 }
 
 /** Why an item has its parent. */
-export type ParentReason = 'setup' | 'field' | 'label' | 'link' | 'folder' | 'title';
+export type ParentReason = 'setup' | 'heading' | 'field' | 'label' | 'link' | 'folder' | 'title' | 'number';
 
 export type StageState = 'none' | 'doing' | 'done';
 export interface DeliveryStage {
@@ -39,11 +36,22 @@ export interface DeliveryStage {
 }
 
 export interface SpecItem {
-  /** File path, or folder path for a feature folder without its own file. IDs can repeat, keys cannot. */
+  /**
+   * File path, or folder path for a folder without its own file. An item inside a file has the path, `#` and
+   * an anchor. IDs can repeat, keys cannot. Never read a path out of a key: a file name can contain `#`.
+   */
   key: string;
   /** Null when the item is only a folder. */
   path: string | null;
+  /** The anchor to open inside the file. Null is the whole file. */
+  heading: string | null;
+  /** The place of an item inside its file, in reading order. */
+  at?: number;
+  /** A table row: it has no section of its own. */
+  row?: boolean;
   level: SpecLevel;
+  /** The type of work, such as `bug`. Null is a normal item. */
+  kind: string | null;
   id: string;
   title: string;
   status: string;
@@ -58,34 +66,34 @@ export interface SpecItem {
   stages: DeliveryStage[] | null;
 }
 
-const LEVEL_BY_WORD: Readonly<Record<string, SpecLevel>> = {
-  initiative: 'initiative', initiatives: 'initiative',
-  epic: 'epic', epics: 'epic',
-  feature: 'feature', features: 'feature',
-  story: 'story', stories: 'story', 'user story': 'story', 'user stories': 'story',
-};
 const LEVEL_BY_SUFFIX: Readonly<Record<string, SpecLevel>> = {
   initiative: 'initiative', epic: 'epic', feature: 'feature', us: 'story',
 };
-const SUFFIX_RE = /\.(initiative|epic|feature|us)$/i;
-const MARKDOWN_RE = /\.(md|markdown)$/i;
+/** Next to these kinds of work, `feature` is also a kind of work and not a level. */
+const BESIDE_FEATURE_KINDS = ['bug', 'chore', 'enhancement', 'refactor'];
 const TEMPLATE_RE = /(^|[-_. ])template$/i;
-const FOLDER_NOTE_RE = /^(index|readme)$/i;
-const LINK_RE = /\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))[^)\n]*\)/g;
+export const FOLDER_NOTE_RE = /^(index|readme)$/i;
+/** Files that list many items. */
+export const LIST_NAME_RE = /^(stories|epics|features|user[-_ ]stories|personas)([-_. ]|$)/i;
+/** Files that belong to the story with the rest of the name. */
+export const COMPANION_RE = /^(.+)-(plan|design|research|result|review|analysis|notes|tasks|progress|retrospective)$/i;
+/** Files with these names hold items: a backlog, a list of stories, a spec. */
+const HOLDER_NAME_RE =
+  /^(stories|epics|features|initiatives|user[-_ ]stories|backlog|requirements|spec|prd)$|^prd[-_ ]|[-_ ](backlog|stories|epics|prd)$|^(epic|feature)[-_ ]?\d/i;
+const HOLDER_FOLDER_RE = /^(initiatives|epics|features|stories|user[-_ ]stories|backlog|requirements|prd|epic|feature)$/i;
+/** Texts about the work: a guide, a plan or a report names epics and stories that are not its own. */
+export const ABOUT_NAME_RE =
+  /^(readme|changelog|sprint|writing|how[-_ ]?to)([-_. ]|$)|(^|[-_. ])(guide|howto|examples?|tutorial|cheatsheet|checklist|report|review|plan|planning|retrospective|retro|summary|assessment|map|matrix|progress|tracking|status|tasks?|notes|log|index|result|analysis|research|design|template|personas?)([-_. ]\d[\d_.-]*)?$/i;
+const RETRO_NAME_RE = /(^|[-_. ])(retrospective|retro)([-_. ]\d[\d_.-]*)?$/i;
+export const ABOUT_FOLDER_RE = /(^|\/)(guides?|tutorials|how-to|retrospectives|reports|reviews|plans|research|examples)(\/|$)/i;
+/** Folders of the tools themselves: their templates, commands and skills are not specs. */
+const TOOL_PATH_RE = /(^|\/)(templates|\.github|\.specify|_bmad|\.bmad-core|\.kiro\/(settings|steering))\/|(^|\/)\.[^/]+\/([^/]+\/)*(commands|skills|agents|rules|prompts|hooks)\//i;
 
 const rank = (level: SpecLevel): number => SPEC_LEVELS.indexOf(level);
-/** `User-Stories`, `user_stories` and `user stories` are the same word. */
-const words = (text: string): string => text.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
-/** Folder names come from the user, so `constructor` must not find a built-in. */
-const own = <T>(map: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
-  map && Object.hasOwn(map, key) ? map[key] : undefined;
-const levelOfWord = (text: string): SpecLevel | undefined =>
-  own(LEVEL_BY_WORD, words(text));
 /** Only plural names group items: `epics/` holds epics, but `rules/epic/` holds texts about epics. */
 export const folderLevel = (folder: string): SpecLevel | undefined =>
   /s$/i.test(folder) ? levelOfWord(baseName(folder)) : undefined;
 const isUnder = (path: string, folder: string): boolean => folder === '' || path === folder || path.startsWith(`${folder}/`);
-const stemOf = (path: string): string => baseName(path).replace(MARKDOWN_RE, '').replace(SUFFIX_RE, '');
 
 /** The folder itself, then each folder above it, up to the workspace root (''). */
 function foldersUp(folder: string): string[] {
@@ -94,118 +102,139 @@ function foldersUp(folder: string): string[] {
   return out;
 }
 
-/** Fields of a file. A field under `metadata` counts when the same field is not at the top. */
-class Fields {
-  private readonly values = new Map<string, string[]>();
+/** A folder such as `stories/done/` gives a status to its files. */
+const isStatusFolder = (folder: string): boolean =>
+  DEFAULT_COLUMN.has(statusKey(baseName(folder))) && folderLevel(parentDir(folder)) !== undefined;
 
-  constructor(markdown: string) {
-    const nested = this.add(markdown);
-    if (nested) this.add(`---\n${nested}\n---`);
-  }
-
-  /** Returns the text of the `metadata` block, if there is one. */
-  private add(markdown: string): string {
-    // The raw value has no trailing `# comment`, and its quotes show which `#` belongs to the text.
-    const raw = new Map(parseFrontmatterLineMeta(markdown).map((meta) => [meta.key, meta.rawValue]));
-    let nested = '';
-    for (const entry of readFrontmatter(markdown).entries) {
-      const key = entry.key.toLowerCase();
-      if (entry.multiline) {
-        if (key === 'metadata') nested = entry.text ?? '';
-        continue;
-      }
-      if (this.values.has(key)) continue;
-      const value = raw.get(entry.key) ?? '';
-      const items = value.startsWith('[') && value.endsWith(']') ? splitInlineList(value.slice(1, -1)) : entry.items;
-      this.values.set(key, items ?? [unquoteYamlScalar(value)]);
-    }
-    return nested;
-  }
-
-  text(key: string): string {
-    return this.values.get(key)?.[0] ?? '';
-  }
-
-  list(key: string): string[] {
-    const found = this.values.get(key) ?? [];
-    return (found.length === 1 ? splitInlineList(found[0]) : found).map((value) => value.trim()).filter(Boolean);
-  }
+/** The type field of a file. `kind` has other meanings too, so it counts only with a known value. */
+export function typeOf(file: ParsedFile): string {
+  const type = words(file.fields.text('type', 'issuetype', 'workitemtype')).replace(/^requirement /, '');
+  if (type) return type;
+  const kind = words(file.fields.text('kind'));
+  return levelOfType(kind) || WORK_KINDS.has(kind) ? kind : '';
 }
 
-interface ParsedFile {
-  path: string;
-  fields: Fields;
-  body: string;
+/** `epic` is an epic. `story/progress` names something else. */
+function levelOfType(type: string): SpecLevel | undefined {
+  if (type === 'program') return 'initiative';
+  return type === 'capability' ? 'feature' : levelOfWord(type);
 }
 
-interface BodyLink {
-  target: string;
-  /** Levels named next to the word "Parent" on the same line. */
-  parentLabels: SpecLevel[];
-  /** Level named by the heading above the link, such as "User Stories". */
-  section: SpecLevel | null;
+const statusFieldOf = (file: ParsedFile): string => file.fields.text('status') || factsOf(file).labels.status || '';
+
+/** A status, priority, parent or ID, as a field or as text. */
+const hasWorkField = (file: ParsedFile): boolean =>
+  file.fields.text(
+    'status', 'priority', 'id', 'key', 'parent', 'parentid', 'parentkey', 'parenttaskid', 'epic', 'epicid', 'feature', 'featureid',
+    'initiative', 'initiativeid'
+  ) !== '' || Object.keys(factsOf(file).labels).length > 0;
+
+/** Something in the file or its name that shows it is a work item. */
+const hasEvidence = (file: ParsedFile): boolean =>
+  nameId(file.path) !== null || headingId(file) !== null || hasWorkField(file) || factsOf(file).acceptance || factsOf(file).asAStory;
+
+/** The level from an ID in the name or heading. It needs a second clue. */
+function levelFromId(file: ParsedFile, hasSibling: () => boolean): SpecLevel | undefined {
+  const named = nameId(file.path);
+  const headed = headingId(file);
+  const level = named?.level ?? headed?.level;
+  if (!level) return undefined;
+  // The name and the heading agree when they give the same number.
+  const number = named?.number ?? /^\d+(\.\d+)*/.exec(stemOf(file.path))?.[0];
+  const agree = !!headed && !!number && (!named || named.level === headed.level) && plainNumber(number) === plainNumber(headed.number);
+  const second = agree || hasWorkField(file) || factsOf(file).acceptance || factsOf(file).asAStory || hasSibling();
+  return second ? level : undefined;
+}
+/** `01.2` and `1.2` are the same number. */
+const plainNumber = (number: string): string => number.split('.').map(Number).join('.');
+
+interface Found {
+  level: SpecLevel;
+  kind: string | null;
+  /** The user chose it in the folder setup. */
+  chosen?: true;
 }
 
-function readLinks(file: ParsedFile): BodyLink[] {
-  const links: BodyLink[] = [];
-  let fence = '';
-  let section: { level: SpecLevel; depth: number } | null = null;
-  for (const raw of file.body.replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
-    if (mark) {
-      if (!fence) fence = mark;
-      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = '';
-      continue;
-    }
-    if (fence) continue;
-    const heading = extractAtxHeadings(raw)[0];
-    if (heading) {
-      const level = levelOfWord(heading.text.replace(/[`*:]/g, ''));
-      if (level) section = { level, depth: heading.depth };
-      else if (section && heading.depth <= section.depth) section = null;
-    }
-    const line = raw.replace(/`[^`]*`/g, '');
-    const targets = [...line.matchAll(LINK_RE)].map((match) => parseLocalMarkdownLink(match[1] ?? match[2], file.path));
-    if (targets.length === 0) continue;
-    // Folder names inside a link target are not labels.
-    const label = line.replace(/\]\([^)]*\)/g, ']');
-    const parentLabels = /\bparent\b/i.test(label)
-      ? SPEC_LEVELS.filter((level) => new RegExp(`\\b${level}\\b`, 'i').test(label))
-      : [];
-    for (const target of targets) {
-      if (target.isMarkdown && !target.isSameFile) {
-        links.push({ target: target.targetPath, parentLabels, section: section?.level ?? null });
-      }
+/** Files by folder and name without the ending, in small letters. */
+type ByName = Map<string, ParsedFile>;
+const nameKey = (folder: string, name: string): string => `${folder}/${name.toLowerCase()}`;
+
+/** The main file of each folder. */
+function findMainFiles(files: readonly ParsedFile[], byName: ByName, setup: SpecFolderSetup): Map<string, string> {
+  const mains = new Map<string, string>();
+  for (const folder of new Set(files.map((file) => parentDir(file.path)))) {
+    if (!folder) continue;
+    const above = parentDir(folder);
+    const group = own(setup.levels, above) ?? folderLevel(above);
+    // A general name, such as `index.md`, counts only directly inside a level folder.
+    const names = group && group !== 'ignore' && !isStatusFolder(folder) ? [group, 'index', 'readme'] : [];
+    for (const name of [baseName(folder), ...names]) {
+      const file = byName.get(nameKey(folder, name));
+      if (!file) continue;
+      mains.set(folder, file.path);
+      break;
     }
   }
-  return links;
+  return mains;
 }
 
-/** `requirement epic` and `Epic` are epics. `story/progress` names something else. */
-function levelOfType(type: string): SpecLevel | null {
-  return levelOfWord(words(type).replace(/^requirement /, '')) ?? null;
+/** False for templates, the folders of tools and folders that the user left out. */
+export function isKept(path: string, setup: SpecFolderSetup): boolean {
+  return !TEMPLATE_RE.test(stemOf(path)) && isKeptFolder(path, setup);
+}
+
+/** The same, for a file whose own name says nothing, such as a task about a template. */
+function isKeptFolder(path: string, setup: SpecFolderSetup): boolean {
+  const above = foldersUp(parentDir(path));
+  if (above.some((dir) => own(setup.levels, dir) === 'ignore')) return false;
+  // The user's own choice brings back the folder of a tool.
+  // A choice for the top-level files says nothing about tool folders.
+  return !TOOL_PATH_RE.test(path) || above.some((dir) => dir !== '' && own(setup.levels, dir) !== undefined);
 }
 
 /** Finds the level of each file. Files that are not cards are left out. */
-function findLevels(files: readonly ParsedFile[], setup: SpecFolderSetup): Map<string, SpecLevel> {
-  const itemFolders = new Set(
-    files.filter((file) => stemOf(file.path) === baseName(parentDir(file.path))).map((file) => parentDir(file.path))
-  );
-  const levels = new Map<string, SpecLevel>();
-  for (const { path, fields } of files) {
-    const folder = parentDir(path);
-    const above = foldersUp(folder);
-    if (above.some((dir) => own(setup.levels, dir) === 'ignore') || TEMPLATE_RE.test(stemOf(path))) continue;
+function* findLevels(
+  files: readonly ParsedFile[],
+  setup: SpecFolderSetup
+): Generator<void, { levels: Map<string, Found>; byName: ByName; mains: Map<string, string> }> {
+  const kept = files.filter(({ path }) => isKept(path, setup));
+  const byName: ByName = new Map(kept.map((file) => [nameKey(parentDir(file.path), stemOf(file.path)), file]));
+  const mains = findMainFiles(kept, byName, setup);
+  const itemFolders = new Set(mains.keys());
 
-    const type = fields.text('type');
-    const typed = levelOfType(type);
-    const suffix = SUFFIX_RE.exec(baseName(path).replace(MARKDOWN_RE, ''))?.[1].toLowerCase();
+  /** What the files of one folder have in common. */
+  const types = new Map<string, Set<string>>();
+  const ids = new Map<string, number>();
+  for (const file of kept) {
+    const folder = parentDir(file.path);
+    let found = types.get(folder);
+    if (!found) types.set(folder, (found = new Set()));
+    found.add(typeOf(file));
+    if (nameId(file.path) || headingId(file)) ids.set(folder, (ids.get(folder) ?? 0) + 1);
+  }
+  const featureIsKind = (folder: string): boolean => {
+    const found = types.get(folder)!;
+    return !found.has('story') && !found.has('user story') && BESIDE_FEATURE_KINDS.some((kind) => found.has(kind));
+  };
+
+  const levels = new Map<string, Found>();
+  /** Levels that the user chose. No other rule removes them. */
+  const chosenByUser = new Set<string>();
+  /** A general main file or a file in `features/` with nothing that shows it is a work item. */
+  const weak = new Map<string, { file: ParsedFile; general: boolean }>();
+  let read = 0;
+  for (const file of kept) {
+    if (++read % STEP === 0) yield;
+    const { path } = file;
+    const folder = parentDir(path);
+    const stem = stemOf(path);
+    const above = foldersUp(folder);
+    const main = mains.get(folder) === path;
     // A file belongs to a level folder when it is directly inside, or is the main file of its own folder.
-    const start = itemFolders.has(folder) && stemOf(path) === baseName(folder) ? 1 : 0;
     const groupLevel = (levelOf: (dir: string) => SpecLevel | undefined): SpecLevel | undefined => {
-      if (FOLDER_NOTE_RE.test(stemOf(path))) return undefined;
-      if (start === 0) return levelOf(folder);
-      for (const dir of above.slice(start)) {
+      if (FOLDER_NOTE_RE.test(stem) && !main) return undefined;
+      if (!main) return levelOf(folder) ?? (isStatusFolder(folder) ? levelOf(parentDir(folder)) : undefined);
+      for (const dir of above.slice(1)) {
         const level = levelOf(dir);
         if (level) return level;
         // Inside another item's folder, the level folder above describes that item, not this file.
@@ -213,19 +242,123 @@ function findLevels(files: readonly ParsedFile[], setup: SpecFolderSetup): Map<s
       }
       return undefined;
     };
-    const chosen = groupLevel((dir) => own(setup.levels, dir) as SpecLevel | undefined);
-    const level =
-      (type && !typed ? undefined : chosen) ??
-      typed ??
-      (suffix ? LEVEL_BY_SUFFIX[suffix] : undefined) ??
-      (type ? undefined : groupLevel(folderLevel));
-    if (level) levels.set(path, level);
+
+    const type = typeOf(file);
+    const typed = levelOfType(type);
+    const kind = WORK_KINDS.has(type) ? type : null;
+    // `story/progress` is a part of a story, so the user's level does not make it a card.
+    if (type.includes('/')) continue;
+    const suffix = SUFFIX_RE.exec(baseName(path).replace(MARKDOWN_RE, ''))?.[1].toLowerCase();
+    // The user's choice wins over all rules below. A file such as `story/story.md` is the main file of its
+    // own folder, so no folder above covers it.
+    const userLevel = (dir: string) => own(setup.levels, dir) as SpecLevel | undefined;
+    const chosen =
+      groupLevel(userLevel) ?? (main && !typed && !suffix && !folderLevel(parentDir(folder)) ? userLevel(folder) : undefined);
+    if (chosen) {
+      levels.set(path, { level: chosen, kind: chosen === 'story' ? kind : null, chosen: true });
+      chosenByUser.add(path);
+      continue;
+    }
+    if (type && !typed && !kind) continue;
+
+    let level = typed ?? (kind ? 'story' : suffix ? LEVEL_BY_SUFFIX[suffix] : undefined);
+    if (type === 'feature' && featureIsKind(folder)) continue;
+    if (!level && !type) {
+      const fromId = FOLDER_NOTE_RE.test(stem) ? undefined : levelFromId(file, () => (ids.get(folder) ?? 0) > 1);
+      level = fromId ?? groupLevel(folderLevel);
+      if (level && LIST_NAME_RE.test(stem)) continue;
+      if (level && !fromId) {
+        const general = main && stem.toLowerCase() !== baseName(folder).toLowerCase() && FOLDER_NOTE_RE.test(stem);
+        const inFeatures = !main && level === 'feature';
+        if ((general || inFeatures) && !hasEvidence(file)) weak.set(path, { file, general });
+      }
+    }
+    if (!level || (level === 'story' && LIST_NAME_RE.test(stem) && !suffix)) continue;
+    levels.set(path, { level, kind });
   }
-  return levels;
+
+  dropWeak(levels, weak, kept);
+
+  // A plan, review or result next to a story belongs to that story.
+  for (const [path] of levels) {
+    const base = COMPANION_RE.exec(stemOf(path))?.[1];
+    const story = base === undefined ? undefined : byName.get(nameKey(parentDir(path), base));
+    if (story && story.path !== path && levels.get(story.path)?.level === 'story' && !chosenByUser.has(path)) levels.delete(path);
+  }
+
+  // Numbered files next to the main file of an epic or feature are its stories.
+  for (const file of kept) {
+    if (levels.has(file.path) || typeOf(file) || !/^\d+$/.test(stemOf(file.path))) continue;
+    const main = levels.get(mains.get(parentDir(file.path)) ?? '')?.level;
+    if ((main === 'epic' || main === 'feature') && statusFieldOf(file)) levels.set(file.path, { level: 'story', kind: null });
+  }
+
+  return { levels, byName, mains };
+}
+
+/**
+ * The features that another item names as its own: a story with a parent feature, or a list under
+ * "Features". The answer holds paths, and names in small letters.
+ */
+function pointedFeatures(levels: ReadonlyMap<string, Found>, sources: readonly ParsedFile[]): Set<string> {
+  const found = new Set<string>();
+  for (const file of sources) {
+    const level = levels.get(file.path)?.level;
+    if (!level) continue;
+    for (const link of factsOf(file).links) {
+      if (link.section === 'feature' || (level === 'story' && link.parentLabels.includes('feature'))) found.add(link.target);
+    }
+    if (level !== 'story') continue;
+    const value = file.fields.text('featureid', 'featurekey', 'featurelink', 'feature', 'parent') || factsOf(file).labels.feature;
+    const link = value ? [...value.matchAll(LINK_RE)][0] : undefined;
+    if (value) found.add(stemOf(link ? (link[1] ?? link[2]) : value).toLowerCase());
+  }
+  return found;
+}
+
+/** Removes the weak candidates that nothing else points to. */
+function dropWeak(
+  levels: Map<string, Found>,
+  weak: ReadonlyMap<string, { file: ParsedFile; general: boolean }>,
+  sources: readonly ParsedFile[]
+): void {
+  if (weak.size === 0) return;
+  /** Each folder above an item, with the lowest level (highest rank) and whether it holds a story. */
+  const lowest = new Map<string, number>();
+  for (const [path, { level }] of levels) {
+    if (weak.has(path)) continue;
+    for (const folder of foldersUp(parentDir(path))) {
+      if ((lowest.get(folder) ?? -1) >= rank(level)) break;
+      lowest.set(folder, rank(level));
+    }
+  }
+  const pointedTo = pointedFeatures(levels, sources);
+  for (const [path, { file, general }] of weak) {
+    const level = levels.get(path)!.level;
+    // Stories inside the file are below it too.
+    if (outlineOf(file).items.some((item) => !item.requirement && rank(item.level) > rank(level))) continue;
+    const folder = general ? parentDir(path) : `${parentDir(path)}/${stemOf(path)}`;
+    if ((lowest.get(folder) ?? -1) > rank(level)) continue;
+    if (level === 'feature') {
+      const links = factsOf(file).links;
+      if (links.some((link) => levels.get(link.target)?.level === 'epic' || link.section === 'story')) continue;
+      if (pointedTo.has(path) || pointedTo.has(stemOf(path).toLowerCase())) continue;
+    }
+    levels.delete(path);
+  }
 }
 
 /** Folders that act as an item without having a main file, such as `features/ft-01/`. */
-function findFolderItems(levels: ReadonlyMap<string, SpecLevel>, setup: SpecFolderSetup): Map<string, SpecLevel> {
+function findFolderItems(levels: ReadonlyMap<string, Found>, setup: SpecFolderSetup): Map<string, SpecLevel> {
+  // The highest level (lowest rank) inside each folder.
+  const highest = new Map<string, number>();
+  for (const [path, { level }] of levels) {
+    for (const folder of foldersUp(parentDir(path))) {
+      // The folders above already have a level at least this high.
+      if ((highest.get(folder) ?? Infinity) <= rank(level)) break;
+      highest.set(folder, rank(level));
+    }
+  }
   const found = new Map<string, SpecLevel>();
   for (const path of levels.keys()) {
     for (const folder of foldersUp(parentDir(path))) {
@@ -234,27 +367,69 @@ function findFolderItems(levels: ReadonlyMap<string, SpecLevel>, setup: SpecFold
       const set = own(setup.levels, group);
       const level = set ?? (folderLevel(group) === 'feature' ? 'feature' : undefined);
       if (!level || level === 'ignore' || level === 'story') continue;
-      const inside = [...levels].filter(([other]) => isUnder(other, folder));
-      const hasOwnItem = inside.some(([, other]) => rank(other) <= rank(level));
-      if (!hasOwnItem) found.set(folder, level);
+      if (highest.get(folder)! > rank(level)) found.set(folder, level);
     }
   }
   return found;
 }
 
-const ID_IN_NAME_RE = /^((?:[a-z]+-)?\d+)(?=[-_.\s]|$)/i;
+const ID_IN_NAME_RE = /^((?:[a-z]+-)?\d+(?:\.\d+)*)(?=[-_.\s]|$)/i;
+/** Names that say nothing, so the folder gives the ID and title. */
+const GENERAL_NAME_RE = /^(initiative|epic|feature|story|index|readme)$/i;
 
-function describe(file: ParsedFile): Pick<SpecItem, 'id' | 'title' | 'status' | 'priority'> {
-  const stem = stemOf(file.path);
-  const id = file.fields.text('id') || ID_IN_NAME_RE.exec(stem)?.[1] || '';
-  let title = file.fields.text('title');
+/** The statuses that the checkboxes of a story give. */
+const CHECKBOX_STATUS = { none: 'To Do', some: 'In Progress', all: 'Done' } as const;
+
+type About = Pick<SpecItem, 'id' | 'title' | 'status' | 'priority'>;
+
+function describe(file: ParsedFile, level: SpecLevel, main: boolean, byName: ByName): About {
+  const { fields, path } = file;
+  const { h1, labels, checked, boxes } = factsOf(file);
+  const folder = parentDir(path);
+  const stem = stemOf(path);
+  const general = main && GENERAL_NAME_RE.test(stem);
+  const headed = HEADING_ID_RE.exec(h1);
+  const sameLevel = !!headed && levelOfWord(headed[1]) === level;
+  // BMAD writes `1-1-name.md` for `Story 1.1`.
+  const dashed = sameLevel && headed[2].includes('.') ? headed[2].replace(/\./g, '-') : '';
+  const id =
+    fields.text('id', 'key') ||
+    (dashed && new RegExp(`^${dashed}([-_ ]|$)`).test(stem) ? headed![2] : '') ||
+    ID_IN_NAME_RE.exec(stem)?.[1] ||
+    (sameLevel ? headed[2] : '') ||
+    (general ? ID_IN_NAME_RE.exec(baseName(folder))?.[1] : '') ||
+    '';
+  let title = fields.text('title');
   if (!title) {
-    title = (extractAtxHeadings(file.body, 1)[0]?.text ?? '').replace(/[`*]/g, '').trim();
+    // `# [Title]` is left over from a template.
+    title = realValue(h1) ? h1 : '';
     if (id && title.toLowerCase().startsWith(id.toLowerCase())) {
       title = title.slice(id.length).replace(/^\s*[-–—:.]\s*/, '').trim() || title;
     }
+    title ||= fields.text('summary', 'name');
   }
-  return { id, title: title || stem, status: file.fields.text('status'), priority: file.fields.text('priority') };
+  // `Story 1.1: Setup` is "Setup".
+  const prefix = HEADING_ID_RE.exec(title);
+  if (prefix && levelOfWord(prefix[1]) === level) title = title.slice(prefix[0].length).replace(/^[\s:.–—-]+/, '') || title;
+
+  let status = statusFieldOf(file);
+  for (const ending of status ? [] : ['result', 'plan']) {
+    const other = byName.get(nameKey(folder, `${stem}-${ending}`));
+    // Only a BMAD ticket file speaks for the story.
+    if (other?.fields.text('ticket')) status = statusFieldOf(other);
+    if (status) break;
+  }
+  const statusFolder = main ? parentDir(folder) : folder;
+  if (!status && isStatusFolder(statusFolder)) status = baseName(statusFolder);
+  if (!status && level === 'story' && boxes > 0) {
+    status = CHECKBOX_STATUS[checked === 0 ? 'none' : checked === boxes ? 'all' : 'some'];
+  }
+  return {
+    id,
+    title: title || (general ? baseName(folder) : stem),
+    status,
+    priority: fields.text('priority') || labels.priority || '',
+  };
 }
 
 const STAGE_DONE: Readonly<Record<DeliveryStage['name'], readonly string[]>> = {
@@ -278,67 +453,416 @@ function readStages(body: string): DeliveryStage[] {
   });
 }
 
-/** Items that share an ID are told apart by the folder they are nearest to. A tie gives no answer. */
-function nearest(candidates: readonly SpecItem[], from: string): SpecItem | null {
-  const mine = parentDir(from).split('/');
-  const shared = (key: string): number => {
-    const other = parentDir(key).split('/');
-    let n = 0;
-    while (n < mine.length && n < other.length && mine[n] === other[n]) n++;
-    return n;
-  };
-  const best = Math.max(...candidates.map((item) => shared(item.key)));
-  const top = candidates.filter((item) => shared(item.key) === best);
-  return top.length === 1 ? top[0] : null;
+/** Items that share an ID, by level, then by every folder above them. */
+type SameId = Map<SpecLevel, Map<string, SpecItem[]>>;
+
+/** The folders to search, nearest first. '/' holds only root files, which are nearest to each other. */
+const searchFolders = (folder: string): string[] => (folder ? foldersUp(folder) : ['/', '']);
+
+function addById(same: SameId, item: SpecItem): void {
+  let folders = same.get(item.level);
+  if (!folders) same.set(item.level, (folders = new Map()));
+  for (const folder of searchFolders(parentDir(item.path ?? item.key))) {
+    const list = folders.get(folder);
+    // Three are enough: the searching item itself, and two others that make a tie.
+    if (!list) folders.set(folder, [item]);
+    else if (list.length < 3) list.push(item);
+  }
 }
 
+/** Items that share an ID are told apart by the folder they are nearest to. A tie gives no answer. */
+function nearest(same: SameId, from: SpecItem, levels: readonly SpecLevel[]): SpecItem | null {
+  for (const folder of searchFolders(parentDir(from.path ?? from.key))) {
+    let found: SpecItem | null = null;
+    for (const level of levels) {
+      for (const item of same.get(level)?.get(folder) ?? []) {
+        if (item === from) continue;
+        if (found) return null;
+        found = item;
+      }
+    }
+    if (found) return found;
+  }
+  return null;
+}
+
+/** A file whose headings or table rows are items. */
+interface Holder {
+  file: ParsedFile;
+  /** The level of the file itself, if it is an item. */
+  level: SpecLevel | undefined;
+  /** Headings of the file that count, with `parent` as an index into this list. */
+  items: HeadingItem[];
+}
+
+/** Which headings of this file are items. Null: none. */
+function holderOf(file: ParsedFile, level: SpecLevel | undefined, byName: ByName): Holder | null {
+  if (level === 'story') return null;
+  const { path } = file;
+  const folder = parentDir(path);
+  const stem = stemOf(path);
+  // A retrospective, or a plan or review next to its file, repeats the items of another file.
+  const base = COMPANION_RE.exec(stem)?.[1];
+  if (RETRO_NAME_RE.test(stem) || (base !== undefined && byName.has(nameKey(folder, base)))) return null;
+  // Only an ID or a type shows that a file is an item. A folder alone does not.
+  const sure = level !== undefined && Boolean(nameId(path) || headingId(file) || typeOf(file) || SUFFIX_RE.test(path.replace(MARKDOWN_RE, '')));
+  // Else it must not be a text about the work, or a typed note.
+  if (!sure && (ABOUT_NAME_RE.test(stem) || ABOUT_FOLDER_RE.test(folder) || (!level && typeOf(file) && !HOLDER_NAME_RE.test(stem)))) return null;
+  const outline = outlineOf(file);
+  if (outline.storyFile || outline.items.length === 0) return null;
+  // Kiro and tools like it: `requirements.md` next to a design or a task list.
+  const requirements =
+    stem.toLowerCase() === 'requirements' && (byName.has(nameKey(folder, 'design')) || byName.has(nameKey(folder, 'tasks')));
+  const items: HeadingItem[] = [];
+  /** Index in the outline to index in `items`; a heading that does not count passes its parent on. */
+  const places: (number | null)[] = [];
+  for (const item of outline.items) {
+    const parent = item.parent === null ? null : places[item.parent];
+    const counts = (!item.requirement || requirements) && (!level || rank(item.level) > rank(level));
+    places.push(counts ? items.push({ ...item, parent }) - 1 : parent);
+  }
+  if (items.length === 0) return null;
+  const named = level || HOLDER_NAME_RE.test(stem) || HOLDER_FOLDER_RE.test(baseName(folder));
+  // Otherwise two headings must each have something below them that shows a work item.
+  if (!named && items.filter((item) => item.clue).length < 2) return null;
+  return { file, level, items };
+}
+
+function* findHolders(
+  files: readonly ParsedFile[],
+  levels: ReadonlyMap<string, Found>,
+  byName: ByName,
+  setup: SpecFolderSetup
+): Generator<void, Holder[]> {
+  const holders: Holder[] = [];
+  let read = 0;
+  for (const file of files) {
+    if (++read % STEP === 0) yield;
+    if (!isKept(file.path, setup)) continue;
+    const holder = holderOf(file, levels.get(file.path)?.level, byName);
+    if (holder) holders.push(holder);
+  }
+  // `prd.md` next to a folder `prd/` with items is the whole text that was split into that folder.
+  const folders = new Set([...holders.map((holder) => holder.file.path), ...levels.keys()].map(parentDir));
+  return holders.filter(({ file }) => !folders.has(file.path.replace(MARKDOWN_RE, '')));
+}
+
+const checkboxStatus = ({ checked, boxes }: Boxes): string =>
+  CHECKBOX_STATUS[checked === 0 ? 'none' : checked === boxes ? 'all' : 'some'];
+
+/** The label below the heading, then the task list of the folder, then the checkboxes below the heading. */
+function headingStatus(item: HeadingItem, folder: string, byName: ByName): string {
+  if (item.status || item.level !== 'story') return item.status;
+  const file = byName.get(nameKey(folder, 'tasks'));
+  if (file) {
+    const tasks = tasksOf(file);
+    const story = /^US(\d+)$/.exec(item.id)?.[1];
+    const found = item.requirement ? tasks.requirement.get(parseInt(item.id, 10)) : story ? tasks.story.get(Number(story)) : undefined;
+    if (found) return checkboxStatus(found);
+  }
+  return item.boxes > 0 ? checkboxStatus(item) : '';
+}
+
+/** Files whose stories make the file a feature: Spec Kit, Kiro and Ralph. */
+const FEATURE_DOC_RE = /^(spec|requirements)$|^prd[-_ ]/i;
+const TITLE_PREFIX_RE =
+  /^(feature specification|feature spec|specification|product requirements( document)?|requirements( document)?|prd|spec)\b\s*[:–—-]?\s*/i;
+
+function aboutFeatureDoc(file: ParsedFile): About {
+  const { fields, path } = file;
+  const { h1, labels } = factsOf(file);
+  const stem = stemOf(path);
+  const folder = baseName(parentDir(path));
+  const title = fields.text('title') || (realValue(h1) ? h1.replace(TITLE_PREFIX_RE, '').trim() : '');
+  return {
+    id: fields.text('id', 'key') || ID_IN_NAME_RE.exec(folder)?.[1] || '',
+    title: title || (/^prd[-_ ]/i.test(stem) ? stem.slice(4) : folder || stem),
+    status: statusFieldOf(file),
+    priority: fields.text('priority') || labels.priority || '',
+  };
+}
+
+/** AI-DLC v2 keeps each piece of work in `intents/<date>-<name>/`. That folder is an epic. */
+const INTENT_RE = /^(.*?(?:^|\/)intents\/([^/]+))\//;
+const intentTitle = (name: string): string => name.replace(/^(\d{6}|\d{8}|\d{4}-\d\d-\d\d)-/, '');
+
+/** The units of an intent are features. The story map says which stories each one builds. */
+function addUnits(
+  files: readonly ParsedFile[],
+  epics: ReadonlyMap<string, SpecItem>,
+  items: Map<string, SpecItem>,
+  stories: ReadonlyMap<string, readonly SpecItem[]>
+): void {
+  const found = new Map<string, { units?: ParsedFile; map?: ParsedFile }>();
+  for (const file of files) {
+    const stem = stemOf(file.path).toLowerCase();
+    if (stem !== 'unit-of-work' && stem !== 'unit-of-work-story-map') continue;
+    const folder = INTENT_RE.exec(file.path)?.[1] ?? '';
+    if (!epics.has(folder)) continue;
+    let entry = found.get(folder);
+    if (!entry) found.set(folder, (entry = {}));
+    entry[stem === 'unit-of-work' ? 'units' : 'map'] = file;
+  }
+  for (const [folder, { units, map }] of found) {
+    if (!units || !map) continue;
+    const unitsOfStory = new Map<string, Set<string>>();
+    for (const { cells } of tableRows(map.body)) {
+      if (!/^US\d+(\.\d+)*$/i.test(cells[0])) continue;
+      const named = unitsOfStory.get(cells[0].toUpperCase()) ?? new Set<string>();
+      for (const match of cells.slice(1).join(' ').matchAll(/\bU\d+\b/g)) named.add(match[0]);
+      unitsOfStory.set(cells[0].toUpperCase(), named);
+    }
+    const features = new Map<string, SpecItem>();
+    for (const { slug, cells } of tableRows(units.body)) {
+      const id = cells.find((cell) => /^U\d+$/i.test(cell));
+      if (!id || features.has(id)) continue;
+      const name = cells.find((cell) => /^u\d+-[\w.-]+$/i.test(cell))?.replace(/^u\d+-/i, '') ?? cells.find((cell) => cell !== id);
+      if (!name || !realValue(name)) continue;
+      features.set(id, {
+        key: `${units.path}#${slug}:${id}`, path: units.path, heading: slug || null, row: true, level: 'feature', kind: null,
+        id, title: name, status: '', priority: '', parent: folder, parentReason: 'folder', conflict: null, dependsOn: [], stages: null,
+      });
+    }
+    for (const story of stories.get(folder) ?? []) {
+      const named = unitsOfStory.get(story.id.toUpperCase());
+      // A story that several units build stays with the epic.
+      const feature = named?.size === 1 ? features.get([...named][0]) : undefined;
+      if (!feature) continue;
+      items.set(feature.key, feature);
+      story.parent = feature.key;
+    }
+  }
+}
+
+/** `US-01` and `US-1` are one ID, also `1.1` and `01.1`. */
+const sameId = (id: string): string => id.toLowerCase().replace(/^([a-z]+)-(?=\d)/, '$1').replace(/\d+/g, (n) => String(Number(n)));
+
+/**
+ * One item in two places: a heading, and a file of its own with the same ID and epic. The file stays.
+ * No merge when more than one file or heading fits.
+ */
+function mergeTwice(items: Map<string, SpecItem>): void {
+  const files = new Map<string, SpecItem[]>();
+  for (const item of items.values()) {
+    if (item.heading !== null || !item.path || !item.id) continue;
+    const key = `${item.level}:${sameId(item.id)}`;
+    const list = files.get(key);
+    if (list) list.push(item);
+    else files.set(key, [item]);
+  }
+  if (files.size === 0) return;
+  const epicOf = (item: SpecItem): SpecItem | undefined => {
+    let up = items.get(item.parent ?? '');
+    while (up && up.level !== 'epic') up = items.get(up.parent ?? '');
+    return up;
+  };
+  // Higher levels first, so that stories see their merged epic.
+  for (const level of SPEC_LEVELS) {
+    const matches = new Map<SpecItem, SpecItem[]>();
+    for (const item of items.values()) {
+      if (item.level !== level || item.heading === null || !item.id) continue;
+      let fits = files.get(`${level}:${sameId(item.id)}`)?.filter((file) => file.path !== item.path) ?? [];
+      if (level === 'story' && fits.length > 0) {
+        const epic = epicOf(item);
+        fits = fits.filter((file) => !epic || !epicOf(file) || epicOf(file) === epic);
+      }
+      if (fits.length !== 1) continue;
+      const list = matches.get(fits[0]);
+      if (list) list.push(item);
+      else matches.set(fits[0], [item]);
+    }
+    const moved = new Map<string, string>();
+    for (const [file, [heading, ...others]] of matches) {
+      if (others.length > 0) continue;
+      const parent = items.get(heading.parent ?? '');
+      if (!file.parent && parent && rank(parent.level) < rank(file.level)) [file.parent, file.parentReason] = [parent.key, 'heading'];
+      file.status ||= heading.status;
+      file.priority ||= heading.priority;
+      items.delete(heading.key);
+      moved.set(heading.key, file.key);
+    }
+    if (moved.size === 0) continue;
+    for (const item of items.values()) {
+      if (item.parent !== null) item.parent = moved.get(item.parent) ?? item.parent;
+      if (item.conflict) item.conflict.parent = moved.get(item.conflict.parent) ?? item.conflict.parent;
+      item.dependsOn = item.dependsOn.map((key) => moved.get(key) ?? key);
+    }
+  }
+}
+
+/** Items handled between two places where detection can pause. */
+const STEP = 100;
+
 /** Finds the initiatives, epics, features and stories in a set of files, with their parents. */
-export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup = {}): SpecItem[] {
-  const parsed = files
-    .filter((file) => MARKDOWN_RE.test(file.path))
-    .map((file): ParsedFile => {
-      return { path: file.path, fields: new Fields(file.text), body: readFrontmatter(file.text).body };
-    });
-  const levels = findLevels(parsed, setup);
+export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup = {}, cache?: SpecCache): SpecItem[] {
+  const steps = detectSpecsInSteps(files, setup, cache);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same, but it stops now and then, so a large repo does not freeze the page. */
+export function* detectSpecsInSteps(
+  files: readonly SpecFile[],
+  setup: SpecFolderSetup = {},
+  cache?: SpecCache
+): Generator<void, SpecItem[]> {
+  const parsed = parseSpecs(files, cache);
+  // A level that the user chose for a folder wins over the framework rules. One for the top-level files does not.
+  const free = parsed.filter(({ path }) => isKeptFolder(path, setup) && !foldersUp(parentDir(path)).some((dir) => dir !== '' && own(setup.levels, dir)));
+  const framework = yield* readFrameworks(free, (status) => columnOf(status));
+  const others = framework.claimed.size === 0 ? parsed : parsed.filter(({ path }) => !framework.claimed.has(path));
+  const { levels, byName, mains } = yield* findLevels(others, setup);
+  yield;
   const sources = new Map(parsed.map((file) => [file.path, file]));
 
+  const holders = yield* findHolders(others, levels, byName, setup);
+  yield;
+  // A single note with `type: task` must not turn the board on.
+  if (holders.length === 0 && framework.items.length === 0 && ![...levels.values()].some((found) => !found.kind || found.chosen)) levels.clear();
+
   const items = new Map<string, SpecItem>();
-  const blank = { parent: null, parentReason: null, conflict: null, stages: null };
-  for (const [path, level] of levels) {
-    items.set(path, { key: path, path, level, ...describe(sources.get(path)!), ...blank, dependsOn: [] });
+  const blank = { heading: null, parent: null, parentReason: null, conflict: null, stages: null };
+  for (const [path, { level, kind }] of levels) {
+    const about = describe(sources.get(path)!, level, mains.get(parentDir(path)) === path, byName);
+    items.set(path, { key: path, path, level, kind, ...about, ...blank, dependsOn: [] });
+    if (items.size % STEP === 0) yield;
   }
   for (const [folder, level] of findFolderItems(levels, setup)) {
     items.set(folder, {
-      key: folder, path: null, level, id: '', title: baseName(folder), status: '', priority: '', ...blank, dependsOn: [],
+      key: folder, path: null, level, kind: null, id: '', title: baseName(folder), status: '', priority: '', ...blank, dependsOn: [],
     });
   }
+  const fromFramework = new Map<string, FrameworkItem>();
+  for (const { name, fixed, ...one } of framework.items) {
+    fromFramework.set(one.key, { name, fixed, ...one });
+    items.set(one.key, { ...blank, ...one, dependsOn: [] });
+  }
+  for (const { file, level, items: found } of holders) {
+    const { path } = file;
+    if (level || !FEATURE_DOC_RE.test(stemOf(path)) || found.some((item) => item.level !== 'story')) continue;
+    items.set(path, { key: path, path, level: 'feature', kind: null, ...aboutFeatureDoc(file), ...blank, dependsOn: [] });
+  }
 
-  const byId = new Map<string, SpecItem[]>();
+  /** The `Epic:` label of items inside files. */
+  const epicLabels = new Map<string, string>();
+  const intentEpics = new Map<string, SpecItem>();
+  const intentStories = new Map<string, SpecItem[]>();
+  /** How often each key is used: equal headings get a number. */
+  const used = new Map<string, number>();
+  let made = 0;
+  for (const { file, items: found } of holders) {
+    const { path } = file;
+    const folder = parentDir(path);
+    const intent = found.some((item) => item.level === 'story') ? INTENT_RE.exec(path) : null;
+    /** The epic of the intent folder, made when its first item needs it. */
+    const intentEpic = (): SpecItem => {
+      const [, at, name] = intent!;
+      let epic = items.get(at);
+      if (!epic) {
+        epic = { key: at, path: null, level: 'epic', kind: null, id: '', title: intentTitle(name), status: '', priority: '', ...blank, dependsOn: [] };
+        items.set(at, epic);
+      }
+      intentEpics.set(at, epic);
+      return epic;
+    };
+    const keys: string[] = [];
+    for (let at = 0; at < found.length; at++) {
+      const one = found[at];
+      const base = one.row ? `${path}#${one.slug}:${one.row}` : `${path}#${one.slug}`;
+      let count = used.get(base) ?? 0;
+      let key = base;
+      do key = ++count > 1 ? `${base}~${count}` : base;
+      while (items.has(key));
+      used.set(base, count);
+      keys.push(key);
+      // The heading above, or else the file itself.
+      let parent = one.parent !== null ? keys[one.parent] : (items.get(path)?.key ?? null);
+      if (parent !== null && rank(items.get(parent)!.level) >= rank(one.level)) parent = null;
+      let reason: ParentReason | null = parent === null ? null : 'heading';
+      if (parent === null && intent && rank(one.level) > rank('epic')) [parent, reason] = [intentEpic().key, 'folder'];
+      const item: SpecItem = {
+        key, path, heading: one.slug, at, row: one.row !== '', level: one.level, kind: one.kind, id: one.id, title: one.title,
+        status: headingStatus(one, folder, byName), priority: one.priority, parent, parentReason: reason, conflict: null,
+        dependsOn: [], stages: null,
+      };
+      items.set(key, item);
+      if (one.epic) epicLabels.set(key, one.epic);
+      if (intent && one.level === 'story') {
+        const list = intentStories.get(intent[1]);
+        if (list) list.push(item);
+        else intentStories.set(intent[1], [item]);
+      }
+      if (++made % STEP === 0) yield;
+    }
+  }
+
+  const byId = new Map<string, SameId>();
+  /** Null: more than one epic has this title, so it names none. */
+  const epicByTitle = new Map<string, SpecItem | null>();
+  /** By the name of the item's file or folder. */
+  const bySpecName = new Map<string, SameId>();
+  /** Epics by the number in their ID. */
+  const byNumber = new Map<string, SameId>();
   const byFolder = new Map<string, SpecItem[]>();
+  const index = (map: Map<string, SameId>, key: string, item: SpecItem): void => {
+    let same = map.get(key);
+    if (!same) map.set(key, (same = new Map()));
+    addById(same, item);
+  };
   const push = (map: Map<string, SpecItem[]>, key: string, item: SpecItem): void => {
     const list = map.get(key);
     if (list) list.push(item);
     else map.set(key, [item]);
   };
+  /** IDs and epic titles that a file of its own has: a heading with the same one is not a second answer. */
+  const taken = new Set<string>();
   for (const item of items.values()) {
-    if (item.id) push(byId, item.id.toLowerCase(), item);
+    const inside = item.heading !== null;
+    const id = `${item.level}:${sameId(item.id)}`;
+    if (item.id && !(inside && taken.has(id))) index(byId, item.id.toLowerCase(), item);
+    if (item.level === 'epic') {
+      const name = words(item.title);
+      if (!(inside && taken.has(`title:${name}`))) epicByTitle.set(name, epicByTitle.has(name) ? null : item);
+      const number = /(?:^|-)(\d+)$/.exec(item.id)?.[1];
+      if (number && !(inside && taken.has(id))) index(byNumber, plainNumber(number), item);
+      if (!inside) taken.add(`title:${name}`);
+    }
+    // Items inside a file do not stand for its name or folder.
+    if (inside) continue;
+    if (item.id) taken.add(id);
+    // A framework item is found by its own name, and its folder gives no parent to others.
+    const named = fromFramework.get(item.key);
+    if (named) {
+      index(bySpecName, named.name.toLowerCase(), item);
+      continue;
+    }
+    if (item.path === null) index(bySpecName, baseName(item.key).toLowerCase(), item);
+    else {
+      const stem = stemOf(item.path);
+      if (!GENERAL_NAME_RE.test(stem)) index(bySpecName, stem.toLowerCase(), item);
+      const folder = baseName(parentDir(item.path)).toLowerCase();
+      if (mains.get(parentDir(item.path)) === item.path && folder !== stem.toLowerCase()) index(bySpecName, folder, item);
+    }
     // A main file stands for its folder. A folder item stands for itself.
-    push(byFolder, item.path === null ? item.key : parentDir(item.key), item);
+    push(byFolder, item.path === null ? item.key : parentDir(item.path), item);
   }
 
-  /** The item a field value names: a path, a Markdown link, or an ID. */
-  const lookUp = (value: string, from: SpecItem, accepts: (item: SpecItem) => boolean): SpecItem | null => {
+  /** The item a field value names: a path, a Markdown link, or an ID. A parent can also be named by its file or folder. */
+  const lookUp = (value: string, from: SpecItem, levels: readonly SpecLevel[], names = true): SpecItem | null => {
     const link = [...value.matchAll(LINK_RE)][0];
     const text = link ? (link[1] ?? link[2]) : value;
     if (link || text.includes('/') || MARKDOWN_RE.test(text)) {
-      for (const path of frontmatterCandidatePaths(text, from.key)) {
+      for (const path of frontmatterCandidatePaths(text, from.path ?? from.key)) {
         const item = items.get(path);
-        if (item && item !== from && accepts(item)) return item;
+        if (item && item !== from && levels.includes(item.level)) return item;
       }
       return null;
     }
-    const same = (byId.get(text.toLowerCase()) ?? []).filter((item) => item !== from && accepts(item));
-    return same.length > 0 ? nearest(same, from.key) : null;
+    // `EP-01: Auth` names EP-01.
+    const id = byId.get(text.toLowerCase()) ?? byId.get(/^([a-z]+-\d+(?:\.\d+)*)(?=[\s:–—])/i.exec(text)?.[1].toLowerCase() ?? '');
+    const same = id ?? (names ? bySpecName.get(text.toLowerCase()) : undefined);
+    return same ? nearest(same, from, levels) : null;
   };
 
   const chainOf = (item: SpecItem): SpecItem[] => {
@@ -354,11 +878,18 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
   /** A feature and its epic are one answer: the feature. */
   const single = (found: readonly (SpecItem | null)[]): SpecItem | null => {
     const unique = [...new Set(found.filter((item) => item !== null))];
+    // Two items at the most detailed level cannot be told apart, so do not compare them all.
+    const deepest = unique.reduce((most, item) => Math.max(most, rank(item.level)), 0);
+    if (unique.filter((item) => rank(item.level) === deepest).length > 1) return null;
     const lowest = unique.filter((a) => !unique.some((b) => b !== a && (isAbove(a, b) || isOpenTo(a, b))));
     return lowest.length === 1 ? lowest[0] : null;
   };
 
-  const linksOf = new Map([...levels.keys()].map((path) => [path, readLinks(sources.get(path)!)]));
+  const linksOf = new Map<string, BodyLink[]>();
+  const openToLinks = [...fromFramework.values()].flatMap((one) => (one.path === null || one.fixed ? [] : [one.path]));
+  for (const path of [...levels.keys(), ...openToLinks]) {
+    linksOf.set(path, factsOf(sources.get(path)!).links);
+  }
   const listedBy = new Map<string, SpecItem[]>();
   for (const [path, links] of linksOf) {
     for (const { target, section } of links) {
@@ -368,25 +899,34 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     }
   }
 
+  /** The folder clue is the same for every item of one level, and higher items are settled by then. */
+  const folderAnswers = new Map<string, SpecItem | null>();
   const answers = (item: SpecItem): [ParentReason, SpecItem | null][] => {
     const higher = (other: SpecItem): boolean => rank(other.level) < rank(item.level);
-    const folder = item.path === null ? parentDir(item.key) : parentDir(item.path);
-    const fields = item.path === null ? null : sources.get(item.path)!.fields;
-    const links = (item.path === null ? [] : linksOf.get(item.path)!)
+    const folder = parentDir(item.path ?? item.key);
+    const inside = item.heading !== null;
+    const links = (item.path === null || inside ? [] : (linksOf.get(item.path) ?? []))
       .map((link) => ({ ...link, item: items.get(link.target) }))
       .filter((link): link is BodyLink & { item: SpecItem } => link.item !== undefined && higher(link.item));
 
     const setFolder = foldersUp(folder).find((dir) => own(setup.parents, dir));
     const set = setFolder === undefined ? undefined : items.get(setup.parents![setFolder]);
 
-    const named = fields
-      ? [
-          ...fields.list('parent').map((value) => lookUp(value, item, higher)),
-          ...SPEC_LEVELS.filter((level) => rank(level) < rank(item.level)).flatMap((level) =>
-            fields.list(`${level}-id`).map((value) => lookUp(value, item, (other) => other.level === level))
-          ),
-        ]
-      : [];
+    // The fields and links of a file do not speak for the items inside it.
+    const source = item.path === null || inside ? null : sources.get(item.path)!;
+    const labels = source ? factsOf(source).labels : {};
+    /** The front matter wins over the same label in the text. */
+    const values = (label: Label, ...keys: string[]): string[] => {
+      const found = source?.fields.list(...keys) ?? [];
+      return found.length > 0 ? found : labels[label] ? [labels[label]] : [];
+    };
+    const higherLevels = SPEC_LEVELS.slice(0, rank(item.level));
+    const named = [
+      ...values('parent', 'parent', 'parentid', 'parentkey', 'parenttaskid').map((value) => lookUp(value, item, higherLevels)),
+      ...higherLevels.flatMap((level) =>
+        level === 'story' ? [] : values(level, `${level}id`, `${level}key`, `${level}link`, level).map((value) => lookUp(value, item, [level]))
+      ),
+    ];
 
     const labelled = [
       ...links.filter((link) => link.parentLabels.includes(link.item.level)).map((link) => link.item),
@@ -397,15 +937,19 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     const linked = links.map((link) => link.item).filter((other) => rank(other.level) === lowest);
 
     let inFolder: SpecItem | null = null;
-    for (const dir of foldersUp(folder)) {
-      inFolder = single((byFolder.get(dir) ?? []).filter(higher));
+    // Only the framework says where its items belong, not the folders above them.
+    for (const dir of fromFramework.has(item.key) ? [] : foldersUp(folder)) {
+      const clue = `${item.level}:${dir}`;
+      let answer = folderAnswers.get(clue);
+      if (answer === undefined) folderAnswers.set(clue, (answer = single((byFolder.get(dir) ?? []).filter(higher))));
+      inFolder = answer;
       if (inFolder) break;
     }
 
-    const epicName = words(fields?.text('epic') ?? '');
-    const epics = epicName && rank('epic') < rank(item.level)
-      ? [...items.values()].filter((other) => other.level === 'epic' && words(other.title) === epicName)
-      : [];
+    const epicLabel = epicLabels.get(item.key);
+    if (epicLabel && rank('epic') < rank(item.level)) named.push(lookUp(epicLabel, item, ['epic']));
+    const epicName = words(source?.fields.text('epic') || labels.epic || epicLabel || '');
+    const titled = epicName && rank('epic') < rank(item.level) ? (epicByTitle.get(epicName) ?? null) : null;
 
     return [
       ['setup', set && set !== item && higher(set) ? set : null],
@@ -413,21 +957,35 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
       ['label', single(labelled)],
       ['link', single(linked)],
       ['folder', inFolder],
-      ['title', single(epics)],
+      ['title', titled],
     ];
   };
 
   // Higher levels first: a story needs to know which epic its feature belongs to.
   const ordered = [...items.values()].sort((a, b) => rank(a.level) - rank(b.level) || a.key.localeCompare(b.key));
+  let linked = 0;
   for (const item of ordered) {
+    if (++linked % STEP === 0) yield;
+    // An item inside a file already knows its parent from the text around it.
+    if (item.heading !== null && item.parent !== null) continue;
     let parent: SpecItem | null = null;
     let reason: ParentReason | null = null;
     const others: [ParentReason, SpecItem][] = [];
+    const made = fromFramework.get(item.key);
+    if (made) [parent, reason] = [items.get(made.parent ?? '') ?? null, made.parentReason];
     for (const [why, answer] of answers(item)) {
-      if (!answer) continue;
+      if (!answer || (made?.fixed && why !== 'setup')) continue;
+      if (made?.fixed) [parent, reason] = [null, null];
       // The user's own choice is final. Otherwise a later clue can only make the answer more exact.
       if (!parent || (reason !== 'setup' && isAbove(parent, answer))) [parent, reason] = [answer, why];
       else others.push([why, answer]);
+    }
+    // The number is the weakest clue, so it never argues with another one.
+    const number = !parent && item.level === 'story' ? /^(\d+)\.\d+$/.exec(item.id)?.[1] : undefined;
+    const numbered = number === undefined ? undefined : byNumber.get(plainNumber(number));
+    if (numbered) {
+      parent = nearest(numbered, item, ['epic']);
+      if (parent) reason = 'number';
     }
     item.parent = parent?.key ?? null;
     item.parentReason = reason;
@@ -436,34 +994,52 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     );
     item.conflict = other ? { reason: other[0], parent: other[1].key } : null;
 
-    if (item.path === null) continue;
+    if (item.path === null || item.heading !== null) continue;
     const { fields } = sources.get(item.path)!;
-    const needed = [...fields.list('depends-on'), ...fields.list('blocked-by')].map((value) => lookUp(value, item, () => true));
+    const needed = [...fields.list('dependson', 'dependencies', 'after'), ...fields.list('blockedby')].map((value) =>
+      lookUp(value, item, SPEC_LEVELS, false)
+    );
     item.dependsOn = [...new Set(needed.flatMap((other) => (other ? [other.key] : [])))];
   }
 
   for (const file of parsed) {
-    if (words(file.fields.text('type')) !== 'story/progress') continue;
+    if (typeOf(file) !== 'story/progress') continue;
     const stories = (byFolder.get(parentDir(file.path)) ?? []).filter((item) => item.level === 'story');
     const named = stories.filter((item) => item.id && stemOf(file.path).toLowerCase().startsWith(`${item.id.toLowerCase()}-`));
     const story = stories.length === 1 ? stories[0] : named.length === 1 ? named[0] : null;
     if (story) story.stages = readStages(file.body);
   }
 
-  const roots = setup.roots ?? [];
-  if (roots.length === 0) return ordered;
-  const shown = ordered.filter((item) => [item, ...chainOf(item)].some((one) => roots.some((root) => isUnder(one.key, root))));
+  addUnits(parsed, intentEpics, items, intentStories);
+  mergeTwice(items);
+  const all = [...items.values()].sort((a, b) => rank(a.level) - rank(b.level) || a.key.localeCompare(b.key));
+  return underRoots(all, setup.roots);
+}
+
+/**
+ * The items in the picked folders, and their children elsewhere. No folders means all items.
+ * The given items are not changed.
+ */
+export function underRoots(items: SpecItem[], roots: readonly string[] = []): SpecItem[] {
+  if (roots.length === 0) return items;
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const inRoots = (item: SpecItem): boolean => {
+    for (let one: SpecItem | undefined = item; one; one = byKey.get(one.parent ?? '')) {
+      const path = one.path ?? one.key;
+      if (roots.some((root) => isUnder(path, root))) return true;
+    }
+    return false;
+  };
+  const shown = items.filter(inRoots);
   const keys = new Set(shown.map((item) => item.key));
-  for (const item of shown) {
-    if (item.parent && !keys.has(item.parent)) Object.assign(item, { parent: null, parentReason: null });
-  }
-  return shown;
+  return shown.map((item) => (item.parent && !keys.has(item.parent) ? { ...item, parent: null, parentReason: null } : item));
 }
 
 /** The deepest folder that holds every item ('' is the workspace root). */
 export function commonFolder(items: readonly SpecItem[]): string {
   if (items.length === 0) return '';
-  return foldersUp(parentDir(items[0].key)).find((folder) => items.every((item) => isUnder(item.key, folder))) ?? '';
+  const paths = items.map((item) => item.path ?? item.key);
+  return foldersUp(parentDir(paths[0])).find((folder) => paths.every((path) => isUnder(path, folder))) ?? '';
 }
 
 export const BOARD_COLUMNS = ['open', 'progress', 'closed'] as const;
@@ -471,22 +1047,26 @@ export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
 /** `To Do`, `to-do` and `TODO` are the same status. */
 export function statusKey(status: string): string {
-  return status.toLowerCase().replace(/[\s_'’-]+/g, '');
+  // `✅ Done (2026-01-01)` is `done`.
+  const text = status.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').trim();
+  const open = /[)\]]$/.test(text) ? Math.max(text.lastIndexOf('('), text.lastIndexOf('[')) : -1;
+  return (open > 0 ? text.slice(0, open) : text).toLowerCase().replace(/[\s_'’-]+/g, '');
 }
 
 const DEFAULT_STATUSES: Readonly<Record<BoardColumn, readonly string[]>> = {
   open: [
     'Draft', 'Drafted', 'Refinement', 'Analysis', 'Proposed', 'Idea', 'Quality Gate Checked', 'To Do', 'New', 'Open',
-    'Backlog', 'Ready', 'Published', 'Approved', 'Signed-off', 'Selected for Development', 'Planned',
+    'Backlog', 'Ready', 'Published', 'Approved', 'Signed-off', 'Selected for Development', 'Planned', 'Ready for Dev',
+    'Pending', 'Not Started',
   ],
   progress: [
     'In Progress', 'Active', 'Doing', 'Started', 'Initiated', 'Committed', 'In Development', 'Implemented', 'Blocked',
     'On Hold', 'In Review', 'Review', 'Code Review', 'Pending Code Review', 'Ready for QA', 'Ready for Test', 'In QA',
-    'Testing', 'In Test', 'UAT',
+    'Testing', 'In Test', 'UAT', 'WIP', 'Built', 'Verified',
   ],
   closed: [
     'Done', 'Resolved', 'Closed', 'Completed', 'Released', 'Deployed', 'Cancelled', 'Canceled', 'Deprecated', 'Removed',
-    'Rejected', "Won't Do", 'Duplicate', 'Obsolete',
+    'Rejected', "Won't Do", 'Duplicate', 'Obsolete', 'Complete', 'Accepted', 'Shipped', 'Archived', 'Superseded', 'Dropped',
   ],
 };
 const DEFAULT_COLUMN = new Map(

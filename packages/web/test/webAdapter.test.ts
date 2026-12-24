@@ -1183,13 +1183,13 @@ test('spec board settings are kept for each opened folder', async () => {
   const a = open('a');
   const b = open('b');
 
-  await a.saveSettings({ ...(await a.getSettings()), theme: 'dark', sidebarMode: 'specs', specScope: 'a.md' });
-  assert.equal((await b.getSettings()).sidebarMode, undefined);
+  await a.saveSettings({ ...(await a.getSettings()), theme: 'dark', specsOpen: false, specScope: 'a.md' });
+  assert.equal((await b.getSettings()).specsOpen, undefined);
   assert.equal((await b.getSettings()).theme, 'dark');
 
   await b.saveSettings({ ...(await b.getSettings()), specScope: 'b.md' });
   assert.equal((await a.getSettings()).specScope, 'a.md');
-  assert.equal((await a.getSettings()).sidebarMode, 'specs');
+  assert.equal((await a.getSettings()).specsOpen, false);
   assert.equal((await b.getSettings()).specScope, 'b.md');
-  assert.equal(JSON.parse(saved!).sidebarMode, undefined);
+  assert.equal(JSON.parse(saved!).specsOpen, undefined);
 });

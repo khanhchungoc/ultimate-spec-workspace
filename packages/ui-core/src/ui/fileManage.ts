@@ -197,6 +197,12 @@ export type FileMenuAction =
   | 'copyRelativePath'
   | 'bookmark'
   | 'searchFolder'
+  | 'openAsSpecs'
+  | 'openAsSpecsAsk'
+  | 'setUpAsSpecs'
+  | 'showAllSpecs'
+  | 'lookForSpecs'
+  | 'lookForSpecsAgain'
   | 'splitFolder'
   | 'removeWorkspaceFolder'
   | 'initGit'
@@ -205,6 +211,20 @@ export type FileMenuAction =
   | 'delete'
   | 'hideFromView'
   | 'unhideFromView';
+
+/** What the folder menu offers for specs; `looking` changes in place when the search ends. */
+export type SpecsMenuState = 'open' | 'ask' | 'setup' | 'showAll' | 'looking' | 'failed' | 'look';
+
+const SPECS_ITEMS: Record<SpecsMenuState | 'none', { label: string; icon: IconName }> = {
+  open: { label: 'Open as Specs', icon: 'blocks' },
+  ask: { label: 'Open as Specs…', icon: 'blocks' },
+  setup: { label: 'Set Up as Specs…', icon: 'blocks' },
+  showAll: { label: 'Show All Specs', icon: 'blocks' },
+  look: { label: 'Look for Specs', icon: 'search' },
+  failed: { label: 'Look for Specs Again', icon: 'reopen' },
+  looking: { label: 'Looking for specs…', icon: 'blocks' },
+  none: { label: 'No specs found', icon: 'blocks' },
+};
 
 export interface FileManageContext {
   doc: Document;
@@ -251,11 +271,20 @@ export interface FileManageContext {
   isDrillDown?: () => boolean;
   /** Surface a short status or error message to the user. */
   showNotice?: (message: string) => void;
-  /** Specs mode: rows are board items, so nothing can be created, moved, renamed or deleted there. */
-  isSpecs?: () => boolean;
+  /** Rows of the Specs section are board items: nothing can be created, moved, renamed or deleted there. */
+  specTreeEl?: HTMLElement | null;
+  /** The whole section: its keys and drops never act on files. */
+  specSectionEl?: HTMLElement | null;
+  /** Null: the folder has no specs. Only looks up what is in memory. */
+  specsMenu?: (dirPath: string) => SpecsMenuState | null;
+  onSpecsMenu?: (state: SpecsMenuState, dirPath: string) => void;
+  /** False: the split view is not available. */
+  canSplit?: () => boolean;
 }
 
 export interface FileManageController {
+  /** The search for specs ended or failed: update a waiting row in the open menu. */
+  syncSpecsMenu(): void;
   /** Click on a row: true when it was a selection click (do not open). */
   handleClick(e: MouseEvent): boolean;
   /** True while a name is being typed (the tree must not re-render). */
@@ -486,10 +515,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   /** The rows an action applies to: the selection when the row is in it, else that row. */
-  const pathsFor = (row: Row) => (selection.has(row.path) && !ctx.isSpecs?.() ? [...selection] : [row.path]);
+  const specTreeEl = ctx.specTreeEl ?? null;
+  const inSpecs = (target: EventTarget | Node | null) => Boolean(ctx.specSectionEl?.contains?.(target as Node | null));
+  const pathsFor = (row: Row) => (selection.has(row.path) && !inSpecs(row.el) ? [...selection] : [row.path]);
 
   function handleClick(e: MouseEvent): boolean {
-    if (ctx.isSpecs?.()) return false;
     const row = rowOf(e.target);
     if (!row) {
       if ((e.target as HTMLElement).closest('.sb-tree-item')) return false;
@@ -524,7 +554,6 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function selectRow(target: EventTarget | null) {
-    if (ctx.isSpecs?.()) return;
     const row = rowOf(target);
     if (row && !selection.has(row.path)) select([row.path]);
   }
@@ -730,6 +759,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     searchFolder: (row: Row) => {
       if (row.isDir) ctx.onSearchFolder?.(row.path);
     },
+    openAsSpecs: (row: Row) => ctx.onSpecsMenu?.('open', row.path),
+    openAsSpecsAsk: (row: Row) => ctx.onSpecsMenu?.('ask', row.path),
+    setUpAsSpecs: (row: Row) => ctx.onSpecsMenu?.('setup', row.path),
+    showAllSpecs: (row: Row) => ctx.onSpecsMenu?.('showAll', row.path),
+    lookForSpecs: (row: Row) => ctx.onSpecsMenu?.('look', row.path),
+    lookForSpecsAgain: (row: Row) => ctx.onSpecsMenu?.('failed', row.path),
     splitFolder: (row: Row) => {
       if (row.isDir) ctx.onSplitFolder?.(row.path);
     },
@@ -756,10 +791,44 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   type Item =
     | { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean }
+    | { kind: 'specs'; state: SpecsMenuState }
     | { kind: 'more'; items: Array<{ label: string; icon: IconName; run: () => void }> }
     | 'sep';
 
+  /** The row of the open menu that still waits for the search. */
+  let waiting: { dir: string; el: HTMLButtonElement; row: Row } | null = null;
+
+  function specsButton(row: Row, state: SpecsMenuState | 'none'): HTMLButtonElement {
+    const waits = state === 'looking' || state === 'none';
+    const btn = makeMenuButton(row, {
+      ...SPECS_ITEMS[state],
+      run: () => (state === 'none' || state === 'looking' ? undefined : ctx.onSpecsMenu?.(state, row.path)),
+      stayOpen: waits,
+    });
+    btn.dataset.specsItem = state;
+    if (waits) btn.setAttribute('aria-disabled', 'true');
+    if (state === 'looking') {
+      const icon = btn.querySelector('.sb-fb-menu-icon');
+      if (icon) icon.innerHTML = '<span class="sb-search-spinner"></span>';
+    }
+    // A screen reader hears the answer that replaces the waiting row.
+    if (waits) btn.setAttribute('aria-live', 'polite');
+    return btn;
+  }
+
+  function syncSpecsMenu() {
+    if (!waiting || menuEl.hidden) return;
+    const state = ctx.specsMenu?.(waiting.dir) ?? 'none';
+    if (state === 'looking') return;
+    const next = specsButton(waiting.row, state);
+    const focused = doc.activeElement === waiting.el;
+    waiting.el.replaceWith(next);
+    if (focused) next.focus();
+    waiting = null;
+  }
+
   function closeMenu() {
+    waiting = null;
     if (menuEl.hidden) return;
     menuEl.hidden = true;
     menuEl.replaceChildren();
@@ -767,7 +836,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function makeMenuButton(
     row: Row | null,
-    spec: { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean }
+    spec: { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean; stayOpen?: boolean }
   ): HTMLButtonElement {
     const btn = doc.createElement('button');
     btn.type = 'button';
@@ -783,6 +852,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if (keysEl) keysEl.textContent = spec.keys;
     }
     btn.addEventListener('click', () => {
+      if (spec.stayOpen) return;
       closeMenu();
       row?.el.focus();
       spec.run();
@@ -806,7 +876,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   function openMenu(row: Row | null, x: number, y: number, container: HTMLElement = treeEl) {
     lastContextPane = container;
     lastMenuTriggerEl = row?.el ?? null;
-    const specs = ctx.isSpecs?.() ?? false;
+    closeMenu();
+    const specs = container === specTreeEl;
     if (!specs) {
       if (row && !selection.has(row.path)) select([row.path]);
       if (!row) select([]);
@@ -839,7 +910,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if (!many) {
         const groupStart = items.length;
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
-        if (ctx.onSplitFolder && row.isDir) items.push({ label: 'Open in Split View', icon: 'split-vertical', run: () => actions.splitFolder(row) });
+        const specsState = row.isDir ? ctx.specsMenu?.(row.path) : null;
+        if (specsState) items.push({ kind: 'specs', state: specsState });
+        if (ctx.onSplitFolder && row.isDir && ctx.canSplit?.() !== false) items.push({ label: 'Open in Split View', icon: 'split-vertical', run: () => actions.splitFolder(row) });
         if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
         if (ctx.canReveal !== false) items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) });
         if (items.length > groupStart) items.push('sep');
@@ -883,6 +956,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         sep.className = 'sb-menu-sep';
         sep.setAttribute('role', 'separator');
         nodes.push(sep);
+        continue;
+      }
+      if ('kind' in item && item.kind === 'specs') {
+        const btn = specsButton(row as Row, item.state);
+        if (item.state === 'looking') waiting = { dir: (row as Row).path, el: btn, row: row as Row };
+        nodes.push(btn);
         continue;
       }
       if ('kind' in item) {
@@ -954,14 +1033,15 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   });
   doc.defaultView?.addEventListener('blur', closeMenu);
   treeEl.addEventListener('scroll', closeMenu, { passive: true });
+  specTreeEl?.addEventListener('scroll', closeMenu, { passive: true });
 
   if (ctx.splitTreeEl) {
     ctx.splitTreeEl.addEventListener('scroll', closeMenu, { passive: true });
   }
 
-  function findRowByPath(targetPath: string): Row | null {
-    if (ctx.isSpecs?.()) {
-      const specEls = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-spec-path]'));
+  function findRowByPath(targetPath: string, pane: HTMLElement | null = null): Row | null {
+    if (specTreeEl && pane === specTreeEl) {
+      const specEls = Array.from(specTreeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-spec-path]'));
       return specEls.map(specRowOf).find((r) => r?.path === targetPath) ?? null;
     }
     const row = visibleRows().find((r) => r.path === targetPath);
@@ -989,7 +1069,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function runMenuAction(action: FileMenuAction, targetPath?: string | null): void {
-    const row = targetPath ? findRowByPath(targetPath) : null;
+    const row = targetPath ? findRowByPath(targetPath, lastContextPane) : null;
     if (targetPath && !row) return;
     switch (action) {
       case 'newFile':
@@ -1005,6 +1085,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'duplicate':
       case 'bookmark':
       case 'searchFolder':
+      case 'openAsSpecs':
+      case 'openAsSpecsAsk':
+      case 'setUpAsSpecs':
+      case 'showAllSpecs':
+      case 'lookForSpecs':
+      case 'lookForSpecsAgain':
       case 'splitFolder':
       case 'removeWorkspaceFolder':
       case 'initGit':
@@ -1024,7 +1110,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function prepareNativeContext(target: EventTarget | null, container: HTMLElement): void {
     lastContextPane = container;
-    const specs = ctx.isSpecs?.() ?? false;
+    const specs = container === specTreeEl;
     // No native option belongs to section 'none', so empty space and groups show no menu.
     container.dataset.vscodeContext = JSON.stringify({
       webviewSection: specs ? 'none' : 'empty',
@@ -1057,6 +1143,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       targetPath: row.path,
       isDir: row.isDir,
       ...(row.isDir && isWorkspaceRoot(row) ? { isRootDir: true } : {}),
+      // The native menu cannot change while open, so it shows what is known at the click.
+      ...(row.isDir && ctx.specsMenu ? { specsMenu: ctx.specsMenu(row.path) ?? '' } : {}),
+      ...(row.isDir && ctx.canSplit ? { canSplit: ctx.canSplit() } : {}),
       ...(row.isDir && ctx.isDirGitTracked ? { isGitTracked: ctx.isDirGitTracked(row.path) } : {}),
       ...(ctx.isPathHidden ? { isUserHidden: ctx.isPathHidden(row.path) } : {}),
       multiSelect: selection.size > 1,
@@ -1084,7 +1173,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       }
       e.preventDefault();
       e.stopPropagation();
-      const specs = ctx.isSpecs?.() ?? false;
+      const specs = container === specTreeEl;
       const row = specs ? specRowOf(e.target) : menuRowOf(e.target);
       if (!row && specs) return;
       if (!row && (e.target as HTMLElement).closest?.('.sb-tree-item, .sb-fb-drill-crumb')) return; // headings, deleted rows, home/ellipsis crumbs
@@ -1101,6 +1190,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   bindContextMenu(treeEl);
   if (ctx.splitTreeEl) bindContextMenu(ctx.splitTreeEl);
+  if (specTreeEl) bindContextMenu(specTreeEl);
 
   // ---- keyboard -------------------------------------------------------------
 
@@ -1115,7 +1205,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   };
 
   const handleTreeKeyDown = (e: KeyboardEvent) => {
-    if (editing || e.isComposing || isEditableTarget(e.target) || !menuEl.hidden || ctx.isSpecs?.()) return;
+    if (editing || e.isComposing || isEditableTarget(e.target) || !menuEl.hidden || inSpecs(e.target)) return;
     const active = ctx.activePath();
     const row =
       rowOf(e.target) ??
@@ -1268,7 +1358,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function handleDragStart(e: DragEvent, container: HTMLElement) {
     const row = rowOf(e.target);
-    if (!row || editing || !e.dataTransfer || ctx.isSpecs?.()) return;
+    if (!row || editing || !e.dataTransfer) return;
     closeMenu();
     if (!selection.has(row.path)) select([row.path]);
     dragPaths = pathsFor(row);
@@ -1309,7 +1399,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const dt = e.dataTransfer;
     const fromList = isListDrag(dt);
     if (externalOnly ? fromList || !isFileDrag(dt) : !fromList && !isFileDrag(dt)) return;
-    if (ctx.isSpecs?.()) {
+    if (inSpecs(e.target)) {
       // Refuse the drop here: without this, the browser would open the dropped file.
       e.preventDefault();
       if (dt) dt.dropEffect = 'none';
@@ -1347,7 +1437,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function handleDrop(e: DragEvent, externalOnly: boolean, container: HTMLElement = treeEl) {
     const dt = e.dataTransfer;
-    if (!dt || ctx.isSpecs?.()) return;
+    if (!dt || inSpecs(e.target)) return;
     const listData = dt.getData?.(DRAG_TYPE);
     if (externalOnly && listData) return;
     const { dir } = externalOnly ? { dir: defaultDirFor(container) } : dropTargetAt(e.target, container);
@@ -1458,6 +1548,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   return {
+    syncSpecsMenu,
     handleClick,
     selectRow,
     isEditing: () => editing,

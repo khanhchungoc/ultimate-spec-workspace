@@ -521,6 +521,12 @@
   to { transform: rotate(360deg); }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .sb-search-spinner {
+    animation: none;
+  }
+}
+
 .sb-search-highlight {
   padding: 0 1px;
   border-radius: 2px;

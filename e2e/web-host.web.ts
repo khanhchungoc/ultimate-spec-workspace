@@ -76,6 +76,12 @@ test.describe('@web web host', () => {
     expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
   });
 
+  test('File info shows the file details without an Outline', async ({ page }) => {
+    await openFile(page, 'rules.md');
+    await expect(page.locator('#app #sb-rp-pane-outline .sb-info-card')).toBeVisible();
+    await expect(page.locator('#app #sb-rp-pane-outline').getByText('Outline', { exact: true })).toHaveCount(0);
+  });
+
   test('opens a folder and renders a spec', async ({ page }) => {
     await openFile(page, 'index.md');
     await expect(page.locator('#app .sb-doc h1')).toContainText('Index');

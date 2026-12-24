@@ -1,0 +1,16 @@
+## Why
+
+Employees walk from floor to floor to find an empty room.
+
+## What Changes
+
+- Add a search by time, floor and party size.
+
+## Capabilities
+
+### New Capabilities
+- `room-booking`: find a free room
+
+## Impact
+
+New search endpoint and search page.

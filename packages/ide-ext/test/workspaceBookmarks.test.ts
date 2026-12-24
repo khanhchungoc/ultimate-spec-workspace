@@ -236,7 +236,8 @@ test('spec board settings stay in their workspace and out of global state', asyn
   const wsA = createMemoryStore();
   const wsB = createMemoryStore();
   const spec = {
-    sidebarMode: 'specs',
+    specsOpen: false,
+    specsHeight: 240,
     specFolders: { folder: 'a' },
     specStatuses: { done: ['Done'] },
     specSort: 'title',

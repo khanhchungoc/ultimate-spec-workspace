@@ -12,6 +12,22 @@ Works in VS Code, Cursor, Kiro and Antigravity.
 
 ![A quick tour of Ultimate Spec Explorer](docs/media/ultimate-spec-explorer-teaser.gif)
 
+## Demos
+
+Open one in your browser, with no install. Each demo is a small sample project. You can edit it, and a page reload brings the original back.
+
+| Framework | Demo | What it shows |
+|---|---|---|
+| Specs folder (default) | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/) | Epics, user stories, wireframes and diagrams |
+| BMAD Method | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Epics and stories, with a story status from each file |
+| OpenSpec | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/openspec/) | Changes with tasks, and archived changes |
+| Spec Kit | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/spec-kit/) | Feature folders with user stories and tasks |
+| Kiro | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/kiro/) | Requirements, design and tasks in `.kiro/specs` |
+| AWS AI-DLC | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/ai-dlc/) | Intents, units of work and stories |
+| Superpowers | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/superpowers/) | Designs and implementation plans |
+| GSD | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/gsd/) | Phases and plans in `.planning` |
+| Backlog.md | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/backlog-md/) | Milestones, tasks and subtasks |
+
 ## Get started
 
 ![Three numbered steps: click the Ultimate Spec Explorer button on the left, pick a spec, or search everything](docs/media/readme/01-get-started.png)

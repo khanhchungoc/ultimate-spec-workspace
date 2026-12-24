@@ -1,5 +1,6 @@
 import {
   buildBookmarkTree,
+  opensAsSpecs,
   resolveBookmark,
   type Bookmark,
   type BookmarkFolder,
@@ -45,6 +46,9 @@ export interface HomePageRenderOptions {
 const HOME_DRAG_MIME = 'application/x-sb-bookmark';
 
 function bookmarkIconHtml(bm: Bookmark, size = 15): string {
+  if (opensAsSpecs(bm)) {
+    return `<span class="sb-home-item-icon" aria-hidden="true">${iconSvg('blocks', size)}</span>`;
+  }
   if (bm.kind === 'dir') {
     return `<span class="sb-home-item-icon" aria-hidden="true">${iconSvg('folder', size)}</span>`;
   }
@@ -127,6 +131,7 @@ function renderHomeTreeNodes(
           `<span class="sb-home-spacer" aria-hidden="true"></span>` +
           `${bookmarkIconHtml(bm)}` +
           `<span class="sb-home-row-label">${escapeHtml(bm.label)}</span>` +
+          (opensAsSpecs(bm) ? '<span class="sb-bm-tag">Specs</span>' : '') +
           `<span class="sb-home-row-detail">${escapeHtml(detail)}</span>` +
           `</button>` +
           `${actions}` +

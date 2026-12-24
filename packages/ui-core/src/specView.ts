@@ -47,6 +47,8 @@ export interface SpecModel {
   linkIds: ReadonlyMap<string, string>;
   /** Item key to the other items of its level with the same ID in the same epic. Only items that have some. */
   duplicates: ReadonlyMap<string, readonly string[]>;
+  /** Items inside a file that do not show the file's change mark: another item of the file shows it. */
+  unmarked: ReadonlySet<string>;
 }
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -84,11 +86,26 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   const linkIds = new Map<string, string>();
   const duplicates = new Map<string, string[]>();
 
-  /** Many repos number the stories of each epic from 001, so the same ID in another epic is normal. */
+  // The app does not know which part of a file changed, so only its top item says that it did.
+  const top = new Map<string, SpecItem>();
+  const height = (item: SpecItem): number => (item.heading === null ? -1 : SPEC_LEVELS.indexOf(item.level));
+  for (const item of sorted) {
+    if (!item.path) continue;
+    const other = top.get(item.path);
+    if (!other || height(item) < height(other) || (height(item) === height(other) && (item.at ?? 0) < (other.at ?? 0))) {
+      top.set(item.path, item);
+    }
+  }
+  const unmarked = new Set(sorted.filter((item) => item.path && top.get(item.path) !== item).map((item) => item.key));
+
+  /**
+   * Many repos number the stories of each epic from 001, so the same ID in another epic is normal.
+   * Without an epic, items inside files repeat their numbers in every file, such as `US1` in each spec.
+   */
   const epicOf = (item: SpecItem): string => {
     let up = items.get(item.parent ?? '');
     while (up && up.level !== 'epic') up = items.get(up.parent ?? '');
-    return up?.key ?? '';
+    return up?.key ?? (item.heading === null ? '' : (item.path ?? ''));
   };
 
   for (const level of SPEC_LEVELS) {
@@ -168,7 +185,29 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   group(NO_PARENT, 'No parent found', loose('story'), all);
 
   finish(all);
-  return { items, statuses, all, nodes, shortIds, linkIds, duplicates };
+  return { items, statuses, all, nodes, shortIds, linkIds, duplicates, unmarked };
+}
+
+/**
+ * The path above an open file: the items above it, then the file. Empty if the file has no specs.
+ * A file that only holds items inside it has the items above all of them, and its own name last.
+ * `scope` is the board to open, or null for an entry without a board.
+ */
+export function specFilePath(model: SpecModel, path: string): { scope: string | null; title: string }[] {
+  const inside = [...model.items.values()].filter((item) => item.path === path);
+  if (inside.length === 0) return [];
+  const own = inside.find((item) => item.heading === null);
+  const [first, ...others] = own ? [own] : inside;
+  const rest = others.map((item) => new Set(ancestorsOf(model, item.key).map((node) => node.key)));
+  const above = ancestorsOf(model, first.key).filter((node) => node.item?.path !== path && rest.every((keys) => keys.has(node.key)));
+  return [
+    { scope: ALL_SPECS, title: model.all.title },
+    ...above.map((node) => ({ scope: node.key, title: node.title })),
+    // The last entry is the open page. Only an item above a story also has a board.
+    own
+      ? { scope: own.level === 'story' ? null : own.key, title: own.title }
+      : { scope: null, title: path.split('/').pop()! },
+  ];
 }
 
 /** The nodes above a node, highest first, without "All specs". */
@@ -261,9 +300,9 @@ export function findDeletedSpecs(before: readonly SpecItem[], now: readonly Spec
   const added = now.filter((item) => item.path && !old.has(item.key));
   const moved = (item: SpecItem): boolean =>
     added.some((other) => other.level === item.level && (nameOf(other.path!) === nameOf(item.path!) || (item.id !== '' && other.id === item.id && other.title === item.title)));
-  const gone = before.filter((item) => item.path && !keys.has(item.key) && !files.has(item.path) && !moved(item));
-  const above = new Set(gone.map((item) => item.parent));
-  return before.filter((item) => gone.includes(item) || (!item.path && above.has(item.key) && !keys.has(item.key)));
+  const gone = new Set(before.filter((item) => item.path && !keys.has(item.key) && !files.has(item.path) && !moved(item)));
+  const above = new Set([...gone].map((item) => item.parent));
+  return before.filter((item) => gone.has(item) || (!item.path && above.has(item.key) && !keys.has(item.key)));
 }
 
 /** Every word of the query is in the ID or the title. */

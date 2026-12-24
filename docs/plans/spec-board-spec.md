@@ -2,6 +2,8 @@
 
 Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
+**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has the decisions behind this design.
+
 ## Goal
 
 Show the initiatives, epics, features, and user stories of a repo on a board, as Jira and Azure DevOps (ADO) do. The board reads the Markdown files that already exist. It needs no new metadata.
@@ -17,7 +19,7 @@ Show the initiatives, epics, features, and user stories of a repo on a board, as
 | Levels | The board supports four levels: initiative, epic, feature, and story. A level appears only if the board finds it. |
 | Columns | Version 1 has three fixed columns: Open, In progress, and Closed. The user drags statuses between them. Statuses without a column appear in **Uncategorized**. |
 | Identity | The file path identifies an item, not its ID. Duplicate IDs are allowed. |
-| Sidebar | The current file sidebar gets a **Files / Specs** switch. Specs mode shows the hierarchy. If no specs are found, the sidebar stays as it is today, without a switch. |
+| Sidebar | The file sidebar gets a **Specs** section below the files. It shows the hierarchy. The section also shows if there are no specs. |
 | Layout | The main area shows one item at a time. Each level has the same three tabs: Overview, Board, and List. The board never puts a box inside another box. |
 | Item view | A click on a title opens the file in the current Markdown viewer. There is no **View** button and no second viewer. |
 
@@ -29,26 +31,32 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 
 ### Open the board
 
-- The main way in is the **Specs** option in the file sidebar.
+- The main way in is the **Specs** section in the file sidebar.
 - The Home page also has a **Board** link if the workspace has specs. VS Code has the command **Ultimate Spec Explorer: Board**.
 - The board opens in the main area. Back and Forward work as they do for the Search page. The board of each item is a separate step in the history.
 
-### Sidebar: Files and Specs
+### Sidebar: files and the Specs section
 
-- The switch is at the top of the file sidebar, in VS Code and in the web app.
-- **Files** shows the current file list. The only change is the icons: files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
-- **Specs** shows initiatives, epics, features, and stories, each below its parent. The hover hint of an item with children shows its closed stories, such as "2 of 5 closed". Each row has one line, whatever the user selected for the Files mode. A long name ends in "…".
+- The files stay on top. The **Specs** section is below them and above **Bookmarks**, in VS Code and in the web app.
+- The title row folds the section. It also shows the picked folder, a search button for specs, and **Show all specs**. A menu has **Collapse all items** and **Bookmark folder**.
+- The user can change the height with the pointer or with the Up and Down arrow keys. The fold state and the height are saved for each workspace.
+- The default height is half of the free space. The user can drag it over the whole file list. The header, the filter, and Bookmarks stay visible. A saved full height stays full when the window gets taller.
+- The section always shows, and it is open by default. If the user folds it, it stays folded, also after a restart and when the first specs appear. An old saved sidebar mode gives an open section.
+- **Files** is the file list. Files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
+- **The section** shows initiatives, epics, features, and stories, each below its parent. The hover hint of an item with children shows its closed stories, such as "2 of 5 closed". Each row has one line, whatever the user selected for the file names. A long name ends in "…".
 - **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the last part. For example, `ep-00-lib-002` becomes `002`, also if another epic ends in `002`. The full ID is in the hover hint and below the page title. Sort and search use the full ID.
-- **No specs found:** If the board detects no initiative, epic, feature, or story, the sidebar shows the normal file list without the switch. The user can still select a folder with **Open as board** in the folder menu.
-- **While detection runs:** Show the normal file list. Add the switch when the result is ready. Do not move the user to Specs mode automatically.
-- **Main area:** If the main area shows the Home page, a switch to Specs opens the **All specs** board. If a file is open, the switch changes only the sidebar.
-- **Memory:** Save the last mode for each workspace.
-- **Click:** An initiative, epic, or feature opens its board. A story opens its file. In VS Code, it opens in the tab of the board, if there is one, so Back returns to the board. If the file is open in another tab, VS Code goes to that tab. The arrow only opens or closes the branch.
+- **No specs found:** The section is only as high as its content. It shows **No specs found** and **Set up specs…**. A workspace without Markdown files has no button.
+- **Open as Specs:** The folder menu shows it for a folder with specs. It narrows the section and the board to that folder. **Show All Specs** removes the choice. A folder with weak clues only has **Open as Specs…**. A folder with Markdown files and no clues has **Set Up as Specs…**. A folder without Markdown files has no entry. A folder that is not read yet has **Look for Specs**.
+- **Loading:** The section shows a spinner on the first load. The old list stays during updates. An error has a **Try again** button.
+- **Main area:** The **All specs** row opens the board of all specs. Folding the section changes only the sidebar.
+- **Split view:** An open split hides while the section is open and has specs. It comes back when the section folds. The folder menu has no **Open in Split View** during that time.
+- **Bookmarks:** A folder can have a normal bookmark and a bookmark that opens it as specs. The second one has its own icon and the word **Specs**.
+- **Click:** An initiative, epic, or feature opens its board. A story opens its file. A story inside a file opens the file at its heading. In VS Code, it opens in the tab of the board, if there is one, so Back returns to the board. If the file is open in another tab, VS Code goes to that tab. The arrow only opens or closes the branch.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
 - **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
-- **No folder view:** Specs mode always shows the whole tree. It has no step into a folder, no path line, and no split view.
+- **No folder view:** The section always shows the whole tree of the picked folder. It has no step into a folder and no path line.
 - **Right-click menu:** Only the options that make sense for an item: **Open in New Tab**, **Open With…**, **Copy Path**, **Bookmark**, and **Reveal** in VS Code. There is no new file, rename, delete, cut, paste, or drag. The **All specs** entry and the groups have no menu.
-- **More menu:** It keeps the refresh option. The name display and workspace folder options are only in Files mode.
+- **More menu:** The sidebar menu keeps the refresh, name display, and workspace folder options. The name display changes only the files.
 - **Keyboard:** The Right and Left arrow keys open and close a branch. Enter does the same as a click.
 - **Fixed entries:** **All specs** is first. **No parent found** is last and appears only if a story needs it.
 - **Selection:** Open the parents of the selected item, so that the selection is always visible.
@@ -69,7 +77,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 
 - **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
 - **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow opens or closes the row.
-- **First state:** Only rows with a story in progress start open. Finished rows come after the others. A search opens the rows with a match and hides the others.
+- **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
 - **List columns:** The state icon of a story is in the Status column. Rows have room for an arrow only if a row can open. If no row has progress or dependencies, the Progress column goes away and the names get its room.
@@ -77,9 +85,10 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 
 ### Tabs and the way back
 
-- A click on a card, a row, or a title opens in the same tab. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab.
+- A click on a card, a row, or a title opens in the same tab. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
 - A right-click on a card or a row shows **Open in New Tab** and **Copy Path**. The path starts at the workspace folder.
-- **Path bar:** While the sidebar shows Specs, a bar above an open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. In Files mode, or for a file that is not a spec, there is no bar.
+- **Path bar:** A bar above each open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. It also shows while the Specs section is folded. If a file only has items inside it, the last entry is the file name, and the entries before it are the items above all of them. A file that is not a spec, or that is outside the picked folder, has no bar.
+- **Outline:** Dots at the left edge of an open Markdown file show its headings (H1 to H4). Point at them to see the list, and click a heading to go there. The sidebar and **File info** have no Outline.
 - **Mouse side buttons:** The back and forward buttons of a mouse do the same as Back and Forward in the toolbar.
 - **Browser button in VS Code:** The button at the top right of an editor opens the file in a new tab. If a spec tab already shows the file, VS Code goes to that tab.
 
@@ -159,26 +168,26 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 ### Search in the top bar
 
-While the sidebar shows Specs, or on the board, a result opens like this. In all other cases, the search does not change.
+On the board, a result opens like this. In all other cases, the search does not change.
 
 | Result | Action |
 |---|---|
 | File or folder of an initiative, epic, or feature | Open its board or list in the same tab |
 | File or folder of a story | Open the story file in the same tab |
 | Heading or text match | Open the file at that place in the same tab |
-| Other file, or other folder | The same as in Files mode |
+| Other file, or other folder | The same as outside the board |
 | Bookmark | The rule for its target |
 
 ### Choose folders
 
-- **Folders** opens a folder tree. The user selects the highest folder that contains specs, such as `specs`. The user can select more than one folder.
-- The board detects the level of each item below that folder and matches children to parents.
-- If the user selects only a parent folder, such as `specs/epics`, the board also adds children from other folders that link to those epics.
-- A live count shows the result before the user saves, such as "5 epics, 15 stories, 1 without a parent".
-- **Correct the detected levels** is closed by default. It lets the user set the level or the parent for one folder.
-- **Reset to automatic** removes all manual choices.
-- On first use, select the folder automatically: the deepest folder that contains all detected items.
-- The file list menu gets one new item for folders: **Open as board**.
+- The user picks one folder with **Open as Specs**. The sidebar and the board then show that folder.
+- **Weak clues:** A file with only one clue is weak. Examples are the name `US-01-sso.md`, the folder `story/`, a file in `features/` with plain text, and `type: theme`. Tool folders, templates, lists, plans next to a story, and READMEs are not weak.
+- **Window for the levels:** It lists folders with the number of files, two file names, and a level. It fills in the best guess. A count such as "2 epics, 9 stories" shows the result before the user saves.
+- A level applies to the files in a folder and to the main files of its subfolders. A level that the user chose wins over all detection rules. **Ignore** removes all items in the folder.
+- **Open as Specs…** lists the folders with weak files.
+- **Set Up as Specs…** and **Set up specs…** list all folders with Markdown files. A folder without a guess starts as **Not specs**, which saves nothing. More than 15 folders get a name filter. The set-up for the whole workspace then opens the board.
+- **Change levels…** in the section's menu shows the saved choices. **Automatic** returns a folder to detection.
+- **Cancel** saves nothing. Saved levels are personal and apply to one workspace. A save keeps the levels of other folders.
 
 ### Group statuses
 
@@ -191,58 +200,213 @@ While the sidebar shows Specs, or on the board, a result opens like this. In all
 
 ## Detection rules
 
+A false card is worse than a missed card. The user's folder setup wins over all rules.
+
+### Fields
+
+- Field names ignore letter case, spaces, `-`, and `_`. So `epic_id`, `epicId`, and `epic-id` are the same.
+- A field can be at the top level or under `metadata`.
+- The first name in each row wins.
+
+| Field | Also accept |
+|---|---|
+| `type` | `issue_type`, `work_item_type`, `kind` |
+| `id` | `key` |
+| `title` | The first `#` heading, then `summary`, then `name` |
+| `parent` | `parent_id`, `parent_key`, `parent_task_id` |
+| `epic-id` | `epic_key`, `epic_link`, and `epic` with an ID or path. The same applies to `feature` and `initiative`. |
+| `depends-on` | `dependencies`, `after`, and also `blocked-by` |
+
+- `kind` counts only if its value is a level or a work type.
+
+### Text labels
+
+- The board reads these labels in normal text: Status, Priority, Epic, Feature, Initiative, Parent.
+- Accept `Status: Done`, `**Status:** Done`, `- **Status**: Done`, and a two-column table row. One line can hold several labels with `|` between them.
+- Read labels only above the first `##` heading. One exception: the first line below a `## Status` or `## Priority` heading.
+- Never read labels in code blocks or comments.
+- Front matter wins over text.
+- Never read dependencies from normal text.
+
+### Values that are not values
+
+`[...]`, `{{...}}`, `{...}`, `<...>`, a list of choices such as `Draft | Approved | Done`, `N/A`, `None`, and `TBD` count as empty.
+
+### Skipped files
+
+- A file with a name that ends in `template`.
+- The folders `templates`, `.github`, `.specify`, `.kiro/settings`, `.kiro/steering`, `_bmad`, and `.bmad-core`.
+- The folders `commands`, `skills`, `agents`, `rules`, `prompts`, and `hooks` inside a hidden folder.
+
 ### Step 1: Find the level of each file
 
 The first match wins.
 
 1. The user's folder setup.
-2. The `type` field. Ignore letter case. The value must equal `initiative`, `epic`, `feature`, `story`, or `user story`, with an optional `requirement` prefix. A value such as `story/progress` is not a story.
+2. The `type` field. The value is `initiative`, `epic`, `feature`, `story`, or `user story`, with an optional `requirement` prefix. `program` is an initiative. `capability` is a feature. Any other value means that the file is not a card, unless it is a work type.
 3. The file name ending: `.initiative.md`, `.epic.md`, `.feature.md`, or `.us.md`.
-4. The folder name in the plural form: `initiatives`, `epics`, `features`, `stories`, or `user-stories`. Use this rule only for a file directly in that folder, or for a file with the same name as its own folder. Never use it for `index.md` or `README.md`, or for a file whose `type` names something else. A singular name such as `rules/epic` often holds texts about epics, so it does not count.
+4. An ID in the file name or in the first heading, with a second clue.
+5. The folder name in the plural form: `initiatives`, `epics`, `features`, `stories`, or `user-stories`. Use this rule for a file directly in that folder, or for the main file of a folder in it. A singular name such as `rules/epic` does not count.
 
-A file that matches no rule is not a card. A file with a name that ends in `template` is never a card.
+**IDs:** A file name can start with `INIT-`, `EP-`, `EPIC-`, `FT-`, `FEAT-`, `FEATURE-`, `US-`, or `STORY-` and a number. A first heading can be `Epic 1 Foundation` or `Story 1.1: Setup`.
 
-**Folders without a main file:** A folder directly inside `features` is a feature even without its own Markdown file, if it contains stories. The folder name is its title, and its title has no link. Example: `epics/room-booking/features/booking-calendar/` has two story files but no file about the feature itself. The board then shows a feature named "booking-calendar" with two stories. The same rule applies to a folder that the user sets as an initiative, epic, or feature folder.
+**Second clues:** A status, priority, parent, or ID field. An "Acceptance criteria" heading. The text "As a … I want …". A file name and a first heading with the same number. Another file in the same folder with such an ID.
+
+**Main file of a folder:** The first file that exists wins.
+
+1. The file with the name of the folder.
+2. The file with the name of the level, such as `epic.md`.
+3. `index.md`.
+4. `README.md`.
+
+Rules 2 to 4 apply only to a folder directly inside a level folder. An `index.md` or `README.md` counts only with a second clue, or with lower items in its folder. `epics/README.md` itself is not an epic.
+
+**Status folders:** A folder such as `stories/done/` does not hide the level folder above it.
+
+**Numbered files:** A file such as `001.md`, next to the main file of an epic or feature, is a story if it has a status.
+
+**Folders without a main file:** A folder directly inside `features` is a feature if it contains stories. The folder name is its title, and its title has no link.
+
+### Work types
+
+- `bug`, `defect`, `spike`, `task`, `chore`, and `enabler` are cards at the story level. The card and the List view show the type. These items count in the progress.
+- They count only if the repo also has an initiative, epic, feature, or story.
+- `type: feature` is not a level if the folder also has a `bug`, `chore`, `enhancement`, or `refactor` type, and no story.
+
+### Fewer false cards
+
+These rules do not apply to a level that the user set.
+
+- A file directly in `features` needs a second clue, an ID, a link to an epic, or stories. Stories count if they are in the folder with the same name, or if they name the file as their feature.
+- A file with a name that starts with `stories`, `epics`, `features`, `user-stories`, or `personas` is not a story.
+- A file next to a story is not a card if its name is the story name plus `-plan`, `-design`, `-research`, `-result`, `-review`, `-analysis`, `-notes`, `-tasks`, `-progress`, or `-retrospective`.
+
+### ID and title
+
+- The ID comes from the `id` field, then the file name, then the first heading.
+- A main file with a general name, such as `epic.md`, takes the ID from the folder name. It takes the title from the folder name if it has no other title.
+- The title drops the level and number. `Story 1.1: Setup` becomes "Setup" with the ID `1.1`.
 
 ### Step 2: Find the parent of each item
 
 A parent can be any higher level. A story can belong to a feature, an epic, or an initiative. The first rule that gives exactly one answer wins.
 
 1. The parent that the user selected for the folder.
-2. A parent field: `parent`, `feature-id`, `epic-id`, or `initiative-id`. Read it at the top level or under `metadata`. The value can be an ID or a file path.
+2. A parent field or text label. The value can be an ID, a file path, or the name of the parent's file or folder.
 3. A labelled link. In a child, the link row or line contains "Parent" and a level name, such as "Parent epic". In a parent, the link is under a heading such as "User Stories", "Features", or "Epics".
 4. The only item of the nearest higher level that the child links to.
 5. The nearest parent folder that contains exactly one higher-level main file.
-6. The `epic` field, if it equals the title of exactly one epic.
+6. The `epic` field or label, if it equals the title of exactly one epic.
+7. The number. Story `1.2` belongs to epic `1`, if the nearest folders have exactly one epic `1`. This rule applies only if no other rule gives an answer.
 
 More rules:
 
-- If the clues name two items in the same chain, such as a feature and its epic, use the lower one. This is not a conflict. The clues can come from different rules. For example, a story with an `epic-id` in a feature folder belongs to the feature.
+- If the clues name two items in the same chain, such as a feature and its epic, use the lower one. This is not a conflict.
 - The parent that the user selected is final. It shows no conflict.
 - If a lower rule gives a different single answer, keep the winner and show **Check parent**.
 - Never use plain text mentions of an ID. Never use an unlabelled link from a parent down to a child.
 
 ### Duplicate IDs
 
-- Show every file as its own item, even if IDs repeat. The BA Agents layout numbers stories `001`, `002`, and so on inside each epic folder, so repeats are normal.
+- Show every file as its own item, even if IDs repeat.
 - Links and folders point to one exact file, so duplicates do not affect them.
 - If a field contains an ID that several files use, choose the file that shares the deepest common folder with the current file.
 - If two files are equally near, do not guess. Continue with the next rule.
 - Use the same nearest-folder rule for `depends-on`.
 
+### Status
+
+Use the first source that exists.
+
+1. Front matter.
+2. Text label.
+3. A BMAD result file: `<story>-result.md`, then `<story>-plan.md`. It must have a `ticket` field.
+4. A status folder, such as `stories/done/`.
+5. For stories only, the checkboxes in the file. None checked is To Do. Some checked is In Progress. All checked is Done.
+
 ### Step 3: Group statuses into columns
 
-Ignore letter case, spaces, hyphens, and underscores when you compare statuses. The default groups are:
+Ignore letter case, spaces, hyphens, underscores, emoji, and text in brackets at the end. `✅ Done (2026-01-01)` is Done. The default groups are:
 
 | Column | Statuses |
 |---|---|
-| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned |
-| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT |
-| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete |
+| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned, Ready for Dev, Pending, Not Started |
+| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT, WIP, Built, Verified |
+| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete, Complete, Accepted, Shipped, Archived, Superseded, Dropped |
 
 - Put all other statuses, and stories without a status, in **Uncategorized**.
 - The progress count shows closed stories, such as "2 of 5 closed". It includes cancelled stories.
 - Signed-off means that the requirement is agreed, not that the work is delivered. For that reason, it is in Open.
+
+### Items inside one file
+
+A heading or a table row can be an item. The item opens its file at the heading.
+
+| Heading | Level |
+|---|---|
+| `Epic 1: Title` | Epic |
+| `Feature 1: Title` | Feature |
+| `Story 1.1: Title`, `User Story 1 - Title` | Story |
+| `US-001: Title`, `US-CAT-001: Title`, `US1.1: Title` | Story |
+| `Requirement 1: Title` | Story, only in `requirements.md` next to `design.md` or `tasks.md` |
+
+- A `Story` heading needs a number or an ID. Without `:` or a dash, the title must start with a capital letter.
+- A table row is a story only below a `User Stories` heading. The table needs an ID column and a title column. A row with a link to a Markdown file is not a story.
+- Headings in code blocks, comments, and quotes are not items. A heading with a placeholder title or a link to a file is not an item.
+
+**Which files can hold items.** A story file never holds items. A file holds items only if one of these is true:
+
+1. The file is an initiative, epic, or feature. Only lower levels count.
+2. The name is `stories`, `epics`, `features`, `initiatives`, `user-stories`, `backlog`, `requirements`, `spec`, or `prd`. A name that starts with `prd-` or `epic-1`, or ends with `-backlog`, `-stories`, `-epics`, or `-prd`, also counts.
+3. The file is directly in a folder with a level name, or in `backlog`, `requirements`, or `prd`.
+4. Two or more item headings each have acceptance criteria, "As a … I want …", a status, or a priority.
+
+These files hold no items:
+
+- A retrospective.
+- A file next to the file that it describes, such as `x-plan.md` next to `x.md`.
+- A file with a type that is not a level, if its name does not match rule 2.
+- A file in `guides`, `tutorials`, `how-to`, `retrospectives`, `reports`, `reviews`, `plans`, `research`, or `examples`, or with a name such as `README`, a guide, a plan, a report, a review, or a status file. This does not apply to a file that an ID or a type makes an item.
+- `x.md` next to a folder `x/` which has items. It is the whole text that was split into that folder.
+
+**Parent and the file itself.**
+
+- The parent is the heading above with a higher level. If there is none, the parent is the file, if it is an item. If not, the `Epic:` label, the folder, and the number rules apply.
+- `spec.md`, `requirements.md`, and `prd-*.md` become a feature if they hold only stories. The title is the first `#` heading without a prefix such as `Feature Specification:`, or else the folder name. The ID comes from the folder name, such as `001-login`.
+- In `intents/<date>-<name>/` (AI-DLC v2), the intent folder is an epic. A unit in `unit-of-work.md` is a feature if `unit-of-work-story-map.md` gives it a story. A story with several units stays with the epic.
+
+**Status.** Use the first source that exists: the label below the heading, then `tasks.md` of the same folder, then the checkboxes below the heading. In `tasks.md`, `[US1]` is for user story 1, and `_Requirements: 1.2_` is for requirement 1. Only stories get a status from checkboxes.
+
+**One story in two places.** A heading and a file with the same level and ID become one card. The epic must be the same, or the file has no known epic. The file gives the title, status, and click target. The heading gives the parent if the file has none. If more than one file or heading fits, both stay.
+
+**In the app.**
+
+- Only the top item of a file shows the change mark.
+- A card shows only the visuals below its own heading. A table row shows none.
+- A removed heading goes away at once. A renamed heading is a new item, so a selection of it goes back to **All specs**.
+- Two equal headings in one file give two cards. Both open the first heading.
+
+### Frameworks with one folder for each spec
+
+One table in `specFrameworks.ts` describes these frameworks. The framework folder can be below other folders, such as `packages/shop/openspec/`. One repo can hold several frameworks and normal agile files.
+
+| Framework | Item | Level | Status |
+|---|---|---|---|
+| OpenSpec | `openspec/changes/<name>/proposal.md` | Story | In `changes/archive/`: Archived. Else `tasks.md`. |
+| Superpowers | `docs/superpowers/specs/<date>-<topic>-design.md`, or a plan without a spec | Story | Text label, else the plan |
+| Agent OS | `agent-os/specs/<name>/plan.md` | Story | Text label only |
+| Conductor | `conductor/tracks/<name>/spec.md` | Story | `plan.md`. In `conductor/archive/`: Archived. |
+| GSD | `.planning/phases/<NN-name>/*-PLAN.md` | Story. The phase folder is a feature. | A `-SUMMARY.md` file means Done. Else To Do. |
+| Backlog.md | `backlog/tasks/` and `backlog/completed/` | Story, or feature if it has sub-tasks. A milestone is an epic. | `status` field. A completed task is closed. |
+
+- **Other files.** The other files of an item give no card and no items from headings. This includes design, task, and summary files.
+- **No cards.** The following give no cards: all other files in `openspec/`, `.planning/quick/`, and the archive, draft, document, and decision folders of Backlog.md.
+- **Backlog.md check.** A task needs an `id` such as `task-1`. Without one task, a `backlog/` folder is a normal folder.
+- **Superpowers plans.** A plan joins the spec with the same date and topic. If only one spec has the topic, the dates can differ by 14 days.
+- **Checked work.** If some boxes are checked, they win over a label of the Open column, such as Approved. A label of another column wins over the boxes.
+- **Title.** The `title` field, then the first heading if it is a `#` heading, then the folder or file name. Words such as `Proposal:` and dates are removed. For GSD, the `<objective>` text comes before the heading.
+- **Parent.** GSD and Backlog.md give the parent themselves. An item of another framework gets a parent only from the user, a field, a label, or a link. Folders above it give no parent.
+- **User setup.** An ignored folder gives nothing. If the user chose a level for a folder, the framework rules do not apply in it.
 
 ## Evidence from real specs
 
@@ -268,19 +432,19 @@ The finished rules give the correct parent for all 102 stories. They also give t
 ## Technical design
 
 - **Board rules:** Add a pure module, `packages/ui-core/src/specBoard.ts`. It takes file paths and text, and returns levels, parents, reasons, and columns. It uses the file path as the key for each item. It has no screen or file access.
-- **Sidebar:** Add the switch and the Specs tree to the shared file browser, `packages/ui-core/src/ui/fileBrowser.ts`. VS Code (`packages/ide-ext/src/specFilesView.ts`) and the web app both use it, so one change covers both. Put the Specs tree in its own file, `packages/ui-core/src/ui/specTree.ts`.
+- **Sidebar:** Add the Specs section to the shared file browser, `packages/ui-core/src/ui/fileBrowser.ts`. VS Code (`packages/ide-ext/src/specFilesView.ts`) and the web app both use it, so one change covers both. The section frame is `ui/specSection.ts`, and its tree rows are in `ui/specTree.ts`. It shares the resize code of the split view (`ui/paneResize.ts`).
 - **Reuse the current sidebar:** The Specs tree must look and behave like the current file tree. If the mockup and the current sidebar differ, use the current sidebar.
   - Reuse its row style, indentation, arrows, hover and selected colors, hover hints, and scroll bar.
   - Reuse its open and close animation, sticky parent rows, keyboard use, and saved open folders.
   - Reuse its style for name shortening and its search box, if they fit.
-  - Add new styles only for the parts that do not exist today: the **Files / Specs** switch, the level and state icons, the ID, and the count.
+  - Add new styles only for the parts that do not exist today: the section, the level and state icons, the ID, and the count.
   - Share the code of the current tree. Do not copy it.
 - **Sidebar and board in VS Code:** The sidebar and the page are separate windows there. The sidebar sends its own message, `openBoard`, with the selected board item. If no page is open, the extension keeps the item until the new page asks for it.
 - **Board page:** Add `packages/ui-core/src/ui/boardPage.ts` and `packages/ui-core/src/styles/board-page.css`. Follow the Search page pattern, with a `BOARD_VIEW_PATH` view.
 - **Special views:** The app checks the Search and History paths in many places. Replace those repeated checks with one shared `isSpecialView` helper before you add the board path.
 - **File reading:** Add one optional adapter method, `readMarkdownFiles(paths)`, for both the VS Code extension and the web app. It returns text in batches. This avoids one request per file. Reuse the workspace path checks and the size limits of the current scan.
 - **Front matter:** The YAML reader is now in `packages/ui-core/src/markdown/frontmatter.ts`. The page renderer and the board rules share it. The sidebar can use it without loading the page renderer.
-- **Settings:** Save the folder setup, the column setup, the sort option, and the sidebar mode per workspace, next to the workspace bookmarks. Do not save it in global settings.
+- **Settings:** Save the folder setup, the column setup, the sort option, and the section fold state and height per workspace, next to the workspace bookmarks. Do not save it in global settings.
 - **Folder tree:** Reuse the current file tree data for the folder picker.
 - **Scan range:** Read Markdown files in the whole workspace to find linked children outside the selected folder. Skip dependency and build folders, as the current scan does.
 - **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board. Files that the app itself saves have their own event. If a whole folder changes, read all files again. A refresh keeps the scroll position, the focus, the search, and the open rows.
@@ -294,16 +458,16 @@ The finished rules give the correct parent for all 102 stories. They also give t
 - **Hosts:** Cover path checks, size limits, and unreadable files for `readMarkdownFiles`.
 - **Columns:** Cover the default groups, unknown statuses, columns without statuses, and new statuses after a saved setup.
 - **Stages:** Cover full, empty, and missing progress files, and unknown stage values.
-- **Sidebar:** Cover the switch, the saved mode, a workspace without specs, and a workspace that gets its first spec while it is open. Check that Files mode does not change.
+- **Sidebar:** Cover the section fold and height, a restart, a workspace without specs, a first spec while it is open, a missing folder, the folder menu states, split view, and both bookmark kinds.
 - **Settings:** Check that a setup in one workspace does not appear in another.
-- **Browser:** Switch to Specs, open each tab at each level, expand the list, search and sort the board, open a blocking story from its link, select another folder, drag a status, move a status with the keyboard, open a file from a title and from a card, and go back.
+- **Browser:** Use the Specs section, open each tab at each level, expand the list, search and sort the board, open a blocking story from its link, select another folder, drag a status, move a status with the keyboard, open a file from a title and from a card, and go back.
 - **Speed target:** Show the board in less than 2 seconds for 500 Markdown files on a normal laptop. Measure this before release.
 
 ## Build order
 
 1. Board rules and their tests. **Done.**
 2. File reading for both hosts, settings, and the special view helper. **Done.**
-3. The Files / Specs switch, the Specs tree, the Board tab, search, sort, and live refresh. **Done.**
+3. The Specs section, the Specs tree, the Board tab, search, sort, and live refresh. **Done.**
 4. Folder picker, column setup, and the file list menu item.
 5. List tab. **Done.** Overview tab, more browser tests, and README.
 
