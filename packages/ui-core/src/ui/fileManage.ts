@@ -1,4 +1,5 @@
 import type { FileOp, FileOpResult } from '../adapter.ts';
+import { bytesToBase64 } from '../base64.ts';
 import {
   TREE_BASE_PAD,
   TREE_ICON,
@@ -337,12 +338,7 @@ const isWorkspaceRoot = (row: Row) => row.el.dataset.workspaceRoot !== undefined
 const targetDirOf = (row: Row | null) => (row ? (row.isDir ? row.path : parentDir(row.path)) : '');
 
 async function fileToBase64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(bin);
+  return bytesToBase64(new Uint8Array(await file.arrayBuffer()));
 }
 
 export interface DropFsEntry {

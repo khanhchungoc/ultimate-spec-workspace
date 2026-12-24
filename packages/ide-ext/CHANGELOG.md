@@ -4,6 +4,8 @@
 
 - Security: if a link puts the `assets` folder outside the workspace, the app now asks before it saves a pasted image there. It asks once per folder until you close the window.
 - Security: the app now asks before it opens an Office file that can contain macros (`.xlsm`) in its own app, also when a link with another name leads to that file.
+- Copying a folder no longer changes the original file behind a symbolic link in that folder. Before, the app updated the links inside that file, also when it was outside the workspace.
+- An HTML page shows its local styles, pictures, fonts, media and scripts again, also those that a style sheet loads. Before, the preview blocked them. This now works too for a page inside a spec, in the visuals sheet and in the preview of a link. A page can load up to 25 MB of local files.
 - Spec board: the column of an initiative, epic or feature now comes from its own status and its stories: **Closed** if its status is closed or all its stories are closed, **In progress** if its status is in progress or one story has started, and else **Open**.
 - Spec board: each initiative, epic or feature is now one card, also when it has stories. The board no longer has epic rows. A click on the card opens its board, and a click on the title opens its Markdown file. The card shows the closed stories, a list of its stories, and a list of its files, each with a count.
 - New file types open in the text editor of the spec browser, with colors: `.jsonl`, `.ndjson`, `.jsonc`, `.toml`, `.ini`, `.feature` and `.sql`. Text search finds them too.

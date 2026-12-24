@@ -6,6 +6,7 @@ import {
   locateTextLines,
   mountHtmlPage,
   prepareSandboxedSrcdoc,
+  rewriteCssUrls,
   rewriteLocalAssetUrls,
   SANDBOX_CSP_META,
   stampScriptNonce,
@@ -103,6 +104,22 @@ test('rewriteLocalAssetUrls: keeps resolver query/hash and escapes quotes', asyn
   );
   assert.match(out, /src="u:\/\/a\.png\?tok=1"/);
   assert.match(out, /src="u:\/\/b%20%22x%22\.png"/);
+});
+
+test('rewriteLocalAssetUrls: keeps a data address whole, with the hash but not the query', async () => {
+  const out = await rewriteLocalAssetUrls('<img src="a.svg?v=1#icon" srcset="b.png 1x, b.png 2x">', async () => 'data:image/png;base64,AA==');
+  assert.equal(
+    out,
+    '<img src="data:image/png;base64,AA==#icon" srcset="data:image/png;base64,AA== 1x, data:image/png;base64,AA== 2x">'
+  );
+});
+
+test('rewriteCssUrls: url() and both forms of @import, in the order of the file', async () => {
+  const css = '@import "a.css";\n@import url(b.css) print;\n.x{background:url("c.png")}\n@import \'https://x/d.css\';';
+  assert.equal(
+    await rewriteCssUrls(css, async (p) => `x://${p}`),
+    '@import "x://a.css";\n@import url(x://b.css) print;\n.x{background:url("x://c.png")}\n@import \'https://x/d.css\';'
+  );
 });
 
 test('locateTextLines', () => {
@@ -280,8 +297,8 @@ test('mountHtmlPage: inline source toggle and external mode', () => {
   assert.equal(ext.calls.ed, 1);
 });
 
-test('mountHtmlPage: updateContent re-renders and rewrites assets', async () => {
-  const { handle, iframe } = setup({ resolveAsset: async (p: string) => `x://${p}` });
+test('mountHtmlPage: updateContent re-renders and embeds assets', async () => {
+  const { handle, iframe } = setup({ embedAssets: async (h: string) => h.replace('a.png', 'x://a.png') });
   await new Promise((r) => setTimeout(r, 0));
   assert.doesNotMatch(iframe.srcdoc, /nothing/);
   await handle.updateContent('<body><img src="a.png"></body>');

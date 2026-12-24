@@ -402,7 +402,8 @@ export function createFileOps(deps: FileOpsDeps) {
 
   /**
    * Copies. A copy's own relative links are fixed so they still point at the
-   * same files (not for files added from outside the workspace).
+   * same files (not for files added from outside the workspace). VS Code copies a symbolic
+   * link as a link, so what it leads to is the original and is not changed.
    */
   async function copyAll(sources: string[], targetDirAbs: string, fixLinks = true): Promise<string[]> {
     const copies: Move[] = [];
@@ -428,7 +429,7 @@ export function createFileOps(deps: FileOpsDeps) {
       isWin
     );
     for (const c of copies) {
-      for (const dest of listFilesUnder(c.to)) {
+      for (const dest of await listLinkingFilesUnder([c.to], isLinkingFile)) {
         const src = path.join(c.from, path.relative(c.to, dest));
         const text = decodeUtf8Exact(fs.readFileSync(dest));
         if (text === null) {
@@ -443,11 +444,6 @@ export function createFileOps(deps: FileOpsDeps) {
       }
     }
     warnNotUtf8(notUtf8);
-  }
-
-  function listFilesUnder(abs: string): string[] {
-    if (!isDir(abs)) return LINKING_EXTENSIONS.has(path.extname(abs).toLowerCase()) ? [abs] : [];
-    return fs.readdirSync(abs).flatMap((name) => listFilesUnder(path.join(abs, name)));
   }
 
   async function remove(sources: string[], confirm: ConfirmFn) {
