@@ -12,6 +12,7 @@ import {
 } from '../src/markdown/parser.ts';
 import { computeSpecDiff } from '../src/diff/diffEngine.ts';
 import { iconSvg } from '../src/ui/icons.ts';
+import { readAppCss } from './helpers/appCss.ts';
 
 test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as styled alerts', () => {
   const impHtml = renderBlockHtml({
@@ -382,7 +383,7 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
 
 test('navbar hides undo/redo buttons and moves History + Settings submenu under 3-dots menu', () => {
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
 
   assert.match(appTs, /<div class="sb-history-group" id="sb-history-group"[^>]*hidden>/);
   assert.match(appTs, /historyGroupEl\.hidden\s*=\s*true/);
@@ -392,14 +393,14 @@ test('navbar hides undo/redo buttons and moves History + Settings submenu under 
 });
 
 test('right panel scrollbar hides at rest and shows on hover', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.match(css, /\.sb-right-panel-pane\s*\{[\s\S]*scrollbar-width:\s*none;/);
   assert.match(css, /\.sb-right-panel:hover \.sb-right-panel-pane[\s\S]*scrollbar-width:\s*thin;/);
 });
 
 test('cross-block Delete arms non-text table/code targets and dirty restore preserves reviewInSync', () => {
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
 
   assert.match(css, /\.sb-block\.sb-block-delete-armed/);
   assert.match(css, /\.sb-delete-arm-pill/);
@@ -415,14 +416,14 @@ test('fileBrowserView keeps settings.expandedDirs in sync across save and host b
 });
 
 test('hovering a table block shows its move and add gutter controls', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.doesNotMatch(css, /\.sb-block\[data-block-type="table"\]:hover\s*>\s*\.sb-block-gutter\s*\{\s*opacity:\s*0/);
   assert.match(css, /\.sb-block\[data-block-type="table"\]:hover\s*>\s*\.sb-block-gutter[\s\S]*?opacity:\s*1;\s*pointer-events:\s*auto;/);
 });
 
 test('new-file diffs drop full green highlights while keeping left margin bars', () => {
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.match(appTs, /openFileWithCompareHead[\s\S]*?adapter\.git\.getLog\(nextPath,\s*\{\s*limit:\s*1\s*\}\)/);
   assert.match(appTs, /docEl\.classList\.toggle\(\s*'sb-diff-new-file',\s*isMarkdownDoc && Boolean\(compareSession && compareSession\.baseText === '' && diffEntries\.length > 0\)/);
   assert.match(css, /\.sb-diff-new-file \.sb-diff-add\s*\{[^}]*background:\s*transparent;/);
@@ -430,7 +431,7 @@ test('new-file diffs drop full green highlights while keeping left margin bars',
 });
 
 test('sidebar hides folder change dot when expanded and shows mtime pill at rest, swapping out on hover', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.match(css, /\.sb-tree-dir\[aria-expanded="true"\] \.sb-tree-change\[data-kind="folder"\]\s*\{[^}]*display:\s*none;/);
   assert.match(css, /\.sb-tree-mtime\s*\{[^}]*display:\s*inline-flex;[^}]*border-radius:\s*var\(--radius-pill\);/);
   assert.match(css, /\.sb-tree-item:hover \.sb-tree-mtime[\s\S]*?display:\s*none;/);
@@ -438,7 +439,6 @@ test('sidebar hides folder change dot when expanded and shows mtime pill at rest
   assert.match(css, /\.sb-tree-hover-actions\s*\{[^}]*position:\s*absolute;[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/);
   assert.match(css, /\.sb-tree-item:hover \.sb-tree-hover-actions[\s\S]*?opacity:\s*1;[^}]*pointer-events:\s*auto;/);
   assert.doesNotMatch(css, /\.sb-tree-item:focus-within \.sb-tree-hover-actions/);
-  assert.match(css, /\.sb-tree-discard-btn\s*\{[^}]*display:\s*inline-flex;/);
   assert.match(css, /\.sb-tree-item\.is-symlink:not\(\.active\)\s*\{[^}]*color:\s*var\(--sb-muted\);/);
   assert.match(css, /\.sb-tree-item\.is-symlink \.sb-tree-file-icon\s*\{/);
   assert.match(css, /\.sb-tree-symlink-icon\s*\{/);
@@ -446,7 +446,7 @@ test('sidebar hides folder change dot when expanded and shows mtime pill at rest
 });
 
 test('narrow sidebar hides commit button label and discard button stays icon-only with accessible labels', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
   assert.match(css, /\.sb-fb-changes-bar\s*\{[^}]*container-type:\s*inline-size;/);
   assert.match(css, /@container\s*\(max-width:\s*220px\)\s*\{[\s\S]*?\.sb-fb-commit-push-btn\s*>\s*span\s*\{[^}]*display:\s*none;/);
@@ -455,7 +455,7 @@ test('narrow sidebar hides commit button label and discard button stays icon-onl
 });
 
 test('hovering a file or folder highlights its owning vertical guide line at 1px width', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.match(css, /\.sb-tree-dir:hover \+ \.sb-tree-children::before,\s*\.sb-tree-children:has\(> \.sb-tree-item:not\(\.sb-tree-dir\):hover\)::before\s*\{[^}]*width:\s*1px;[^}]*background:\s*var\(--sb-accent\);/);
   assert.match(css, /\.sb-tree-children:has\(> \.sb-tree-dir:hover\)::before\s*\{[^}]*width:\s*1px;/);
   assert.match(css, /\.sb-tree-dir:has\(\+ \.sb-tree-children > \.sb-tree-item:hover\) \.sb-tree-folder-icon/);
@@ -467,7 +467,7 @@ test('fileBrowserView skips redundant render when expandedDirs echo matches curr
 });
 
 test('selected sidebar file uses medium label without underline', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   const match = css.match(/\.sb-tree-item\.active \.sb-tree-item-label\s*\{([^}]*)\}/);
   assert.ok(match, 'Expected .sb-tree-item.active .sb-tree-item-label rule');
   assert.match(match[1], /font-weight:\s*700;/);
@@ -475,13 +475,13 @@ test('selected sidebar file uses medium label without underline', () => {
 });
 
 test('drill-down breadcrumb bar prevents top scroll bleed and tightens wrapped line spacing', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.match(css, /\.sb-tree:has\(\.sb-fb-drill-bar\)\s*\{\s*padding-top:\s*0;\s*\}/);
-  assert.match(css, /\.sb-fb-drill-crumbs\s*\{[^}]*row-gap:\s*0;[^}]*line-height:\s*1\.25;/);
+  assert.match(css, /\.sb-fb-drill-crumbs\s*\{[^}]*row-gap:\s*0;[^}]*line-height:\s*var\(--leading-snug\);/);
 });
 
 test('sidebar menu shows single-line icon/check, uses end ellipsis in single-line mode, and shortens workspace labels', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
   assert.match(fbTs, /sb-fb-refresh"[^>]*>\$\{iconSvg\('reopen', 14\)\}<span>Refresh<\/span>/);
   assert.match(fbTs, /sb-fb-names-toggle"[^>]*>\$\{iconSvg\('minus', 14\)\}<span>Single-line<\/span><span class="sb-fb-more-check"/);
@@ -503,13 +503,13 @@ test('sidebar menu shows single-line icon/check, uses end ellipsis in single-lin
 });
 
 test('hovering a folder or its files does not tint the expanded folder contents background', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   assert.doesNotMatch(css, /\.sb-tree-dir:hover \+ \.sb-tree-children\s*[,{]/);
   assert.doesNotMatch(css, /\.sb-tree-children:has\([^)]*:hover\)\s*\{[^}]*background:/);
 });
 
 test('table gutter stays inside doc left padding, remains reachable in edit mode, and view table menu swaps column move/align for table select/move', () => {
-  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const css = readAppCss();
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
 
   assert.match(
@@ -553,7 +553,7 @@ test('navbar uses Cite to AI label, address bar reveals copy button on hover, an
 
 test('browsing history rows left-align with flex-direction row and navbar pills move into top-down toast stack', () => {
   const historyCss = readFileSync(new URL('../src/styles/access-history.css', import.meta.url), 'utf8');
-  const specCss = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const specCss = readAppCss();
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
 
   assert.match(historyCss, /\.sb-history-page \.sb-history-row\s*\{[\s\S]*?flex-direction:\s*row;/);

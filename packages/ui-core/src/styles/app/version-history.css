@@ -1,0 +1,243 @@
+/* Version History accordion (right panel) */
+.sb-file-meta-body.sb-history-body {
+  padding: var(--space-4) 0 var(--space-8) var(--space-4);
+}
+
+.sb-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.sb-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sb-history-item {
+  position: relative;
+  padding-left: var(--space-16);
+}
+
+/* Continuous vertical timeline rail behind the commit dots. */
+.sb-history-item::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: -2px;
+  width: 1px;
+  background: var(--sb-border);
+}
+
+.sb-history-item:first-child::before {
+  top: 13px;
+}
+
+.sb-history-item:last-child::before {
+  bottom: auto;
+  height: 13px;
+}
+
+.sb-history-item:only-child::before {
+  display: none;
+}
+
+/* Timeline dot per commit. */
+.sb-history-item::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-round);
+  background: var(--sb-bg);
+  border: 1.5px solid var(--sb-muted);
+  box-sizing: border-box;
+  transition: background-color var(--dur-micro) var(--curve-out, ease),
+              border-color var(--dur-micro) var(--curve-out, ease);
+}
+
+.sb-history-item.is-latest::after {
+  border-color: var(--sb-fg);
+}
+
+.sb-history-item.sb-history-item-uncommitted::after {
+  border-color: var(--sb-accent);
+  background: color-mix(in srgb, var(--sb-accent) 25%, var(--sb-bg));
+}
+
+.sb-history-item.is-selected::after {
+  border-color: var(--sb-accent);
+  background: var(--sb-accent);
+}
+
+.sb-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  font: inherit;
+  color: var(--sb-secondary);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--curve-out, ease),
+              border-color var(--dur-micro) var(--curve-out, ease),
+              color var(--dur-micro) var(--curve-out, ease);
+}
+
+.sb-history-row:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-history-row.is-selected {
+  background: color-mix(in srgb, var(--sb-accent) 10%, var(--sb-surface));
+  border-color: color-mix(in srgb, var(--sb-accent) 35%, transparent);
+  color: var(--sb-fg);
+}
+
+.sb-history-row:focus-visible {
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-history-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.sb-history-subject {
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--sb-fg);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sb-history-since-head .sb-history-subject {
+  font-weight: 600;
+  color: var(--sb-accent);
+}
+
+.sb-history-badge,
+.sb-history-exit-hint {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-normal);
+  font-weight: 600;
+  padding: 1px var(--space-6);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.sb-history-badge {
+  background: color-mix(in srgb, var(--sb-fg) 8%, transparent);
+  color: var(--sb-secondary);
+}
+
+.sb-history-badge-uncommitted {
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-accent);
+}
+
+.sb-history-exit-hint {
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+}
+
+.sb-history-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+  min-width: 0;
+}
+
+.sb-history-meta-author {
+  display: flex;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* A long author name is cut first; the date always stays readable. */
+.sb-history-meta-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.sb-history-meta-when {
+  flex: none;
+  white-space: pre;
+}
+
+.sb-history-meta-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sb-history-sync {
+  display: inline-flex;
+  align-items: center;
+  line-height: var(--leading-none);
+}
+
+.sb-history-sync.is-synced {
+  color: var(--sb-muted);
+}
+
+.sb-history-meta code.sb-history-hash {
+  flex: none;
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-xs);
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--sb-code-bg);
+  color: var(--sb-secondary);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--dur-micro) var(--curve-out, ease);
+}
+
+.sb-history-row:hover code.sb-history-hash,
+.sb-history-row:focus-visible code.sb-history-hash,
+.sb-history-row.is-selected code.sb-history-hash {
+  opacity: 1;
+}
+
+.sb-history-message {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+}
+
+.sb-history-more,
+.sb-history-retry {
+  align-self: flex-start;
+  margin-left: var(--space-16);
+}

@@ -1,0 +1,150 @@
+/* File management: selection, drag and drop, typing a name, right-click menu. */
+.sb-file-browser {
+  position: relative;
+}
+
+.sb-tree-item.is-selected:not(.active) {
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 9%, transparent);
+  background: var(--sb-row-tint);
+  color: var(--sb-fg);
+}
+
+.sb-tree-item.is-selected:not(.active):not(:focus-visible)::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
+}
+
+.sb-tree-item.is-drop-target {
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+}
+
+.sb-tree-item.is-drop-target,
+.sb-tree.is-drop-root,
+.sb-fb-split-tree.is-drop-root {
+  background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+}
+
+.sb-tree.is-drop-root,
+.sb-fb-split-tree.is-drop-root {
+  outline: 1px dashed var(--sb-accent);
+  outline-offset: -1px;
+}
+
+.sb-tree-item.is-drop-target::after {
+  border: 1px dashed var(--sb-accent);
+}
+
+.sb-tree.is-dragging .sb-tree-item.is-selected {
+  opacity: 0.6;
+}
+
+.sb-fb-name-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 1px var(--space-4);
+  font: inherit;
+  font-weight: var(--weight-regular);
+  color: var(--sb-input-fg);
+  background: var(--sb-input-bg);
+  border: 1px solid var(--sb-focus);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.sb-tree-item-label:has(.sb-fb-name-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-fb-menu {
+  position: absolute;
+  min-width: 220px;
+}
+
+.sb-fb-menu .sb-menu-item {
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.sb-fb-menu-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.sb-fb-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--sb-secondary);
+}
+
+.sb-menu-item.is-danger .sb-fb-menu-icon {
+  color: inherit;
+}
+
+.sb-fb-menu-keys {
+  font: inherit;
+  font-size: var(--text-xs);
+  opacity: 0.6;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.sb-fb-menu-chevron {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.7;
+  transition: transform 120ms ease;
+}
+
+.sb-fb-menu-more[aria-expanded="true"] .sb-fb-menu-chevron {
+  transform: rotate(90deg);
+}
+
+.sb-fb-menu-sub[hidden] {
+  display: none;
+}
+
+.sb-fb-menu-sub {
+  padding-left: var(--space-12);
+}
+
+.sb-tree-type-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sb-muted);
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.sb-tree-type-icon .sb-icon {
+  display: block;
+  stroke-width: 1.5;
+  shape-rendering: geometricPrecision;
+}
+
+/* Folder chevron box; files get an empty spacer of the same width. */
+.sb-tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--sb-muted);
+}
+
+.sb-tree-chevron .sb-icon {
+  display: block;
+  stroke-width: 2;
+}

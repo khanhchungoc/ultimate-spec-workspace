@@ -1,0 +1,515 @@
+/* Main Layout & Jira-style Right Panel */
+.sb-main-layout {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding-right: 0;
+}
+
+.sb-main-layout > .sb-doc {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: var(--sb-doc-max-width);
+  /* The page is centred in the space the side panel leaves free. */
+  margin: 0 auto;
+  padding: var(--sb-doc-pad-top) var(--sb-doc-pad-right) var(--sb-doc-pad-bottom) var(--sb-doc-pad-left);
+}
+
+.sb-right-panel {
+  width: var(--sb-right-panel-width, var(--sb-right-panel-width-default));
+  flex: 0 0 var(--sb-right-panel-width, var(--sb-right-panel-width-default));
+  position: sticky;
+  /* Docked: touches the toolbar, the right edge and the bottom, on the toolbar's surface. */
+  top: var(--sb-toolbar-height);
+  height: calc(100vh - var(--sb-toolbar-height));
+  overflow: hidden;
+  padding: 0 var(--space-12);
+  box-sizing: border-box;
+  background: var(--sb-bar-bg);
+  border-left: 1px solid var(--sb-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.sb-right-panel.is-resizing {
+  user-select: none;
+}
+
+.sb-right-panel-resizer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: var(--sb-z-local);
+}
+
+.sb-right-panel-resizer:hover,
+.sb-right-panel.is-resizing .sb-right-panel-resizer {
+  background: var(--sb-accent);
+  opacity: 0.45;
+}
+
+.sb-right-panel[hidden] {
+  display: none;
+}
+
+.sb-right-panel-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin: 0 calc(-1 * var(--space-12));
+  padding: var(--space-4) var(--space-4) 0;
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-right-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  flex: 1;
+}
+
+.sb-right-panel-tab {
+  appearance: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--sb-muted);
+  border-radius: 0;
+  padding: var(--space-6) var(--space-8);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background-color var(--dur-micro) var(--curve-out, ease),
+              color var(--dur-micro) var(--curve-out, ease),
+              border-color var(--dur-micro) var(--curve-out, ease);
+}
+
+.sb-right-panel-tab:hover {
+  color: var(--sb-fg);
+}
+
+.sb-right-panel-tab.is-active {
+  color: var(--sb-fg);
+  border-bottom-color: var(--sb-tab-active-border);
+}
+
+.sb-right-panel-tab:focus-visible {
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-right-panel-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--sb-badge-bg);
+  color: var(--sb-badge-fg);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: var(--leading-none);
+}
+
+.sb-right-panel-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  /* One scrollbar per pane; only the Outline list scrolls on its own. */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sb-right-panel:hover .sb-right-panel-pane,
+.sb-right-panel:focus-within .sb-right-panel-pane {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-border) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .sb-right-panel-pane {
+    scrollbar-width: auto;
+  }
+
+  .sb-right-panel-pane::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+
+  .sb-right-panel:hover .sb-right-panel-pane::-webkit-scrollbar,
+  .sb-right-panel:focus-within .sb-right-panel-pane::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+}
+
+.sb-right-panel-pane[hidden] {
+  display: none;
+}
+
+/* The path bar ends where the docked side panel starts. */
+@media (min-width: 961px) {
+  .sb-spec-path:has(+ .sb-main-layout > .sb-right-panel:not([hidden])) {
+    margin-right: var(--sb-right-panel-width, var(--sb-right-panel-width-default));
+  }
+}
+
+/* The path bar has its own room above the page. The panel starts beside it, at the toolbar. */
+.sb-spec-path:not([hidden]) + .sb-main-layout > .sb-right-panel {
+  margin-top: calc(-1 * var(--sb-breadcrumb-height, 30px));
+}
+
+/* The page scrollbar stays at the page's visible edge, not on top of the side panel. */
+.sb-main-layout:has(> .sb-right-panel:not([hidden])) ~ .sb-main-scrollbar {
+  margin-right: min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw);
+}
+
+/* Details + File metadata: two flat collapsible sections, no card around them. */
+.sb-info-card {
+  flex: 0 0 auto;
+}
+
+.sb-info-card:empty {
+  display: none;
+}
+
+.sb-info-card > .sb-file-meta-panel,
+.sb-doc-top-accordions > .sb-file-meta-panel {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sb-info-card > .sb-file-meta-panel + .sb-file-meta-panel,
+.sb-doc-top-accordions > .sb-file-meta-panel + .sb-file-meta-panel {
+  border-top: 1px solid var(--sb-border);
+}
+
+.sb-doc-top-accordions {
+  margin-bottom: var(--space-16);
+  padding-bottom: var(--space-8);
+}
+
+
+.sb-jira-panel-header .sb-jira-raw-btn {
+  margin-left: auto;
+}
+
+.sb-jira-panel-body {
+  padding: var(--space-4) var(--space-4) var(--space-8) var(--space-24);
+}
+
+.sb-jira-panel-body .spec-frontmatter-grid {
+  grid-template-columns: minmax(84px, auto) 1fr;
+  gap: var(--space-8) var(--space-12);
+}
+
+.sb-jira-panel-body .spec-frontmatter-key {
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--sb-muted);
+}
+
+.sb-fm-table-host .sb-fm-table-wrap { display: block; width: 100%; margin: 0; max-width: 100%; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+/* No border and no header row; the key column is as wide as its longest key, on one line. */
+.sb-fm-table-host .sb-fm-table { width: 100%; table-layout: auto; border: 0; }
+.sb-fm-table-host .sb-fm-table td,
+.sb-fm-table-host .sb-fm-table td.freeze-col { border: 0; background: transparent; vertical-align: middle; }
+.sb-fm-table-host .sb-fm-table td:first-child { width: 1%; white-space: nowrap; padding-right: var(--space-12); }
+.sb-fm-table-host .sb-fm-table tbody tr:hover td { background: color-mix(in srgb, var(--sb-fg) 4%, transparent); }
+.sb-fm-table-host .sb-fm-table tbody tr.sb-table-row-selected td { background: color-mix(in srgb, var(--sb-accent) 10%, transparent); }
+.sb-fm-table-host .sb-row-handle-btn { cursor: pointer; }
+.sb-fm-table .sb-fm-crud-key {
+  display: block;
+  box-sizing: border-box;
+  min-height: 2.25em;
+  padding: var(--space-6) var(--space-10);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--sb-secondary, var(--sb-muted));
+}
+/* An editable cell is one big click target: the cell has no padding of its own, its text box fills it. */
+.sb-fm-table-host .sb-fm-table td:has(> .sb-cell-editable, > .sb-fm-value-wrap) { padding: 0; }
+.sb-fm-table .sb-fm-crud-value { display: block; box-sizing: border-box; min-width: 8px; min-height: 2.25em; padding: 6px 10px; max-width: 100%; line-height: 1.5; overflow-wrap: anywhere; }
+.sb-fm-table .sb-fm-multiline-input { display: block; width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--sb-focus); border-radius: var(--radius-sm); background: var(--sb-bg); color: var(--sb-fg); font-family: var(--sb-font-mono); font-size: var(--text-sm); line-height: 1.45; resize: vertical; outline: none; }
+.sb-fm-table .sb-fm-draft td:first-child .sb-fm-crud-value { min-width: 10ch; }
+.sb-fm-table .sb-cell-editable[contenteditable="true"] { cursor: text; }
+.sb-fm-table .sb-cell-editable[contenteditable="true"]:focus {
+  cursor: text;
+  outline: none;
+  background: color-mix(in srgb, var(--sb-accent) 6%, var(--sb-bg));
+  box-shadow: inset 0 0 0 2px var(--sb-accent);
+}
+.sb-fm-table [contenteditable="true"]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--sb-muted);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.sb-fm-table-host .sb-fm-table tr.sb-fm-add-trigger td {
+  width: auto;
+  white-space: normal;
+  padding: var(--space-2) var(--space-8);
+}
+.sb-fm-table .sb-fm-add-btn {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+  padding: var(--space-4) 0;
+  border: 0;
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-add-btn svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.sb-fm-table .sb-fm-add-btn span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sb-fm-table .sb-fm-add-btn:hover,
+.sb-fm-table .sb-fm-add-btn:focus-visible { color: var(--sb-fg); }
+.sb-fm-table .sb-fm-value-wrap { position: relative; display: flex; align-items: center; gap: var(--space-4); }
+.sb-fm-table .sb-fm-value-wrap .sb-fm-crud-value { flex: 0 1 auto; }
+/* The native date field lies invisibly over the calendar icon: clicking the icon is clicking the field. */
+.sb-fm-table .sb-fm-date-picker { position: relative; opacity: 0; }
+.sb-fm-table tr:hover .sb-fm-date-picker,
+.sb-fm-table .sb-fm-date-picker:focus-within { opacity: 1; }
+@media (hover: none) {
+  .sb-fm-table .sb-fm-date-picker {
+    opacity: 0.7;
+    pointer-events: auto;
+  }
+}
+.sb-fm-table .sb-fm-date-icon { display: inline-flex; pointer-events: none; }
+.sb-fm-table .sb-fm-date-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-date-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-date-picker:hover,
+.sb-fm-table .sb-fm-date-picker:focus-within {
+  color: var(--sb-fg);
+  background: var(--sb-action-hover);
+}
+.spec-frontmatter-link-warn {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: var(--space-4);
+  color: var(--sb-alert-warning);
+  opacity: 0.8;
+  cursor: help;
+}
+.spec-frontmatter-link-warn:hover { opacity: 1; }
+.sb-fm-add-error { color: var(--sb-danger); font-size: var(--text-xs); margin: 4px 0 8px; }
+
+.sb-jira-raw-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: var(--text-sm);
+}
+
+.sb-file-meta-panel {
+  flex: 0 0 auto;
+  font-size: var(--text-md);
+}
+
+.sb-file-meta-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px solid transparent;
+}
+
+.sb-file-meta-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sb-file-meta-panel[open] > .sb-file-meta-summary {
+  border-bottom-color: transparent;
+}
+
+.sb-file-meta-summary::before {
+  content: "";
+  inline-size: 14px;
+  block-size: 14px;
+  flex-shrink: 0;
+  background-color: var(--sb-secondary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+  rotate: -90deg;
+}
+
+.sb-file-meta-panel[open] > .sb-file-meta-summary::before {
+  rotate: 0deg;
+}
+
+.sb-file-meta-summary:hover {
+  background: var(--sb-action-hover);
+}
+
+.sb-file-meta-summary:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+.sb-file-meta-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-secondary);
+}
+
+.sb-file-meta-panel::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.sb-file-meta-panel:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sb-file-meta-summary::before {
+    transition: rotate var(--dur-base) var(--curve-out, ease-out);
+  }
+
+  .sb-file-meta-panel::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.2s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.sb-file-meta-body {
+  padding: var(--space-4) var(--space-4) var(--space-8) var(--space-24);
+}
+
+.sb-file-meta-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: var(--space-8) var(--space-8);
+  align-items: baseline;
+}
+
+.sb-file-meta-key {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--sb-muted);
+}
+
+.sb-file-meta-val {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--sb-fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sb-file-meta-val-muted {
+  color: var(--sb-muted);
+  font-style: italic;
+}
+
+.sb-file-meta-val-copyable {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sb-file-meta-val-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sb-file-meta-copy-btn {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
+}
+
+.sb-file-meta-val-copyable:hover .sb-file-meta-copy-btn,
+.sb-file-meta-copy-btn:focus-visible,
+.sb-file-meta-copy-btn.is-copied {
+  opacity: 1;
+}
+
+.sb-file-meta-copy-btn.is-copied {
+  color: var(--sb-accent);
+}
+
+@media (hover: none) {
+  .sb-file-meta-copy-btn {
+    opacity: 1;
+  }
+}
+
+/* Narrow window (same width as NARROW_PANEL_QUERY in app.ts): an open side panel covers the page's
+   right edge instead of squeezing the text. The negative margin gives its width back to the page. */
+@media (max-width: 960px) {
+  .sb-right-panel {
+    --sb-overlay-width: min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw);
+    width: var(--sb-overlay-width);
+    flex: none;
+    margin-left: calc(-1 * var(--sb-overlay-width));
+    z-index: calc(var(--sb-z-sticky) - 2);
+    box-shadow: var(--sb-shadow-lg);
+  }
+}

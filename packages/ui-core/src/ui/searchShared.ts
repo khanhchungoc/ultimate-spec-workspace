@@ -45,7 +45,7 @@ export function itemIconHtml(item: SuggestItem, expanded = false, size = 14): st
 
 export function folderToggleBtnHtml(expandKey: string, dirPath: string, label: string, expanded: boolean): string {
   const action = expanded ? 'Collapse' : 'Expand';
-  return `<button type="button" class="sb-addr-folder-toggle" data-toggle-dir-key="${escapeHtml(expandKey)}" data-toggle-dir-path="${escapeHtml(dirPath)}" aria-expanded="${expanded}" aria-label="${action} ${escapeHtml(label)}" title="${action} folder">${treeChevronHtml(expanded)}</button>`;
+  return `<button type="button" class="sb-addr-folder-toggle sb-icon-btn is-sm" data-toggle-dir-key="${escapeHtml(expandKey)}" data-toggle-dir-path="${escapeHtml(dirPath)}" aria-expanded="${expanded}" aria-label="${action} ${escapeHtml(label)}" title="${action} folder">${treeChevronHtml(expanded)}</button>`;
 }
 
 /** Options enabling inline folder expansion inside search results. */
@@ -128,7 +128,7 @@ export function renderRecentSearchesHtml(queries: readonly string[]): string {
 /** Banner shown when search is limited to a single folder. */
 export function renderWithinBannerHtml(within: string): string {
   if (!within) return '';
-  return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path">In <b>${escapeHtml(within)}</b></span></div>`;
+  return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path sb-truncate">In <b>${escapeHtml(within)}</b></span></div>`;
 }
 
 /** Toggle switch between Spec files (off) and All files (on). */

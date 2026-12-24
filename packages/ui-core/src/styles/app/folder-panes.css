@@ -1,0 +1,357 @@
+.sb-tree-children {
+  position: relative;
+}
+
+/* Indent guide: one faint line per open folder, under its chevron centre.
+   Shown only while the pointer is over the files and folders. */
+.sb-tree-children::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: 0;
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 12px));
+  width: 1px;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--sb-tree-guide);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sb-tree-wrap:hover .sb-tree-children::before,
+.sb-fb-split-pane:hover .sb-tree-children::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-tree-children::before,
+  .sb-sticky-guide {
+    transition: none;
+  }
+}
+
+.sb-tree-dir.is-active-parent + .sb-tree-children::before {
+  background: var(--sb-guide-highlight);
+}
+
+/* Hovering a file or folder highlights its owning folder's vertical guide line
+   in the accent color (keeping 1px width) and tints the parent folder's
+   icon/chevron so the user can trace ownership at a glance. */
+.sb-tree-dir:hover + .sb-tree-children::before,
+.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover)::before {
+  width: 1px;
+  background: var(--sb-accent);
+  opacity: 1;
+}
+
+.sb-tree-children:has(> .sb-tree-dir:hover)::before {
+  width: 1px;
+  background: color-mix(in srgb, var(--sb-accent) 65%, var(--sb-tree-guide));
+  opacity: 1;
+}
+
+.sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:hover) .sb-tree-folder-icon,
+.sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:hover) .sb-tree-chevron {
+  color: var(--sb-accent);
+}
+
+.sb-tree-hidden-toggle {
+  color: var(--sb-muted);
+}
+
+.sb-tree-hidden-toggle:hover {
+  color: var(--sb-fg);
+}
+
+/* Folder browser: single-folder drill-down breadcrumb bar. */
+.sb-tree:has(.sb-fb-drill-bar) {
+  padding-top: 0;
+}
+
+.sb-fb-drill-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px var(--space-6) 6px;
+  margin: 0 calc(-1 * var(--space-4)) var(--space-4);
+  border-bottom: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+  /* Keep the folder path pinned flush at top while the list scrolls. */
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+
+.sb-fb-drill-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sb-fb-drill-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 2px;
+  min-width: 0;
+}
+
+.sb-fb-drill-bar.has-close .sb-fb-drill-grid {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-home {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-ancestors {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.sb-fb-drill-grid .sb-fb-split-close {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-back {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-current {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-self: start;
+}
+
+.sb-fb-drill-root {
+  max-width: 96px;
+}
+
+.sb-fb-drill-back {
+  color: var(--sb-fg);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sb-fb-drill-back:hover:not(:disabled),
+.sb-fb-drill-back:focus-visible:not(:disabled) {
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+  outline: none;
+}
+
+.sb-fb-drill-back:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sb-fb-drill-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 0;
+  column-gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--sb-secondary);
+}
+
+.sb-fb-drill-crumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: color-mix(in oklab, var(--sb-fg) 80%, var(--sb-secondary));
+  font: inherit;
+  line-height: var(--leading-snug);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-fb-drill-crumb:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-fb-drill-crumb.is-current {
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: default;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.sb-fb-drill-home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sb-fb-drill-home:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
+.sb-fb-drill-home:hover:not(.is-current):not(:disabled),
+.sb-fb-drill-home:focus-visible:not(.is-current):not(:disabled) {
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-fb-drill-back,
+  .sb-fb-drill-home {
+    transition: none;
+  }
+}
+
+.sb-fb-drill-sep {
+  color: var(--sb-fg);
+  opacity: 0.6;
+  font-size: var(--text-sm);
+  line-height: var(--leading-none);
+  flex: 0 0 auto;
+  user-select: none;
+}
+
+.sb-fb-drill-ancestors .sb-fb-drill-crumb.is-peek {
+  flex: 1 1 0;
+  min-width: 48px;
+  max-width: 140px;
+}
+
+.sb-fb-drill-crumb.is-drag-over,
+.sb-fb-drill-crumb.is-drop-target {
+  background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+  color: var(--sb-fg);
+  outline: 1px dashed var(--sb-accent);
+  outline-offset: -1px;
+}
+
+.sb-tree-drill-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  color: var(--sb-muted);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.sb-tree-item:hover .sb-tree-drill-chevron {
+  opacity: 1;
+  color: var(--sb-fg);
+}
+
+/* Split folder pane: browse a second folder in parallel inside the sidebar. */
+.sb-fb-split-pane {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 0;
+  min-inline-size: 0;
+  border-top: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+}
+
+.sb-fb-split-pane[hidden] {
+  display: none;
+}
+
+.sb-fb-split-pane .sb-fb-drill-bar {
+  cursor: pointer;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-fb-split-bar {
+  display: none;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-fb-split-tree {
+  flex: 0 0 auto;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-fb-drill-bar {
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-tree-item,
+.sb-fb-split-pane.is-collapsed .sb-tree-empty {
+  display: none;
+}
+
+.sb-fb-split-bar {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 5;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.sb-fb-split-bar:hover,
+.sb-fb-split-bar:focus-visible,
+.sb-fb-split-pane.is-resizing .sb-fb-split-bar {
+  background: color-mix(in srgb, var(--sb-accent) 55%, transparent);
+  outline: none;
+}
+
+.sb-fb-split-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.sb-fb-split-close {
+  margin-inline-start: auto;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.sb-fb-drill-bar:hover .sb-fb-split-close,
+.sb-fb-drill-bar:focus-within .sb-fb-split-close,
+.sb-fb-split-close:focus-visible {
+  opacity: 1;
+}
+
+.sb-fb-split-close:hover,
+.sb-fb-split-close:focus-visible {
+  background: var(--sb-hover);
+}
+
+@media (hover: none) {
+  .sb-fb-split-close {
+    opacity: 1;
+  }
+}

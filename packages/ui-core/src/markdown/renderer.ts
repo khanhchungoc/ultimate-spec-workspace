@@ -295,8 +295,8 @@ function renderHeading(block: SpecBlock): string {
   const depth = Math.min(6, Math.max(1, block.depth ?? 1));
   const text = block.raw.replace(/^#{1,6}\s+/, '');
   const slug = slugifyHeading(text);
-  const collapseBtn = `<button class="sb-collapse-btn" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">${iconSvg('chevron-down', 14)}</button>`;
-  const copyBtn = `<button class="sb-heading-copy-btn" type="button" data-heading-slug="${escapeHtml(slug)}" aria-label="Copy link to section" title="Copy link to section">${iconSvg('link', 13)}</button>`;
+  const collapseBtn = `<button class="sb-collapse-btn sb-icon-btn is-lg" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">${iconSvg('chevron-down', 14)}</button>`;
+  const copyBtn = `<button class="sb-heading-copy-btn sb-icon-btn" type="button" data-heading-slug="${escapeHtml(slug)}" aria-label="Copy link to section" title="Copy link to section">${iconSvg('link', 13)}</button>`;
   return `<div class="sb-heading-row">${collapseBtn}<h${depth} class="spec-h${depth}">${renderInlineMarkdown(text, false, block.linkDefinitions)}</h${depth}>${copyBtn}</div>`;
 }
 

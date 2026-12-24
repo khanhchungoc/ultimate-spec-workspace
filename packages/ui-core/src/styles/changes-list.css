@@ -239,16 +239,12 @@
 }
 
 .sb-changes-path {
-  min-width: 0;
   padding: var(--space-2) var(--space-4);
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -260,9 +256,6 @@
 .sb-changes-folder {
   display: block;
   padding: 0 var(--space-4);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   direction: rtl;
   text-align: left;
   color: var(--sb-muted);
@@ -319,7 +312,7 @@
 
   .sb-changes-panel {
     translate: none;
-    transition-duration: 0.1s;
+    transition-duration: var(--dur-micro);
   }
 
   @starting-style {

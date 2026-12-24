@@ -4,6 +4,7 @@
  */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { iconSvg } from './icons.ts';
+import { moveMenuFocus } from './popup.ts';
 import { attachOverlayScrollbar, type OverlayScrollbarHandle } from './overlayScrollbar.ts';
 import { attachPaneResize, clampPaneHeight, paneLimits } from './paneResize.ts';
 
@@ -79,10 +80,10 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     `<div class="sb-fb-specs-bar" role="separator" aria-orientation="horizontal" aria-label="Resize specs" tabindex="0"></div>` +
     `<div class="sb-fb-specs-head">` +
     `<button type="button" class="sb-fb-specs-toggle" aria-expanded="true"><span class="sb-fb-specs-chevron" aria-hidden="true"></span><span class="sb-fb-specs-title">Specs</span></button>` +
-    `<span class="sb-fb-specs-folder"></span>` +
-    `<button type="button" class="sb-fb-specs-btn sb-fb-specs-all" title="Show all specs" aria-label="Show all specs" hidden>${iconSvg('close', 13)}</button>` +
-    `<button type="button" class="sb-fb-specs-btn sb-fb-specs-full"></button>` +
-    `<button type="button" class="sb-fb-specs-btn sb-fb-specs-more" title="Specs actions" aria-label="Specs actions" aria-haspopup="menu" aria-expanded="false">${iconSvg('more', 13)}</button>` +
+    `<span class="sb-fb-specs-folder sb-truncate"></span>` +
+    `<button type="button" class="sb-fb-specs-btn sb-icon-btn sb-fb-specs-all" title="Show all specs" aria-label="Show all specs" hidden>${iconSvg('close', 13)}</button>` +
+    `<button type="button" class="sb-fb-specs-btn sb-icon-btn is-sm sb-fb-specs-full"></button>` +
+    `<button type="button" class="sb-fb-specs-btn sb-icon-btn sb-fb-specs-more" title="Specs actions" aria-label="Specs actions" aria-haspopup="menu" aria-expanded="false">${iconSvg('more', 13)}</button>` +
     `<div class="sb-menu sb-fb-specs-menu" role="menu" hidden></div>` +
     `</div>` +
     `<div class="sb-fb-specs-status" role="status"></div>` +
@@ -240,11 +241,8 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
   });
   menuEl.addEventListener('keydown', (e) => {
     const buttons = Array.from(menuEl.querySelectorAll('button'));
-    const i = buttons.indexOf(doc.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-    } else if (e.key === 'Escape' || e.key === 'Tab') {
+    if (moveMenuFocus(e, buttons, buttons.indexOf(doc.activeElement as HTMLButtonElement))) return;
+    if (e.key === 'Escape' || e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
       closeMenu();

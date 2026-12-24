@@ -1,0 +1,346 @@
+/* Code blocks: one surface (VS Code text code block), never a border box on top. */
+.spec-code {
+  margin: 0;
+  background: var(--sb-raised);
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: var(--space-10) var(--space-12);
+  overflow-x: auto;
+  --sb-scrollbar-thumb: var(--sb-muted);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+  font-family: var(--sb-font-mono);
+}
+
+.sb-code-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 2ch;
+  color: var(--sb-muted);
+  opacity: 0.65;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  border-right: 1px solid color-mix(in srgb, var(--sb-border) 70%, transparent);
+  padding-right: var(--space-8);
+}
+
+.sb-code-ln::before {
+  content: attr(data-line);
+}
+
+.sb-gherkin-edit {
+  position: relative;
+  counter-reset: gh-line;
+}
+
+.sb-gherkin-edit .gh-line {
+  counter-increment: gh-line;
+  position: relative;
+  padding-left: calc(var(--gh-indent, 0) + 3.2ch);
+}
+
+.sb-gherkin-edit .gh-line::before {
+  content: counter(gh-line);
+  position: absolute;
+  left: 0;
+  width: 2.4ch;
+  text-align: right;
+  text-indent: 0;
+  color: var(--sb-muted);
+  opacity: 0.65;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.sb-code-edit-with-lines {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  background: var(--sb-raised);
+  border-radius: var(--radius-sm);
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+}
+
+.sb-code-edit-with-lines > .sb-code-gutter {
+  padding: var(--space-10) var(--space-8);
+}
+
+.sb-code-edit-with-lines > .sb-hl-wrap > .sb-hl-under {
+  background: transparent;
+}
+
+/* Gherkin: structure keywords (Feature, Scenario...) in bold text colour, each step phase (Given / When / Then,
+   with the And / But under it) and the @tags in their own theme syntax colour.
+   Long lines wrap and hang under the text after the keyword. */
+.spec-gherkin code { display: block; }
+.gh-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: var(--gh-indent, 0);
+  text-indent: calc(-1 * var(--gh-indent, 0));
+  min-height: 1lh;
+}
+.gh-kw { color: var(--sb-fg); font-weight: 600; }
+.gh-line.gh-heading { color: var(--sb-fg); font-weight: 700; }
+.gh-line.gh-heading .gh-kw { font-weight: 700; }
+.gh-kw.gh-given { color: var(--sb-gh-given); }
+.gh-kw.gh-when { color: var(--sb-gh-when); }
+.gh-kw.gh-then { color: var(--sb-gh-then); }
+.gh-tag {
+  display: inline-block;
+  color: var(--sb-gh-tag);
+  background: color-mix(in srgb, var(--sb-gh-tag) 12%, transparent);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  margin-right: var(--space-4);
+}
+.gh-str { color: var(--sb-syn-string); }
+.gh-link {
+  color: var(--sb-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.gh-num { color: var(--sb-syn-number); }
+.gh-param {
+  color: var(--sb-syn-type);
+  background: color-mix(in srgb, var(--sb-syn-type) 12%, transparent);
+  padding: 0 var(--space-2);
+  border-radius: 2px;
+}
+.gh-pipe { color: var(--sb-muted); opacity: 0.75; }
+.gh-table-row { background: color-mix(in srgb, var(--sb-fg) 3%, transparent); }
+.gh-table-wrap {
+  margin: var(--space-4) 0 var(--space-4) var(--gh-indent, 0ch);
+  overflow-x: auto;
+  max-width: calc(100% - var(--gh-indent, 0ch));
+}
+.gh-table {
+  border-collapse: collapse;
+  font-size: inherit;
+  line-height: 1.45;
+  width: max-content;
+  min-width: 40%;
+  background: color-mix(in srgb, var(--sb-fg) 2%, transparent);
+}
+.gh-table th,
+.gh-table td {
+  border: 1px solid var(--sb-border);
+  padding: var(--space-4) var(--space-10);
+  max-width: 36ch;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.gh-table th {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--sb-fg) 6%, transparent);
+  color: var(--sb-fg);
+}
+.gh-docstring { color: var(--sb-syn-comment); }
+.gh-line.gh-section-start:not(:first-child) {
+  margin-top: var(--space-8);
+  padding-top: var(--space-4);
+  border-top: 1px dashed color-mix(in srgb, var(--sb-border) 60%, transparent);
+}
+.sb-gherkin-actions {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+.sb-gherkin-actions .sb-btn {
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+}
+.sb-wireframe-actions {
+  /* Inside the block (like the Gherkin bar): an outside bar is clipped by the raw view's overflow
+     and is unreachable because the hover zone only exists once the pointer is over the block. */
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-12);
+  left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 19;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+.sb-wireframe-actions .sb-btn {
+  height: 24px;
+  background: linear-gradient(var(--sb-surface), var(--sb-surface)) var(--sb-bg);
+  border: 1px solid var(--sb-border);
+  box-shadow: var(--sb-shadow-sm);
+  cursor: pointer;
+}
+.sb-wireframe-actions .sb-btn:hover:not(:disabled) {
+  background: linear-gradient(var(--sb-raised), var(--sb-raised)) var(--sb-bg);
+}
+.sb-wireframe-actions .sb-btn-icon {
+  width: 24px;
+  height: 24px;
+}
+.sb-gherkin-mode-btn,
+.sb-wireframe-mode-btn {
+  font-size: var(--text-xs);
+  padding: var(--space-2) var(--space-8);
+}
+.spec-code.spec-gherkin:hover .sb-gherkin-actions,
+.spec-code.spec-gherkin:focus-within .sb-gherkin-actions,
+.sb-gherkin-table-wrap:hover .sb-gherkin-actions,
+.sb-gherkin-table-wrap:focus-within .sb-gherkin-actions,
+.sb-wireframe-wrap:hover .sb-wireframe-actions,
+.sb-wireframe-wrap:focus-within .sb-wireframe-actions,
+.spec-code.sb-wireframe-raw:hover .sb-wireframe-actions,
+.spec-code.sb-wireframe-raw:focus-within .sb-wireframe-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sb-block.sb-editing .sb-wireframe-actions,
+.sb-root.sb-review-mode .sb-wireframe-edit-btn {
+  display: none;
+}
+@media (hover: none) {
+  .sb-wireframe-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.sb-wireframe-wrap,
+.spec-code.sb-wireframe-raw {
+  position: relative;
+}
+.sb-wireframe-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  overflow-x: auto;
+  cursor: default;
+}
+.sb-wireframe-preview:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+}
+.sb-root.sb-review-mode .sb-wireframe-preview {
+  cursor: pointer;
+}
+.sb-wireframe-preview svg {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  height: auto;
+}
+.gh-comment { color: var(--sb-syn-comment); font-style: italic; }
+.sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
+.sb-doc .sb-raw-textarea.sb-gherkin-edit .gh-line.gh-table-row { white-space: pre; overflow-x: auto; }
+
+/* Syntax colours (highlight.js classes) mapped to VS Code theme tokens. */
+:is(.spec-code, .sb-hl-under) .hljs-keyword,
+:is(.spec-code, .sb-hl-under) .hljs-built_in,
+:is(.spec-code, .sb-hl-under) .hljs-meta,
+:is(.spec-code, .sb-hl-under) .hljs-selector-tag { color: var(--sb-syn-keyword); }
+:is(.spec-code, .sb-hl-under) .hljs-string,
+:is(.spec-code, .sb-hl-under) .hljs-regexp,
+:is(.spec-code, .sb-hl-under) .hljs-template-string,
+:is(.spec-code, .sb-hl-under) .hljs-symbol { color: var(--sb-syn-string); }
+:is(.spec-code, .sb-hl-under) .hljs-number,
+:is(.spec-code, .sb-hl-under) .hljs-bullet { color: var(--sb-syn-number); }
+:is(.spec-code, .sb-hl-under) .hljs-type,
+:is(.spec-code, .sb-hl-under) .hljs-class .hljs-title,
+:is(.spec-code, .sb-hl-under) .hljs-title.class_ { color: var(--sb-syn-type); }
+:is(.spec-code, .sb-hl-under) .hljs-literal { color: var(--sb-syn-literal); }
+:is(.spec-code, .sb-hl-under) .hljs-attr,
+:is(.spec-code, .sb-hl-under) .hljs-attribute,
+:is(.spec-code, .sb-hl-under) .hljs-property { color: var(--sb-syn-prop); }
+:is(.spec-code, .sb-hl-under) .hljs-variable,
+:is(.spec-code, .sb-hl-under) .hljs-params { color: var(--sb-syn-attr); }
+:is(.spec-code, .sb-hl-under) .hljs-title,
+:is(.spec-code, .sb-hl-under) .hljs-title.function_,
+:is(.spec-code, .sb-hl-under) .hljs-section { color: var(--sb-syn-func); }
+:is(.spec-code, .sb-hl-under) .hljs-name,
+:is(.spec-code, .sb-hl-under) .hljs-tag,
+:is(.spec-code, .sb-hl-under) .hljs-selector-class,
+:is(.spec-code, .sb-hl-under) .hljs-selector-id { color: var(--sb-syn-name); }
+:is(.spec-code, .sb-hl-under) .hljs-comment,
+:is(.spec-code, .sb-hl-under) .hljs-quote { color: var(--sb-syn-comment); font-style: italic; }
+:is(.spec-code, .sb-hl-under) .hljs-addition { color: var(--sb-syn-added); }
+:is(.spec-code, .sb-hl-under) .hljs-deletion { color: var(--sb-syn-deleted); }
+:is(.spec-code, .sb-hl-under) .hljs-emphasis { font-style: italic; }
+:is(.spec-code, .sb-hl-under) .hljs-strong { font-weight: 600; }
+
+/* Markdown grammar (raw view, markdown fences): headings, bold, links and code take the theme's markup colours. */
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-section { color: var(--sb-syn-heading); font-weight: 600; }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-strong { color: var(--sb-syn-bold); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-emphasis { color: var(--sb-syn-bold); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-link { color: var(--sb-syn-link); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-code { color: var(--sb-syn-code); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-bullet { color: var(--sb-syn-keyword); }
+
+/* Editable code with live colours: a coloured copy sits behind a textarea whose own text is invisible. */
+.sb-hl-wrap {
+  display: grid;
+  position: relative;
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+  --sb-hl-pad: 10px var(--space-12);
+}
+.sb-hl-wrap > .sb-hl-under,
+.sb-hl-wrap > textarea.sb-hl-input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--sb-hl-pad);
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  overflow: hidden;
+}
+.sb-hl-wrap > .sb-hl-under {
+  color: var(--sb-fg);
+  background: var(--sb-raised);
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+}
+.sb-doc .sb-hl-wrap > textarea.sb-hl-input {
+  position: relative;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--sb-fg);
+  resize: none;
+  field-sizing: content;
+  min-height: 0;
+}
+
+.spec-comment-pill {
+  display: inline-block;
+  font-size: var(--text-xs);
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  color: var(--sb-muted);
+}

@@ -7,6 +7,8 @@
  *   .sb-menu-sep    line between groups
  *   .sb-select      a <select> with the same list
  *   .sb-seg         switch between views, made of .sb-seg-btn
+ *   .sb-truncate    one line of text, cut with "…" at the end
+ *   .sb-icon-btn    a small button with only an icon: 22px, .is-sm 20px, .is-lg 24px
  */
 
 /*
@@ -270,6 +272,57 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+/* Text that is cut in only some layouts keeps its own rule. */
+.sb-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Clear at rest, a soft wash on hover. The feature class comes first and adds position and fades.
+   The toolbar uses .sb-btn .sb-btn-icon. */
+.sb-icon-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+/* :where, so a feature class can still change one side. */
+.sb-icon-btn:where(.is-sm) {
+  width: 20px;
+  height: 20px;
+}
+
+.sb-icon-btn:where(.is-lg) {
+  width: 24px;
+  height: 24px;
+}
+
+.sb-icon-btn[hidden] {
+  display: none;
+}
+
+.sb-icon-btn:where(:not(:disabled)):hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-icon-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
 }
 
 /* Right-click menu on a page. */

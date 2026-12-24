@@ -48,12 +48,8 @@
   --sb-ide-input-error-border: var(--vscode-inputValidation-errorBorder);
 
   /* Widgets, menus, badges, selection, find, tabs, progress */
-  --sb-ide-widget-bg: var(--vscode-editorWidget-background);
-  --sb-ide-widget-fg: var(--vscode-editorWidget-foreground);
   --sb-ide-widget-border: var(--vscode-editorWidget-border, var(--vscode-widget-border));
   --sb-ide-widget-shadow: var(--vscode-widget-shadow);
-  --sb-ide-menu-bg: var(--vscode-menu-background);
-  --sb-ide-menu-fg: var(--vscode-menu-foreground);
   --sb-ide-badge-bg: var(--vscode-badge-background);
   --sb-ide-badge-fg: var(--vscode-badge-foreground);
   --sb-ide-tab-active-border: var(--vscode-panelTitle-activeBorder);
@@ -131,12 +127,8 @@
   --sb-ide-input-fg: initial;
   --sb-ide-input-border: initial;
   --sb-ide-input-error-border: initial;
-  --sb-ide-widget-bg: initial;
-  --sb-ide-widget-fg: initial;
   --sb-ide-widget-border: initial;
   --sb-ide-widget-shadow: initial;
-  --sb-ide-menu-bg: initial;
-  --sb-ide-menu-fg: initial;
   --sb-ide-badge-bg: initial;
   --sb-ide-badge-fg: initial;
   --sb-ide-tab-active-border: initial;

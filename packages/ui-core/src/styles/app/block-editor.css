@@ -1,0 +1,252 @@
+/* Zero-Layout-Shift Blocks & Editors */
+.sb-block {
+  position: relative;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-8);
+  transition: background-color var(--dur-micro) var(--curve-out);
+}
+
+.sb-blank-line {
+  min-height: 1.5em;
+  cursor: text;
+}
+
+.sb-block:not([data-block-type="table"]):not([data-block-type="code"]) {
+  overflow-wrap: anywhere;
+}
+
+.sb-block.sb-editing {
+  background: transparent;
+  box-shadow: none;
+}
+
+.sb-seamless-editable,
+.sb-seamless-editable:focus,
+.sb-seamless-editable:focus-visible {
+  /* Like a word processor: the caret alone shows where you are; no box, no margin bar. */
+  outline: none;
+}
+
+.sb-seamless-raw:focus-visible {
+  outline: none;
+}
+
+/* The block's left editing rule marks edit mode; the textarea itself adds no box. */
+.sb-doc .sb-raw-textarea.sb-seamless-raw {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  background: transparent;
+  color: var(--sb-fg);
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  overflow: hidden;
+}
+
+/* Editing a code block keeps the exact look of the rendered block. */
+.sb-doc .sb-raw-textarea.sb-code-edit-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-10) var(--space-12);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--sb-raised);
+  color: var(--sb-fg);
+  font-family: var(--sb-font-mono);
+  resize: none;
+  field-sizing: content;
+  overflow-x: auto;
+  outline: none;
+  margin: 0;
+  display: block;
+}
+
+.sb-code-edit-textarea:focus,
+.sb-code-edit-textarea:focus-visible {
+  outline: none;
+}
+
+.sb-image-missing-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  border: 1px dashed var(--sb-border);
+  background: var(--sb-surface);
+  color: var(--sb-secondary);
+  font-size: var(--text-md);
+}
+
+.sb-image-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+}
+
+.sb-image-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--sb-secondary);
+}
+
+.sb-image-editor input {
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sb-border);
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+}
+
+.sb-image-editor input:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 2px;
+}
+
+.sb-table-editor {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+.sb-raw-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--sb-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--sb-input-bg);
+  color: var(--sb-fg);
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sb-raw-textarea:focus-visible {
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-floating-bar {
+  position: fixed;
+  z-index: var(--sb-z-popover);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6);
+}
+
+.sb-floating-bar .sb-btn:not(.primary) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--sb-fg);
+}
+
+.sb-floating-bar .sb-btn:not(.primary):hover:not(:disabled) {
+  background: var(--sb-action-hover);
+  border-color: transparent;
+}
+
+.sb-table-insert-line {
+  position: absolute;
+  z-index: 7;
+  border-radius: 2px;
+  background: var(--sb-accent);
+  cursor: pointer;
+}
+
+/* The whole line is a click target for + (a column line only above the table, so resizing keeps its border). */
+.sb-table-insert-line::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+
+.sb-table-insert-line[data-axis="col"] {
+  pointer-events: none;
+}
+
+.sb-table-insert-line[data-axis="col"]::before {
+  inset: 0 -5px auto;
+  height: 17px;
+  pointer-events: auto;
+}
+
+/* Invisible strips beside a table, so the + shows when the pointer is next to it, not only over it. */
+.sb-table-hover-strip {
+  position: absolute;
+  z-index: 1;
+}
+
+.sb-table-hover-strip[data-side="left"] {
+  left: -26px;
+  width: 26px;
+  top: 0;
+  bottom: 0;
+}
+
+.sb-table-hover-strip[data-side="right"] {
+  right: -26px;
+  width: 26px;
+  top: 0;
+  bottom: 0;
+}
+
+.sb-table-hover-strip[data-side="top"] {
+  left: 0;
+  right: 0;
+  top: -16px;
+  height: 16px;
+}
+
+.sb-table-insert-marker {
+  position: absolute;
+  z-index: 8;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: var(--leading-none);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--sb-shadow-sm);
+  transform: translate(-50%, -50%);
+}
+
+.sb-table-insert-marker::before {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border-radius: var(--radius-pill);
+}
+
+.sb-table-insert-marker:hover {
+  filter: brightness(1.12);
+}

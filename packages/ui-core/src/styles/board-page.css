@@ -1,4 +1,4 @@
-/* Spec board page. The shared change mark in spec-browser.css has the only animation. */
+/* Spec board page. The shared change mark in app/file-changes.css has the only animation. */
 
 .sb-bp {
   --sb-bp-n: 3; /* columns; set again on the page */
@@ -38,7 +38,7 @@
 
 /* What the item is about: three lines of summary, then a line with the metadata and the links. The whole box opens the full spec. */
 /* The box shows only on hover. It is wider than the page text, so its own text lines up with the title. */
-.sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: 1.6; cursor: pointer; }
+.sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: var(--leading-relaxed); cursor: pointer; }
 .sb-bp-about:not(.is-bare):hover { border-color: var(--sb-border); background: var(--sb-surface); color: var(--sb-surface-fg); }
 .sb-bp-about > .sb-bp-files { cursor: default; }
 .sb-bp-summary { max-width: 90ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
@@ -68,7 +68,7 @@
 .sb-bp-col { min-width: 0; }
 .sb-bp .sb-bp-col > h2 { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-8) 0; border-bottom: 1px solid var(--sb-border); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .sb-bp .sb-bp-col > h2 { margin-bottom: var(--space-10); }
-.sb-bp-col > h2 { position: sticky; top: var(--sb-toolbar-height); z-index: 2; background: var(--sb-bg); }
+.sb-bp-col > h2 { position: sticky; top: var(--sb-toolbar-height); z-index: var(--sb-z-local); background: var(--sb-bg); }
 .sb-bp .sb-bp-col > h2 > span:first-child { display: inline-flex; }
 .sb-bp-count { color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp-col ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
@@ -87,11 +87,10 @@
 .sb-bp-card .sb-bp-full { position: relative; z-index: 1; }
 .sb-bp-card :is(.sb-bp-full, .sb-bp-id[data-bp-peek]):hover { color: var(--sb-link); text-decoration: underline; text-underline-offset: 3px; }
 /* Copies the path. Its room is always there, so nothing moves on hover. On a card it lies over the end of the title. */
-.sb-bp .sb-bp-copy { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--sb-muted); opacity: 0; }
+.sb-bp .sb-bp-copy { opacity: 0; }
 .sb-bp :is(.sb-bp-card, .sb-bp-h1, .sb-bp-list tr):hover .sb-bp-copy,
 .sb-bp .sb-bp-copy:is(:focus-visible, .is-copied) { opacity: 1; }
 .sb-bp-copy > .sb-icon { width: 14px; height: 14px; }
-.sb-bp .sb-bp-copy:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-bp .sb-bp-copy.is-copied { color: var(--sb-spec-closed); }
 .sb-bp .sb-bp-card > .sb-bp-copy { position: absolute; top: var(--space-8); right: var(--space-6); z-index: 1; background: var(--sb-bg); }
 .sb-bp .sb-bp-card[data-kind] > .sb-bp-copy { right: 28px; }

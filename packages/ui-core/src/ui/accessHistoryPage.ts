@@ -8,6 +8,7 @@ import {
 } from '../accessHistory.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { watchPopup } from './popup.ts';
 
 export interface AccessHistoryPageData {
   entries: readonly AccessHistoryEntry[];
@@ -87,10 +88,10 @@ function renderHistoryRowHtml(
   const escapedId = escapeHtml(entry.id);
 
   const headingChip = entry.headingSlug
-    ? `<span class="sb-history-heading-chip">#${escapeHtml(entry.headingSlug)}</span>`
+    ? `<span class="sb-history-heading-chip sb-truncate">#${escapeHtml(entry.headingSlug)}</span>`
     : '';
   const folderHtml = dir
-    ? `<span class="sb-history-folder" title="${escapeHtml(dir)}"><bdi>${escapeHtml(dir)}</bdi></span>`
+    ? `<span class="sb-history-folder sb-truncate" title="${escapeHtml(dir)}"><bdi>${escapeHtml(dir)}</bdi></span>`
     : '';
   const editedBadge = entry.edited === true
     ? '<span class="sb-history-edited-badge">Edited</span>'
@@ -103,7 +104,7 @@ function renderHistoryRowHtml(
     `${missing ? ' aria-disabled="true"' : ''} title="${escapeHtml(titleText)}">` +
     `<span class="sb-history-time">${escapeHtml(timeText)}</span>` +
     `<span class="sb-history-file-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(entry.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(entry.path), 15)}</span>` +
-    `<span class="sb-history-name">${escapeHtml(base)}</span>` +
+    `<span class="sb-history-name sb-truncate">${escapeHtml(base)}</span>` +
     `${headingChip}` +
     `${folderHtml}` +
     `${editedBadge}` +
@@ -174,17 +175,17 @@ export function renderAccessHistoryPageHtml(
   const hasEntries = data.entries.length > 0;
 
   const headerHtml =
-    `<header class="sb-history-header">` +
-    `<div class="sb-history-title-row">` +
+    `<header class="sb-page-header">` +
+    `<div class="sb-page-title-row">` +
     `<button type="button" class="sb-btn sb-btn-icon sb-history-back-btn" data-history-close title="Back to previous page" aria-label="Back to previous page">` +
     `${iconSvg('arrow-left', 15)}` +
     `</button>` +
-    `<h1 class="sb-history-title">Browsing History</h1>` +
+    `<h1 class="sb-page-title">Browsing History</h1>` +
     `</div>` +
-    `<div class="sb-history-controls">` +
-    `<div class="sb-history-search">` +
-    `<span class="sb-history-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
-    `<input type="text" class="sb-history-search-input" data-history-search value="${escapeHtml(query)}" placeholder="Search history…" aria-label="Search history" autocomplete="off" />` +
+    `<div class="sb-page-controls">` +
+    `<div class="sb-page-search">` +
+    `<span class="sb-page-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
+    `<input type="text" class="sb-page-search-input" data-history-search value="${escapeHtml(query)}" placeholder="Search history…" aria-label="Search history" autocomplete="off" />` +
     `</div>` +
     `<button type="button" class="sb-btn sb-history-filter-btn${editedOnly ? ' is-active' : ''}" data-history-filter-edited aria-pressed="${editedOnly ? 'true' : 'false'}" title="Show edited files only">` +
     `${iconSvg('edit', 14)}` +
@@ -204,7 +205,7 @@ export function renderAccessHistoryPageHtml(
     `</header>`;
 
   return (
-    `<div class="sb-history-page">` +
+    `<div class="sb-page sb-history-page">` +
     `${headerHtml}` +
     `<div class="sb-history-body">${renderAccessHistoryBodyHtml(data, opts)}</div>` +
     `</div>`
@@ -229,7 +230,7 @@ export function mountAccessHistoryPage(
   let visibleLimit = ACCESS_HISTORY_PAGE_SIZE;
   let editedOnly = false;
   let clearMenuOpen = false;
-  let docListenersAttached = false;
+  let stopWatching: (() => void) | null = null;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   container.innerHTML = renderAccessHistoryPageHtml(currentData, {
@@ -273,51 +274,22 @@ export function mountAccessHistoryPage(
     if (open && currentData.entries.length === 0) return;
     clearMenuOpen = open;
     syncControls();
-    if (open && !docListenersAttached) {
-      doc.addEventListener('pointerdown', onDocPointerDown, true);
-      doc.addEventListener('keydown', onDocKeyDown);
-      docListenersAttached = true;
-    } else if (!open && docListenersAttached) {
-      doc.removeEventListener('pointerdown', onDocPointerDown, true);
-      doc.removeEventListener('keydown', onDocKeyDown);
-      docListenersAttached = false;
+    if (open) {
+      stopWatching ??= watchPopup({
+        doc,
+        inside: [clearWrap],
+        close: (toButton) => setClearMenuOpen(false, toButton),
+        items: () => Array.from(clearMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
+      });
+    } else {
+      stopWatching?.();
+      stopWatching = null;
     }
     if (open) {
       clearMenu?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus?.();
     } else if (restoreFocus) {
       clearBtn?.focus?.();
     }
-  }
-
-  function onDocPointerDown(e: Event): void {
-    const target = e.target as Node | null;
-    if (target && clearWrap?.contains?.(target)) return;
-    setClearMenuOpen(false);
-  }
-
-  function onDocKeyDown(e: KeyboardEvent): void {
-    if (!clearMenuOpen) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setClearMenuOpen(false, true);
-      return;
-    }
-    if (e.key === 'Tab') {
-      setClearMenuOpen(false);
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || !clearMenu) return;
-    const options = Array.from(clearMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-    if (options.length === 0) return;
-    e.preventDefault();
-    const activeIdx = options.indexOf(doc.activeElement as HTMLButtonElement);
-    let nextIdx = 0;
-    if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = options.length - 1;
-    else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % options.length;
-    else nextIdx = activeIdx <= 0 ? options.length - 1 : activeIdx - 1;
-    options[nextIdx]?.focus?.();
   }
 
   function onInput(e: Event): void {

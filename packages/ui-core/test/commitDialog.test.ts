@@ -185,3 +185,25 @@ test('showCommitDialog includes repoName in title and subtitle when provided', a
   doc.dispatch('keydown', { key: 'Escape' });
   assert.equal(await promise, null);
 });
+
+test('Tab stays in the window, and a second commit window cancels the first', async () => {
+  const doc = new StubDoc();
+  const container = doc.createElement('div');
+  const show = () => showCommitDialog(container as unknown as HTMLElement, { initialMessage: 'Update specs' });
+
+  const first = show();
+  const second = show();
+  assert.equal(await first, null);
+  assert.equal(container.children.length, 1);
+
+  const backdrop = container.children[0];
+  const input = backdrop.find((el) => el.className === 'sb-dialog-textarea')!;
+  const submitBtn = backdrop.find((el) => el.className.includes('is-primary'))!;
+  input.focused = false;
+  doc.activeElement = submitBtn;
+  backdrop.dispatch('keydown', { key: 'Tab' });
+  assert.equal(input.focused, true);
+
+  backdrop.dispatch('keydown', { key: 'Enter', ctrlKey: true, target: input });
+  assert.equal(await second, 'Update specs');
+});

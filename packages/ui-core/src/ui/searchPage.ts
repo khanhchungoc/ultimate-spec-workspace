@@ -140,11 +140,11 @@ function renderFilterTabsHtml(
 }
 
 function renderCopyBtnHtml(path: string, label: string): string {
-  return `<button type="button" class="sb-sp-icon-btn" data-copy-path="${escapeHtml(path)}" title="Copy path" aria-label="Copy path for ${escapeHtml(label)}">${iconSvg('copy', 13)}</button>`;
+  return `<button type="button" class="sb-sp-icon-btn sb-icon-btn is-lg" data-copy-path="${escapeHtml(path)}" title="Copy path" aria-label="Copy path for ${escapeHtml(label)}">${iconSvg('copy', 13)}</button>`;
 }
 
 function renderFolderSearchBtnHtml(path: string, label: string): string {
-  return `<button type="button" class="sb-sp-icon-btn" data-folder-path="${escapeHtml(path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(label)}">${iconSvg('search', 13)}</button>`;
+  return `<button type="button" class="sb-sp-icon-btn sb-icon-btn is-lg" data-folder-path="${escapeHtml(path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(label)}">${iconSvg('search', 13)}</button>`;
 }
 
 function renderSummaryHtml(
@@ -266,17 +266,17 @@ function renderTextFileGroupsHtml(
       `${fileIcon}` +
       `<span class="sb-sp-file-text">` +
       `<span class="sb-sp-file-top">` +
-      `<span class="sb-sp-file-name">${highlightHtml(fileGroup.label, query)}</span>` +
+      `<span class="sb-sp-file-name sb-truncate">${highlightHtml(fileGroup.label, query)}</span>` +
       `<span class="sb-sp-match-count">${matchCountLabel}</span>` +
       `</span>` +
-      (fileDirHtml ? `<span class="sb-sp-file-dir">${fileDirHtml}</span>` : '') +
+      (fileDirHtml ? `<span class="sb-sp-file-dir sb-truncate">${fileDirHtml}</span>` : '') +
       `</span>` +
       `</button>`;
 
     const actions =
       `<span class="sb-sp-row-actions">` +
       `${renderCopyBtnHtml(fileGroup.path, fileGroup.label)}` +
-      `<button type="button" class="sb-sp-icon-btn" data-open-text-file="${escapeHtml(fileGroup.path)}" title="Open file" aria-label="Open ${escapeHtml(fileGroup.label)}">${iconSvg('external', 13)}</button>` +
+      `<button type="button" class="sb-sp-icon-btn sb-icon-btn is-lg" data-open-text-file="${escapeHtml(fileGroup.path)}" title="Open file" aria-label="Open ${escapeHtml(fileGroup.label)}">${iconSvg('external', 13)}</button>` +
       `</span>`;
 
     let hitsHtml = '';
@@ -289,8 +289,8 @@ function renderTextFileGroupsHtml(
         return (
           `<li class="sb-sp-hit-li">` +
           `<button type="button" class="sb-sp-hit-row${activeCls}" data-sp-idx="${idx}" title="${escapeHtml(ctx.tooltip)}">` +
-          `<span class="sb-sp-hit-snippet">${highlightHtml(hit.label, query)}</span>` +
-          (ctx.trail ? `<span class="sb-sp-hit-heading">${highlightHtml(ctx.trail, query)}</span>` : '') +
+          `<span class="sb-sp-hit-snippet sb-truncate">${highlightHtml(hit.label, query)}</span>` +
+          (ctx.trail ? `<span class="sb-sp-hit-heading sb-truncate">${highlightHtml(ctx.trail, query)}</span>` : '') +
           `</button></li>`
         );
       }).join('');
@@ -409,7 +409,7 @@ export function renderSearchPageResultsHtml(
           `<div class="sb-sp-row sb-addr-tree-row sb-addr-tree-dir${activeCls}${hiddenCls}" style="--sb-depth:${row.depth}" title="${escapeHtml(row.path)}">` +
           `${toggleHtml}` +
           `<button type="button" class="sb-sp-row-main" data-sp-idx="${idx}">` +
-          `${iconHtml}<span class="sb-sp-row-label">${escapeHtml(row.label)}</span>` +
+          `${iconHtml}<span class="sb-sp-row-label sb-truncate">${escapeHtml(row.label)}</span>` +
           `</button>` +
           `<span class="sb-sp-row-actions">${renderCopyBtnHtml(row.path, row.label)}${renderFolderSearchBtnHtml(row.path, row.label)}</span>` +
           `</div>${statusHtml}</li>`
@@ -424,7 +424,7 @@ export function renderSearchPageResultsHtml(
           `<div class="sb-sp-row sb-addr-tree-row sb-addr-tree-file${activeCls}${hiddenCls}" style="--sb-depth:${row.depth}" title="${escapeHtml(row.path)}">` +
           `${TREE_SPACER_HTML}` +
           `<button type="button" class="sb-sp-row-main" data-sp-idx="${idx}">` +
-          `${iconHtml}<span class="sb-sp-row-label">${escapeHtml(row.label)}</span>` +
+          `${iconHtml}<span class="sb-sp-row-label sb-truncate">${escapeHtml(row.label)}</span>` +
           `</button>` +
           `<span class="sb-sp-row-actions">${renderCopyBtnHtml(row.path, row.label)}</span>` +
           `</div></li>`
@@ -456,8 +456,8 @@ export function renderSearchPageResultsHtml(
         `<button type="button" class="sb-sp-row-main" data-sp-idx="${idx}">` +
         `${itemIconHtml(item, isDirExpanded, 15)}` +
         `<span class="sb-sp-row-text">` +
-        `<span class="sb-sp-row-label">${highlightHtml(item.label, model.query)}</span>` +
-        (detailHtml ? `<span class="sb-sp-row-detail">${detailHtml}</span>` : '') +
+        `<span class="sb-sp-row-label sb-truncate">${highlightHtml(item.label, model.query)}</span>` +
+        (detailHtml ? `<span class="sb-sp-row-detail sb-truncate">${detailHtml}</span>` : '') +
         `</span>` +
         `</button>` +
         (copyBtn || folderSearchBtn ? `<span class="sb-sp-row-actions">${copyBtn}${folderSearchBtn}</span>` : '') +
@@ -537,17 +537,17 @@ export function mountSearchPage(
   let destroyed = false;
 
   container.innerHTML =
-    `<div class="sb-search-page">` +
-    `<header class="sb-sp-header">` +
-    `<div class="sb-sp-title-row">` +
-    `<h1 class="sb-sp-title">Search</h1>` +
+    `<div class="sb-page sb-search-page">` +
+    `<header class="sb-page-header sb-sp-header">` +
+    `<div class="sb-page-title-row">` +
+    `<h1 class="sb-page-title">Search</h1>` +
     `</div>` +
-    `<div class="sb-sp-controls">` +
-    `<div class="sb-sp-input-wrap">` +
+    `<div class="sb-page-controls">` +
+    `<div class="sb-page-search sb-sp-input-wrap">` +
     `<label for="${inputId}" class="visually-hidden">Search folders, files, bookmarks, or text</label>` +
-    `<span class="sb-sp-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
-    `<input id="${inputId}" type="search" class="sb-sp-input" placeholder="Search folders, files, bookmarks, or text…" autocomplete="off" spellcheck="false" />` +
-    `<button type="button" class="sb-sp-clear" data-sp-clear aria-label="Clear search" title="Clear" hidden>×</button>` +
+    `<span class="sb-page-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
+    `<input id="${inputId}" type="search" class="sb-page-search-input" placeholder="Search folders, files, bookmarks, or text…" autocomplete="off" spellcheck="false" />` +
+    `<button type="button" class="sb-sp-clear sb-icon-btn is-lg" data-sp-clear aria-label="Clear search" title="Clear" hidden>×</button>` +
     `</div>` +
     `<div class="sb-sp-scope-slot"></div>` +
     `</div>` +

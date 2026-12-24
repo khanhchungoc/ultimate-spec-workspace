@@ -438,7 +438,7 @@ test('2-line wrapping fits medium names without tooltip, middle-truncates >2-lin
 
   // Copy-link hover button lives inside floating .sb-tree-hover-actions so hover does not shift text
   assert.ok(
-    treeEl.innerHTML.includes('<span class="sb-tree-hover-actions"><button class="sb-tree-copy-btn"'),
+    treeEl.innerHTML.includes('<span class="sb-tree-hover-actions"><button class="sb-tree-copy-btn sb-icon-btn is-sm"'),
     'expected copy button inside floating .sb-tree-hover-actions wrapper'
   );
 

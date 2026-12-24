@@ -1,0 +1,150 @@
+/* VS Code webviews inject default body padding; reset so the toolbar reaches the edges. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html.sb-link-modal-open,
+body.sb-link-modal-open {
+  overflow: hidden;
+}
+
+/* Token definitions live in ./tokens/{primitives,layout,vscode-bridge,semantic}.css. */
+body {
+  font-family: var(--sb-font-ui);
+}
+
+/* Browsers give form controls their own default font; make them follow the
+   reading font. Zero specificity, so any explicit font-family (e.g. code) wins. */
+:where(button, input, select, textarea, optgroup) {
+  font-family: inherit;
+}
+
+.sb-root {
+  font-family: var(--sb-font-ui);
+  font-size: var(--sb-font-size);
+  color: var(--sb-fg);
+  background: var(--sb-bg);
+  min-height: 100vh;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  position: relative;
+  line-height: var(--leading-relaxed);
+}
+
+/* Shared thin themed scrollbars for every scroll container inside the app,
+   including root viewport/file explorer/viewer scrollbars without WebKit arrow buttons.
+   File browser sidebar, spec viewer tab, and right outline sidebar hide their scrollbars
+   when the mouse is not in that section (via transparent thumb so layout never shifts). */
+html,
+body,
+.sb-root {
+  --sb-scrollbar-active-thumb: var(--sb-border);
+  --sb-scrollbar-thumb: transparent;
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
+}
+
+.sb-doc {
+  --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
+}
+
+.sb-tree,
+.sb-fb-bookmarks-body,
+.sb-right-panel-pane {
+  --sb-scrollbar-thumb: transparent;
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
+}
+
+html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view)),
+.sb-tree-wrap:hover .sb-tree,
+.sb-fb-bookmarks:hover .sb-fb-bookmarks-body,
+.sb-right-panel:hover .sb-right-panel-pane {
+  --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
+}
+
+@media (prefers-contrast: more) {
+  html,
+  body,
+  .sb-root {
+    --sb-scrollbar-active-thumb: CanvasText;
+  }
+
+  .spec-code {
+    --sb-scrollbar-thumb: CanvasText;
+  }
+}
+
+html,
+body,
+.sb-root,
+.sb-root * {
+  scrollbar-width: thin;
+}
+
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button,
+.sb-root::-webkit-scrollbar-button,
+.sb-root *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@supports not (scrollbar-color: auto) {
+  html,
+  body,
+  .sb-root,
+  .sb-root * {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .sb-root::-webkit-scrollbar,
+  .sb-root *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track,
+  .sb-root::-webkit-scrollbar-track,
+  .sb-root *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  html::-webkit-scrollbar-thumb,
+  body::-webkit-scrollbar-thumb,
+  .sb-root::-webkit-scrollbar-thumb,
+  .sb-root *::-webkit-scrollbar-thumb {
+    background: var(--sb-scrollbar-thumb);
+    border-radius: var(--radius-pill);
+  }
+
+  html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view))::-webkit-scrollbar-thumb:hover,
+  .sb-tree-wrap:hover .sb-tree::-webkit-scrollbar-thumb:hover,
+  .sb-fb-bookmarks:hover .sb-fb-bookmarks-body::-webkit-scrollbar-thumb:hover,
+  .sb-right-panel:hover .sb-right-panel-pane::-webkit-scrollbar-thumb:hover,
+  .sb-doc *::-webkit-scrollbar-thumb:hover {
+    background: var(--sb-muted);
+  }
+}
+
+html:has(.sb-root:not(.sb-file-browser-view)),
+body:has(.sb-root:not(.sb-file-browser-view)),
+.sb-has-overlay-scrollbar {
+  scrollbar-width: none;
+}
+
+@supports not (scrollbar-width: none) {
+  html:has(.sb-root:not(.sb-file-browser-view))::-webkit-scrollbar,
+  body:has(.sb-root:not(.sb-file-browser-view))::-webkit-scrollbar,
+  .sb-has-overlay-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}

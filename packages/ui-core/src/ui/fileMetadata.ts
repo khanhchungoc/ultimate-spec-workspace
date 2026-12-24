@@ -104,7 +104,7 @@ export function renderFileMetadataRowsHtml(entries: FileMetadataEntry[]): string
       const titleAttr = entry.title ? ` title="${escapeHtml(entry.title)}"` : '';
       if (entry.key === 'name') {
         const copyLabel = `Copy ${entry.label}`;
-        return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass} sb-file-meta-val-copyable"${titleAttr}><span class="sb-file-meta-val-text">${escapeHtml(entry.value)}</span><button type="button" class="sb-file-meta-copy-btn" data-copy-value="${escapeHtml(entry.value)}" aria-label="${escapeHtml(copyLabel)}" title="${escapeHtml(copyLabel)}">${iconSvg('copy', 12)}</button></dd>`;
+        return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass} sb-file-meta-val-copyable"${titleAttr}><span class="sb-file-meta-val-text">${escapeHtml(entry.value)}</span><button type="button" class="sb-file-meta-copy-btn sb-icon-btn is-sm" data-copy-value="${escapeHtml(entry.value)}" aria-label="${escapeHtml(copyLabel)}" title="${escapeHtml(copyLabel)}">${iconSvg('copy', 12)}</button></dd>`;
       }
       return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass}"${titleAttr}>${escapeHtml(entry.value)}</dd>`;
     })

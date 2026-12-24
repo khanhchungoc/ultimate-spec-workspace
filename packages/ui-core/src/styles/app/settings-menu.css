@@ -1,0 +1,51 @@
+.sb-settings-pop {
+  position: fixed;
+  top: 48px;
+  right: var(--space-16);
+  z-index: calc(var(--sb-z-popover) + 1);
+  display: none;
+  min-width: 200px;
+  max-width: calc(100% - 2 * var(--space-16));
+}
+
+.sb-root.sb-docked.sb-docked-open .sb-settings-pop {
+  max-width: calc(100% - var(--sb-drawer-width, var(--sb-drawer-width-default)) - 2 * var(--space-16));
+}
+
+.sb-settings-pop.open {
+  display: block;
+}
+
+.sb-more-menu-item-wrap {
+  position: relative;
+}
+
+.sb-more-menu-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+}
+
+.sb-settings-submenu {
+  position: fixed;
+  z-index: calc(var(--sb-z-popover) + 2);
+  padding: var(--space-12);
+  min-width: 220px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+
+.sb-settings-submenu.is-inline {
+  position: static;
+  margin-top: var(--space-4);
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 0;
+  max-height: 60vh;
+}

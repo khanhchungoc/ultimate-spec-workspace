@@ -16,7 +16,6 @@
   --sb-secondary: var(--sb-ide-muted, #475569);
   --sb-muted: var(--sb-ide-muted, #59677b);
   --sb-border: var(--sb-ide-border, rgba(15, 23, 42, 0.12));
-  --sb-contrast-border: var(--sb-ide-contrast-border, transparent);
   --sb-contrast-active-border: var(--sb-ide-contrast-active-border, transparent);
   --sb-hover: var(--sb-ide-hover, rgba(15, 23, 42, 0.04));
   --sb-action-hover: var(--sb-ide-action-hover, rgba(15, 23, 42, 0.07));
@@ -49,11 +48,7 @@
   --sb-quote-border: var(--sb-ide-quote-border, rgba(15, 23, 42, 0.22));
 
   /* Popovers, menus, inputs, badges, selection, find, tabs, progress */
-  --sb-popover-bg: var(--sb-ide-widget-bg, var(--sb-bg));
-  --sb-popover-fg: var(--sb-ide-widget-fg, var(--sb-fg));
   --sb-popover-border: var(--sb-ide-widget-border, var(--sb-border));
-  --sb-menu-bg: var(--sb-ide-menu-bg, var(--sb-popover-bg));
-  --sb-menu-fg: var(--sb-ide-menu-fg, var(--sb-popover-fg));
   --sb-input-bg: var(--sb-ide-input-bg, var(--sb-bg));
   --sb-input-fg: var(--sb-ide-input-fg, var(--sb-fg));
   --sb-input-border: var(--sb-ide-input-border, var(--sb-border));
@@ -161,7 +156,6 @@
   --sb-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
   --sb-shadow-md: 0 2px 8px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.24));
   --sb-shadow-lg: 0 4px 16px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.22));
-  --sb-shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.35);
   --sb-shadow-drawer: 4px 0 16px rgba(0, 0, 0, 0.18);
   --sb-shadow-col: 2px 0 6px rgba(0, 0, 0, 0.08);
 

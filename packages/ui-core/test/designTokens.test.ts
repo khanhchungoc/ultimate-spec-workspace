@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyRootTheme, resolveEffectiveContrast } from '../src/ui/rootTheme.ts';
+import { readAppCss } from './helpers/appCss.ts';
 
 const STYLES_DIR = fileURLToPath(new URL('../src/styles/', import.meta.url));
 
@@ -21,7 +22,10 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-const RUNTIME_ONLY_SB_VARS = new Set([
+/** Set by the code on an element, so no CSS file defines them. */
+const RUNTIME_VARS = new Set([
+  '--gh-indent',
+  '--sheet-delay',
   '--sb-breadcrumb-height',
   '--sb-bp-w1',
   '--sb-bp-w2',
@@ -84,7 +88,7 @@ test('every --sb-ide-* token in vscode-bridge.css is reset under [data-theme-sou
   assert.deepEqual(extraReset, [], `Resetting undefined --sb-ide-* token(s): ${extraReset.join(', ')}`);
 });
 
-test('every --sb-* variable referenced in CSS is defined and no removed ultimate-tokens remain', () => {
+test('every CSS variable in use is defined and no removed ultimate-tokens remain', () => {
   const defined = new Set<string>();
   const used = new Set<string>();
   const forbidden: string[] = [];
@@ -93,14 +97,29 @@ test('every --sb-* variable referenced in CSS is defined and no removed ultimate
   for (const file of listCssFiles(STYLES_DIR)) {
     const rel = relative(STYLES_DIR, file).split(sep).join('/');
     const css = stripComments(readFileSync(file, 'utf8'));
-    for (const m of css.matchAll(/(--sb-[a-zA-Z0-9_-]+)\s*:/g)) defined.add(m[1]);
-    for (const m of css.matchAll(/var\(\s*(--sb-[a-zA-Z0-9_-]+)/g)) used.add(m[1]);
+    for (const m of css.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) defined.add(m[1]);
+    for (const m of css.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) used.add(m[1]);
     for (const m of css.matchAll(removedPattern)) forbidden.push(`${rel}: --${m[1]}`);
   }
 
-  const undefinedVars = [...used].filter((v) => !defined.has(v) && !RUNTIME_ONLY_SB_VARS.has(v)).sort();
-  assert.deepEqual(undefinedVars, [], `Undefined --sb-* variables referenced: ${undefinedVars.join(', ')}`);
+  // VS Code defines `--vscode-*`.
+  const undefinedVars = [...used].filter((v) => !defined.has(v) && !RUNTIME_VARS.has(v) && !v.startsWith('--vscode-')).sort();
+  assert.deepEqual(undefinedVars, [], `Undefined CSS variables referenced: ${undefinedVars.join(', ')}`);
   assert.deepEqual(forbidden, [], `Removed ultimate-tokens.css variables still referenced:\n${forbidden.join('\n')}`);
+});
+
+test('every token in styles/tokens is used', () => {
+  const css = listCssFiles(STYLES_DIR).map((file) => stripComments(readFileSync(file, 'utf8'))).join('\n');
+  const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
+  const source = (readdirSync(srcDir, { recursive: true }) as string[])
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => readFileSync(join(srcDir, name), 'utf8'))
+    .join('\n');
+  const used = new Set([...`${css}\n${source}`.matchAll(/(?:var\(\s*|')(--[a-zA-Z0-9_-]+)/g)].map((m) => m[1]));
+  const tokens = listCssFiles(join(STYLES_DIR, 'tokens')).flatMap((file) =>
+    [...stripComments(readFileSync(file, 'utf8')).matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map((m) => m[1])
+  );
+  assert.deepEqual([...new Set(tokens)].filter((name) => !used.has(name)), []);
 });
 
 test('menus take their surface from .sb-menu, and every menu in the UI has that class', () => {
@@ -144,7 +163,7 @@ test('every dialog button is primary or secondary', () => {
 
 test('Markdown viewer uses compact horizontal side padding tokens and unified block gutter width', () => {
   const layoutCss = readFileSync(join(STYLES_DIR, 'tokens/layout.css'), 'utf8');
-  const specCss = readFileSync(join(STYLES_DIR, 'spec-browser.css'), 'utf8');
+  const specCss = readAppCss();
 
   assert.match(layoutCss, /--sb-gutter-width:\s*20px;/);
   assert.match(layoutCss, /--sb-doc-pad-right:\s*29px;/);

@@ -1,0 +1,358 @@
+.sb-tree-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Frozen folder rows: copies of the parent folders' rows, held above the list at their own indent. */
+.sb-tree-sticky {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  padding: 0 var(--space-4);
+  overflow: hidden;
+  background: var(--sb-surface);
+  box-shadow: 0 1px 0 var(--sb-border), var(--sb-shadow-sm);
+  font-size: var(--text-md);
+}
+
+.sb-tree-sticky[hidden] {
+  display: none;
+}
+
+.sb-tree-sticky-inner {
+  width: 100%;
+}
+
+.sb-tree-sticky .sb-tree-item {
+  background: var(--sb-surface);
+  height: 22px;
+  min-height: 22px;
+  padding-top: 0;
+  padding-bottom: 0;
+  align-items: center;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.sb-tree-sticky .sb-tree-chevron,
+.sb-tree-sticky .sb-tree-type-icon {
+  margin-top: 0;
+}
+
+.sb-tree-sticky .sb-label-head {
+  display: block;
+  -webkit-line-clamp: unset;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-tree-sticky .sb-tree-item:hover {
+  background: var(--sb-hover);
+}
+
+.sb-tree-sticky-more .sb-tree-item-label {
+  color: var(--sb-muted);
+}
+
+/* Guide lines inside frozen rows continue the list's lines up to their folders. */
+.sb-sticky-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 12px));
+  width: 1px;
+  pointer-events: none;
+  background: var(--sb-tree-guide);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sb-tree-wrap:hover .sb-sticky-guide,
+.sb-sticky-guide.is-on {
+  opacity: 1;
+}
+
+.sb-sticky-guide.is-parent {
+  background: var(--sb-guide-highlight);
+}
+
+.sb-tree-wrap {
+  --sb-tree-guide: color-mix(in srgb, var(--sb-fg) 16%, transparent);
+}
+
+.sb-tree {
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  scroll-padding-top: 52px;
+  padding: var(--space-4) var(--space-4) var(--space-16);
+  font-size: var(--text-md);
+}
+
+@supports not (scrollbar-width: none) {
+  .sb-tree::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+.sb-tree-scrollbar,
+.sb-main-scrollbar {
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  pointer-events: none;
+}
+
+.sb-tree-scrollbar {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+}
+
+.sb-main-scrollbar {
+  position: fixed;
+  top: var(--sb-toolbar-height, 44px);
+  z-index: var(--sb-z-sticky);
+}
+
+.sb-tree-scrollbar[hidden],
+.sb-main-scrollbar[hidden] {
+  display: none;
+}
+
+.sb-tree-scrollbar-thumb,
+.sb-main-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  min-height: 24px;
+  pointer-events: auto;
+  background: var(--sb-ide-scrollbar-slider, color-mix(in srgb, var(--sb-fg) 22%, transparent));
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 120ms ease;
+}
+
+.sb-tree-wrap:hover .sb-tree-scrollbar-thumb,
+.sb-fb-split-pane:hover .sb-tree-scrollbar-thumb,
+.sb-fb-specs:hover .sb-tree-scrollbar-thumb,
+.sb-tree-scrollbar.is-scrolling .sb-tree-scrollbar-thumb,
+.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb,
+html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view)) .sb-main-scrollbar-thumb,
+.sb-has-overlay-scrollbar:hover .sb-main-scrollbar-thumb,
+.sb-main-scrollbar.is-scrolling .sb-main-scrollbar-thumb,
+.sb-main-scrollbar.is-dragging .sb-main-scrollbar-thumb {
+  opacity: 1;
+}
+
+.sb-tree-scrollbar-thumb:hover,
+.sb-main-scrollbar-thumb:hover {
+  background: var(--sb-ide-scrollbar-slider-hover, color-mix(in srgb, var(--sb-fg) 38%, transparent));
+}
+
+.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb,
+.sb-main-scrollbar.is-dragging .sb-main-scrollbar-thumb {
+  background: var(--sb-ide-scrollbar-slider-active, color-mix(in srgb, var(--sb-fg) 50%, transparent));
+}
+
+@media (prefers-contrast: more) {
+  .sb-tree-scrollbar-thumb,
+  .sb-main-scrollbar-thumb {
+    background: CanvasText;
+    opacity: 1;
+  }
+}
+
+.sb-tree-inner {
+  width: 100%;
+}
+
+.sb-tree-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 22px;
+  padding: 2px var(--space-4) 2px calc(4px + var(--sb-depth, 0) * var(--sb-indent, 12px));
+  line-height: 18px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: normal;
+  color: var(--sb-fg);
+  font-weight: var(--weight-regular);
+  contain: layout style;
+}
+
+/* Long names wrap up to 2 lines (indented beside the icon); names still too long
+   use middle truncation (.sb-label-mid) while keeping the full text in .sb-label-head. */
+.sb-tree-item-label {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+}
+
+.sb-label-head {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* "Single-line names" toggle in the sidebar menu, and always in the Specs section: truncate at the end with ellipsis. */
+.sb-fb-spec-tree .sb-label-head,
+.sb-tree-wrap.is-single-line .sb-label-head,
+.sb-fb-split-pane.is-single-line .sb-label-head {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keep full text visually hidden (not display:none) so screen readers, copy, and
+   find-in-page still see the untruncated filename. */
+.sb-tree-item-label.is-middle-truncated .sb-label-head {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sb-label-mid {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sb-tree-item:hover {
+  --sb-row-tint: var(--sb-hover);
+  background: var(--sb-hover);
+}
+
+.sb-tree-item.active {
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 22%, transparent);
+  background: var(--sb-row-tint);
+  color: var(--sb-fg);
+}
+
+.sb-tree-item.active .sb-tree-item-label {
+  font-weight: 700;
+}
+
+/* The open file's folder: accent icon, no tinted bar (only the open file gets one). */
+.sb-tree-dir.is-active-parent {
+  color: var(--sb-fg);
+}
+
+.sb-tree-dir.is-active-parent .sb-tree-folder-icon,
+.sb-tree-dir.is-active-parent .sb-tree-chevron {
+  color: var(--sb-accent);
+}
+
+@keyframes sbTreeRevealPulse {
+  0% {
+    background: color-mix(in srgb, var(--sb-accent) 34%, transparent);
+    box-shadow: inset 0 0 0 2px var(--sb-accent);
+  }
+  30% {
+    background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
+  }
+  55% {
+    background: color-mix(in srgb, var(--sb-accent) 30%, transparent);
+    box-shadow: inset 0 0 0 2px var(--sb-accent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 65%, transparent);
+  }
+}
+
+.sb-tree-item.is-revealed {
+  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
+  color: var(--sb-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 65%, transparent);
+  animation: sbTreeRevealPulse 1.4s var(--curve-out) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-tree-item.is-revealed {
+    animation: none;
+  }
+}
+
+/* Row frames are drawn on a layer above the sticky icon and badge strips, so those never clip them. */
+.sb-tree-item:is(:focus-visible, .is-selected:not(.active), .is-drop-target)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.sb-tree-item:focus-visible {
+  outline: none;
+}
+
+.sb-tree-item:focus-visible::after {
+  box-shadow: inset 0 0 0 1px var(--sb-accent);
+}
+
+/* Busy bar: thin sliding bar over the top of the tree while a file operation runs. */
+.sb-fb-busy {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sb-fb-busy[hidden] {
+  display: none;
+}
+
+.sb-fb-busy-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: var(--sb-progress);
+  animation: sbBusySlide 1.2s ease-in-out infinite;
+}
+
+@keyframes sbBusySlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(340%); }
+}
+
+/* Working feedback, not decoration: keeps moving under reduced motion, slower. */
+@media (prefers-reduced-motion: reduce) {
+  .sb-root .sb-fb-busy-bar {
+    animation: sbBusySlide 2.4s linear infinite !important;
+  }
+}

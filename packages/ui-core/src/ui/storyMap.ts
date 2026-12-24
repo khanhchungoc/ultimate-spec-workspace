@@ -133,7 +133,7 @@ export function changedSpecsHtml({ specs, changes, times }: StoryMapData): strin
     const deleted = specChange(specs, changes, item)?.kind === 'deleted';
     return (
       `<li><button type="button" class="sb-home-file-row" data-home-action="open-spec" data-key="${escapeHtml(item.key)}" title="${escapeHtml(item.path ?? '')}">${icon}` +
-      `<span class="sb-home-row-label">${escapeHtml(label)}</span><span class="sb-home-row-detail">${deleted ? 'Deleted' : escapeHtml(formatCompactMtime(time(item)))}</span></button></li>`
+      `<span class="sb-home-row-label sb-truncate">${escapeHtml(label)}</span><span class="sb-home-row-detail sb-truncate">${deleted ? 'Deleted' : escapeHtml(formatCompactMtime(time(item)))}</span></button></li>`
     );
   });
   const more = changed.length - rows.length;

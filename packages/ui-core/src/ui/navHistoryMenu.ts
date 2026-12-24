@@ -3,6 +3,7 @@ import { escapeHtml } from '../markdown/renderer.ts';
 import { SEARCH_VIEW_PATH } from '../search.ts';
 import { BOARD_VIEW_PATH } from '../specView.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { placeBelow, watchPopup } from './popup.ts';
 import type { NavigationEntry } from './navigationHistory.ts';
 
 export interface NavHistoryMenuItem {
@@ -26,7 +27,6 @@ export interface NavHistoryMenuHandle {
 
 const LONG_PRESS_MS = 350;
 const MAX_MENU_ITEMS = 15;
-const VIEWPORT_MARGIN = 8;
 
 function homeIconSvg(size = 14): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
@@ -48,7 +48,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Home">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${homeIconSvg(14)}</span>` +
-      `<span class="sb-nav-menu-label">Home</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Home</span>` +
       `</button>`
     );
   }
@@ -57,7 +57,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Browsing History">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('reopen', 14)}</span>` +
-      `<span class="sb-nav-menu-label">Browsing History</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Browsing History</span>` +
       `</button>`
     );
   }
@@ -66,7 +66,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Search">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
-      `<span class="sb-nav-menu-label">Search</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Search</span>` +
       `</button>`
     );
   }
@@ -76,7 +76,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="${label}">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('spec-initiative', 14)}</span>` +
-      `<span class="sb-nav-menu-label">${label}</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">${label}</span>` +
       `</button>`
     );
   }
@@ -84,16 +84,16 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
   const { base, dir } = splitNavPath(entry.path);
   const fullTarget = entry.headingSlug ? `${entry.path}#${entry.headingSlug}` : entry.path;
   const slugHtml = entry.headingSlug
-    ? `<span class="sb-nav-menu-slug">#${escapeHtml(entry.headingSlug)}</span>`
+    ? `<span class="sb-nav-menu-slug sb-truncate">#${escapeHtml(entry.headingSlug)}</span>`
     : '';
   const folderHtml = dir
-    ? `<span class="sb-nav-menu-folder"><bdi>${escapeHtml(dir)}</bdi></span>`
+    ? `<span class="sb-nav-menu-folder sb-truncate"><bdi>${escapeHtml(dir)}</bdi></span>`
     : '';
 
   return (
     `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="${escapeHtml(fullTarget)}">` +
     `<span class="sb-nav-menu-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(entry.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(entry.path), 14)}</span>` +
-    `<span class="sb-nav-menu-label">${escapeHtml(base)}</span>` +
+    `<span class="sb-nav-menu-label sb-truncate">${escapeHtml(base)}</span>` +
     `${slugHtml}` +
     `${folderHtml}` +
     `</button>`
@@ -148,33 +148,6 @@ export function attachNavHistoryMenu(
     scheduleSuppressReset();
   }
 
-  function positionMenu(menu: HTMLElement): void {
-    const anchorRect = btn.getBoundingClientRect?.() ?? {
-      left: 0,
-      right: 0,
-      top: 0,
-      bottom: 0,
-      width: 0,
-      height: 0,
-    };
-    const viewW = win?.innerWidth ?? 1024;
-    const viewH = win?.innerHeight ?? 768;
-    const menuRect = menu.getBoundingClientRect?.() ?? { width: 260, height: 200 };
-    const menuW = menuRect.width || 260;
-    const menuH = menuRect.height || 200;
-
-    const left = Math.max(VIEWPORT_MARGIN, Math.min(anchorRect.left, viewW - VIEWPORT_MARGIN - menuW));
-    let top = anchorRect.bottom + 4;
-    if (top + menuH > viewH - VIEWPORT_MARGIN) {
-      const above = anchorRect.top - 4 - menuH;
-      if (above >= VIEWPORT_MARGIN) top = above;
-      else top = Math.max(VIEWPORT_MARGIN, viewH - VIEWPORT_MARGIN - menuH);
-    }
-
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
-  }
-
   function close(restoreFocus = false): void {
     if (!activeMenu) return;
     openMenuCleanup?.();
@@ -203,7 +176,7 @@ export function attachNavHistoryMenu(
       `<hr class="sb-menu-sep" />` +
       `<button type="button" class="sb-menu-item sb-nav-menu-item sb-nav-menu-full" role="menuitem" data-nav-full-history="true">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('reopen', 14)}</span>` +
-      `<span class="sb-nav-menu-label">Show full history (Alt+H)</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Show full history (Alt+H)</span>` +
       `</button>`;
 
     const hostEl =
@@ -213,7 +186,7 @@ export function attachNavHistoryMenu(
     hostEl?.appendChild?.(menu);
     activeMenu = menu;
     btn.setAttribute('aria-expanded', 'true');
-    positionMenu(menu);
+    placeBelow(menu, btn, 'left', { width: 260, height: 200 });
 
     const onMenuClick = (e: Event): void => {
       const target = e.target as HTMLElement | null;
@@ -233,59 +206,14 @@ export function attachNavHistoryMenu(
       if (Number.isInteger(idx)) opts.onJump(idx);
     };
 
-    const onDocPointerDown = (e: Event): void => {
-      const target = e.target as Node | null;
-      if (target && (menu.contains?.(target) || btn.contains?.(target))) return;
-      close(false);
-    };
-
-    const onDocFocusIn = (e: Event): void => {
-      const target = e.target as Node | null;
-      if (target && (menu.contains?.(target) || target === btn)) return;
-      close(false);
-    };
-
-    const onDocKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        close(true);
-        return;
-      }
-      if (e.key === 'Tab') {
-        close(false);
-        return;
-      }
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-      const menuButtons = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-      if (menuButtons.length === 0) return;
-      e.preventDefault();
-      const activeIdx = menuButtons.indexOf(doc.activeElement as HTMLButtonElement);
-      let nextIdx = 0;
-      if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = menuButtons.length - 1;
-      else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % menuButtons.length;
-      else nextIdx = activeIdx <= 0 ? menuButtons.length - 1 : activeIdx - 1;
-      menuButtons[nextIdx]?.focus?.();
-    };
-
-    const onWindowBlur = (): void => {
-      close(false);
-    };
-
     menu.addEventListener('click', onMenuClick);
-    doc.addEventListener('pointerdown', onDocPointerDown, true);
-    doc.addEventListener('focusin', onDocFocusIn);
-    doc.addEventListener('keydown', onDocKeyDown);
-    win?.addEventListener('blur', onWindowBlur);
-
-    openMenuCleanup = () => {
-      menu.removeEventListener('click', onMenuClick);
-      doc.removeEventListener('pointerdown', onDocPointerDown, true);
-      doc.removeEventListener('focusin', onDocFocusIn);
-      doc.removeEventListener('keydown', onDocKeyDown);
-      win?.removeEventListener('blur', onWindowBlur);
-    };
+    openMenuCleanup = watchPopup({
+      doc,
+      inside: [menu, btn],
+      close,
+      items: () => Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')),
+      closeOnLeave: true,
+    });
   }
 
   function onContextMenu(e: Event): void {

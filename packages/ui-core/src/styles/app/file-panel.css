@@ -1,0 +1,330 @@
+/* Folder Drawer & Settings Popover */
+.sb-drawer-hover-zone {
+  position: fixed;
+  top: 44px;
+  left: 0;
+  bottom: 0;
+  width: 12px;
+  z-index: calc(var(--sb-z-drawer) - 1);
+}
+
+.sb-root.sb-drawer-pinned .sb-drawer-hover-zone,
+.sb-drawer-hover-zone[hidden] {
+  display: none;
+}
+
+.sb-drawer {
+  position: fixed;
+  top: 44px;
+  left: 0;
+  bottom: 0;
+  width: var(--sb-drawer-width, var(--sb-drawer-width-default));
+  max-width: 75vw;
+  min-width: 200px;
+  background: var(--sb-surface);
+  border-right: 1px solid var(--sb-border);
+  z-index: var(--sb-z-drawer);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--sb-shadow-drawer);
+  transform: translateX(-100%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform var(--dur-fast) var(--curve-out), visibility var(--dur-fast) step-end;
+}
+
+.sb-root.sb-drawer-pinned .sb-drawer {
+  box-shadow: none;
+}
+
+/* Docked file panel (browser): full-height left column; toolbar and document shrink to its right. */
+.sb-root.sb-docked.sb-docked-open {
+  padding-left: var(--sb-drawer-width, var(--sb-drawer-width-default));
+  box-sizing: border-box;
+}
+
+.sb-root.sb-docked .sb-drawer {
+  top: 0;
+  max-width: 65vw;
+  box-shadow: none;
+  background: var(--sb-surface);
+  border-color: var(--sb-border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+
+.sb-root.sb-docked.sb-docked-open .sb-diagram-fullscreen {
+  left: var(--sb-drawer-width, var(--sb-drawer-width-default));
+}
+
+.sb-drawer.open {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform var(--dur-fast) var(--curve-out), visibility 0s step-start;
+}
+
+.sb-drawer.is-resizing {
+  transition: none;
+  user-select: none;
+}
+
+.sb-drawer-resizer {
+  position: absolute;
+  right: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: var(--sb-z-local);
+}
+
+.sb-drawer-resizer:hover,
+.sb-drawer.is-resizing .sb-drawer-resizer {
+  background: var(--sb-accent);
+  opacity: 0.45;
+}
+
+.sb-root.sb-drawer-pinned .sb-main-layout {
+  margin-left: var(--sb-drawer-width, var(--sb-drawer-width-default));
+}
+
+.sb-root.sb-content-full .sb-doc {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.sb-root.sb-drawer-pinned.sb-content-full .sb-doc {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* Shared file browser (Files drawer and VS Code sidebar view): fills its host. */
+.sb-file-browser {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* VS Code sidebar view: the same component, filling the view. */
+.sb-root.sb-file-browser-view {
+  --sb-fg: color-mix(in oklab, var(--sb-surface-fg) 72%, #000000);
+  -webkit-font-smoothing: antialiased;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sb-surface);
+}
+
+.sb-root.sb-file-browser-view[data-theme="dark"] {
+  --sb-fg: var(--sb-surface-fg);
+}
+
+.sb-file-browser {
+  --sb-muted: color-mix(in oklab, var(--sb-ide-muted, #59677b) 68%, var(--sb-fg));
+}
+
+.sb-root[data-theme="dark"] .sb-file-browser {
+  --sb-muted: color-mix(in oklab, var(--sb-ide-muted, #94949c) 64%, var(--sb-fg));
+}
+
+.sb-drawer .sb-file-browser {
+  --sb-fg: color-mix(in oklab, var(--sb-surface-fg) 72%, #000000);
+}
+
+.sb-root[data-theme="dark"] .sb-drawer .sb-file-browser {
+  --sb-fg: var(--sb-surface-fg);
+}
+
+.sb-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--sb-border);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--sb-muted);
+}
+
+.sb-drawer-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Header icon buttons: ghost (clear at rest, soft wash on hover), like the action bar. */
+.sb-drawer-header-actions .sb-btn {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  border-color: transparent;
+  color: var(--sb-secondary);
+}
+
+.sb-drawer-header-actions .sb-btn:hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-drawer-header-actions .sb-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+  transform: none;
+}
+
+.sb-drawer-header-actions .sb-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+.sb-drawer-header-actions .sb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* VS Code sidebar view: the view title is already shown above, so drop ours and
+   put the collapse button on the filter's row. */
+.sb-file-browser-view .sb-file-browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+}
+
+.sb-file-browser-view .sb-fb-split-pane {
+  grid-column: 1 / -1;
+  grid-row: 4;
+}
+
+.sb-file-browser-view .sb-fb-specs {
+  grid-column: 1 / -1;
+  grid-row: 5;
+}
+
+.sb-file-browser-view .sb-fb-bookmarks {
+  grid-column: 1 / -1;
+  grid-row: 6;
+}
+
+.sb-file-browser-view .sb-drawer-header {
+  display: contents;
+}
+
+.sb-file-browser-view .sb-drawer-title {
+  display: none;
+}
+
+.sb-file-browser-view .sb-fb-view-tabs {
+  grid-column: 1;
+  grid-row: 2;
+  margin: var(--space-4) 0 var(--space-4) var(--space-8);
+}
+
+.sb-file-browser-view .sb-drawer-header-actions {
+  grid-column: 2;
+  grid-row: 2;
+  justify-content: flex-end;
+  padding: var(--space-4) var(--space-8) var(--space-4) 0;
+}
+
+.sb-file-browser-view .sb-fb-filter {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 0;
+}
+
+.sb-fb-filter[hidden] {
+  display: none;
+}
+
+.sb-file-browser-view .sb-tree-wrap {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  align-self: stretch;
+}
+
+.sb-fb-filter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: var(--space-4) var(--space-8);
+}
+
+.sb-fb-filter-icon {
+  position: absolute;
+  left: 8px;
+  display: inline-flex;
+  color: var(--sb-muted);
+  pointer-events: none;
+}
+
+.sb-drawer-search {
+  width: 100%;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 26px 0 26px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sb-input-border);
+  background: var(--sb-input-bg);
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+}
+
+.sb-drawer-search::placeholder {
+  color: var(--sb-muted);
+}
+
+.sb-drawer-search:focus,
+.sb-drawer-search:focus-visible {
+  outline: none;
+  border-color: var(--sb-focus);
+}
+
+.sb-fb-filter-clear {
+  position: absolute;
+  right: 3px;
+}
+
+.sb-fb-filter-clear:hover {
+  background: var(--sb-hover);
+}
+
+.sb-fb-filter-clear:active {
+  background: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+}
+
+.sb-fb-filter-clear:focus-visible {
+  outline-offset: 0;
+}
+
+.sb-tree-empty {
+  padding: var(--space-12) var(--space-12);
+  color: var(--sb-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.sb-tree-empty.sb-tree-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.sb-fb-filter-note {
+  padding: 2px var(--space-8) var(--space-4);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  color: var(--sb-muted);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-fb-filter-note[hidden] {
+  display: none;
+}

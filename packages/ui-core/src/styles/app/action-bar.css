@@ -1,0 +1,639 @@
+/* Context-Aware ActionBar Component */
+.sb-actionbar {
+  position: fixed;
+  z-index: var(--sb-z-popover);
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: calc(100vw - 16px);
+  padding: var(--space-4) var(--space-6);
+}
+
+.sb-actionbar.open {
+  display: inline-flex;
+}
+
+.sb-actionbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sb-actionbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-2);
+  border-inline-start: 1px solid color-mix(in srgb, var(--sb-pop-edge) 60%, var(--sb-border));
+}
+
+.sb-actionbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0 var(--space-8);
+  font-size: var(--text-sm);
+  border-radius: var(--radius-sm);
+}
+
+.sb-actionbar-icon-btn {
+  padding: 0;
+  inline-size: 28px;
+}
+
+.sb-actionbar-btn[hidden] {
+  display: none;
+}
+
+/* The link bar is the same bar as the selection toolbar (classes sb-actionbar + open), shown above a link. */
+.sb-actionbar.sb-link-action-popover {
+  z-index: calc(var(--sb-z-popover) + 10);
+  flex-wrap: nowrap;
+}
+
+.sb-actionbar-dropdown-btn {
+  padding: 3px var(--space-6) 3px var(--space-8);
+  font-weight: 500;
+}
+
+.sb-actionbar-caret {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.6;
+}
+
+.sb-actionbar-caret .sb-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/*
+ * Action bar buttons: one ghost style with clear states.
+ * rest = transparent · hover = light wash · pressed-down = darker wash ·
+ * on (aria-pressed) = accent tint + border · menu open = wash · focus = ring.
+ */
+.sb-actionbar .sb-actionbar-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--sb-fg);
+}
+
+.sb-actionbar .sb-actionbar-btn .sb-icon {
+  color: var(--sb-fg);
+  transition: color var(--dur-micro) var(--curve-out, ease);
+}
+
+/* Heading controls step down in size. */
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 22px; height: 22px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 21px; height: 21px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 20px; height: 20px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 19px; height: 19px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 18.5px; height: 18.5px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 18px; height: 18px; }
+
+.sb-actionbar .sb-actionbar-btn:hover:not(:disabled) {
+  background: var(--sb-action-hover);
+}
+
+.sb-actionbar .sb-actionbar-btn:hover:not(:disabled) .sb-icon {
+  color: var(--sb-fg);
+}
+
+.sb-actionbar .sb-actionbar-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+  transform: none;
+}
+
+.sb-actionbar-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+.sb-actionbar .sb-actionbar-btn[aria-pressed="true"] {
+  background: var(--sb-on-bg);
+  border-color: var(--sb-on-border);
+  color: var(--sb-fg);
+}
+
+.sb-actionbar .sb-actionbar-btn[aria-pressed="true"] .sb-icon {
+  color: var(--sb-fg);
+}
+
+.sb-actionbar .sb-actionbar-btn[aria-expanded="true"] {
+  background: var(--sb-action-hover);
+}
+
+.sb-actionbar .sb-actionbar-btn[aria-expanded="true"] .sb-icon {
+  color: var(--sb-fg);
+}
+
+.sb-actionbar .sb-actionbar-btn.sb-btn-danger .sb-icon {
+  color: var(--sb-danger);
+}
+
+.sb-actionbar .sb-actionbar-btn.sb-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-danger) 12%, transparent);
+  color: var(--sb-danger);
+}
+
+.sb-actionbar-compact-dropdown {
+  padding: 3px 3px 3px 5px;
+  gap: 1px;
+}
+
+.sb-actionbar-label {
+  white-space: nowrap;
+}
+
+.sb-actionbar-badge {
+  font-weight: 600;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.sb-actionbar-popover {
+  position: fixed;
+  z-index: calc(var(--sb-z-popover) + 10);
+  min-width: 196px;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: var(--space-6);
+}
+
+.sb-actionbar-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sb-actionbar-menu-group-label {
+  padding: var(--space-4) var(--space-8) var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-muted);
+}
+
+.sb-actionbar-popover.sb-insert-popover {
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Add block dropdown: text styles as icon tiles, lists and blocks in two columns. */
+.sb-insert-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+}
+
+.sb-insert-tile {
+  inline-size: 36px;
+  block-size: 32px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sb-secondary);
+}
+
+.sb-insert-tile:hover:not(:disabled),
+.sb-insert-tile:focus-visible {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+  outline: none;
+}
+
+/* Heading icons step down gently in size (H6 stays readable) and carry the heading palette; H5/H6 share H4's colour so they don't fade out. */
+.sb-insert-tile[data-sub-kind="heading1"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading1"] .sb-actionbar-menu-icon .sb-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--sb-h1);
+}
+
+.sb-insert-tile[data-sub-kind="heading2"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading2"] .sb-actionbar-menu-icon .sb-icon {
+  width: 21px;
+  height: 21px;
+  color: var(--sb-h2);
+}
+
+.sb-insert-tile[data-sub-kind="heading3"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading3"] .sb-actionbar-menu-icon .sb-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--sb-h3);
+}
+
+.sb-insert-tile[data-sub-kind="heading4"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading4"] .sb-actionbar-menu-icon .sb-icon {
+  width: 19px;
+  height: 19px;
+  color: var(--sb-h4);
+}
+
+.sb-insert-tile[data-sub-kind="heading5"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading5"] .sb-actionbar-menu-icon .sb-icon {
+  width: 18.5px;
+  height: 18.5px;
+  color: var(--sb-h4);
+}
+
+.sb-insert-tile[data-sub-kind="heading6"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading6"] .sb-actionbar-menu-icon .sb-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--sb-h4);
+}
+
+.sb-actionbar-menu-item[data-sub-kind^="heading"].is-active .sb-actionbar-menu-icon .sb-icon {
+  color: var(--sb-accent);
+}
+
+.sb-insert-tile[data-sub-kind="heading1"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading2"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading3"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading4"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading5"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading6"]:hover:not(:disabled) .sb-icon {
+  color: var(--sb-accent);
+}
+
+.sb-insert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.sb-insert-grid .sb-actionbar-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* New blank line from "Add content here": typed text becomes a paragraph. */
+.sb-insert-draft {
+  position: relative;
+  padding: var(--space-4) var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.sb-insert-draft:hover > .sb-block-gutter,
+.sb-insert-draft:focus-within > .sb-block-gutter,
+.sb-empty-add-wrap:hover > .sb-block-gutter {
+  opacity: 0.75;
+  pointer-events: auto;
+}
+
+.sb-insert-draft > .sb-block-gutter:hover,
+.sb-empty-add-wrap > .sb-block-gutter:hover {
+  opacity: 1;
+}
+
+.sb-insert-draft-input {
+  margin: 0;
+  min-block-size: 1.6em;
+  outline: none;
+  color: var(--sb-fg);
+}
+
+.sb-insert-draft-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--sb-muted);
+  pointer-events: none;
+}
+
+.sb-actionbar-menu-sep {
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--sb-border);
+  margin: var(--space-4) 0;
+}
+
+.sb-actionbar-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-8);
+  width: 100%;
+  min-block-size: 30px;
+  padding: var(--space-4) var(--space-8);
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sb-fg);
+  font-weight: var(--weight-regular);
+}
+
+.sb-actionbar-menu-item:hover:not(:disabled),
+.sb-actionbar-menu-item:focus-visible {
+  background: var(--sb-action-hover);
+  outline: none;
+}
+
+.sb-actionbar-menu-item:active:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+  transform: none;
+}
+
+.sb-actionbar-menu-more {
+  color: var(--sb-muted);
+}
+
+.sb-actionbar-menu-more:hover:not(:disabled),
+.sb-actionbar-menu-more:focus-visible {
+  color: var(--sb-fg);
+}
+
+/* Callout type choices show their own colour. */
+.sb-callout-choice[data-alert="note"] .sb-actionbar-menu-icon { color: var(--sb-alert-note); }
+.sb-callout-choice[data-alert="tip"] .sb-actionbar-menu-icon { color: var(--sb-alert-tip); }
+.sb-callout-choice[data-alert="important"] .sb-actionbar-menu-icon { color: var(--sb-alert-important); }
+.sb-callout-choice[data-alert="warning"] .sb-actionbar-menu-icon { color: var(--sb-alert-warning); }
+.sb-callout-choice[data-alert="caution"] .sb-actionbar-menu-icon { color: var(--sb-alert-caution); }
+
+/* Toolbar menu buttons carry the same icon colour as the items in their menu. */
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:block-type"] { --sb-kind: var(--sb-h2); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:list-type"] { --sb-kind: var(--sb-ide-ft-data, var(--sb-alert-tip)); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:insert-block"],
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:block-kind"] { --sb-kind: var(--sb-syn-type); }
+.sb-actionbar .sb-actionbar-btn:is([data-act-id="submenu:block-type"], [data-act-id="submenu:list-type"], [data-act-id="submenu:insert-block"], [data-act-id="submenu:block-kind"]) .sb-icon,
+.sb-actionbar .sb-actionbar-btn:is([data-act-id="submenu:block-type"], [data-act-id="submenu:list-type"], [data-act-id="submenu:insert-block"], [data-act-id="submenu:block-kind"]):hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn:is([data-act-id="submenu:block-type"], [data-act-id="submenu:list-type"], [data-act-id="submenu:insert-block"], [data-act-id="submenu:block-kind"])[aria-expanded="true"] .sb-icon {
+  color: var(--sb-kind);
+}
+
+/* Comment and Cite use a matching wash on hover. */
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] { --sb-tone: var(--sb-tone-comment); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] { --sb-tone: var(--sb-tone-cite); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled),
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled),
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sb-tone) 14%, transparent);
+}
+/* Destructive menu items: red text and icon, red wash on hover. */
+.sb-actionbar-menu-item.sb-btn-danger,
+.sb-actionbar-menu-item.sb-btn-danger .sb-actionbar-menu-icon {
+  color: var(--sb-danger);
+}
+.sb-actionbar-menu-item.sb-btn-danger:hover:not(:disabled),
+.sb-actionbar-menu-item.sb-btn-danger:focus-visible {
+  background: color-mix(in srgb, var(--sb-danger) 14%, transparent);
+}
+
+/* Add-block menu: a faint icon tint by kind (theme colours); labels stay plain. */
+.sb-actionbar-menu-item:is([data-sub-kind="bulletList"], [data-sub-kind="orderedList"], [data-sub-kind="taskList"]) { --sb-kind: var(--sb-ide-ft-data, var(--sb-alert-tip)); }
+.sb-actionbar-menu-item[data-sub-kind="table"] { --sb-kind: var(--sb-syn-type); }
+.sb-actionbar-menu-item[data-sub-kind="alertNote"]:not(.sb-callout-choice) { --sb-kind: var(--sb-alert-warning); }
+.sb-actionbar-menu-item[data-sub-kind="code"] { --sb-kind: var(--sb-ide-ft-code, var(--sb-alert-important)); }
+.sb-actionbar-menu-item[data-sub-kind="mermaid"] { --sb-kind: var(--sb-ide-ft-diagram, #d97706); }
+.sb-actionbar-menu-item[data-sub-kind]:not(.sb-callout-choice, .sb-btn-danger) .sb-actionbar-menu-icon {
+  color: color-mix(in srgb, var(--sb-kind, var(--sb-secondary)) 75%, var(--sb-secondary));
+}
+.sb-actionbar-menu-item[data-sub-kind]:not(.sb-callout-choice, .sb-btn-danger):hover:not(:disabled) .sb-actionbar-menu-icon {
+  color: var(--sb-kind, var(--sb-fg));
+}
+
+.sb-actionbar-menu-item.is-active {
+  background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+  color: var(--sb-fg);
+  font-weight: 600;
+}
+
+.sb-actionbar-menu-item.is-active .sb-actionbar-menu-icon {
+  color: var(--sb-accent);
+}
+
+.sb-actionbar-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  flex-shrink: 0;
+  color: var(--sb-secondary);
+}
+
+.sb-actionbar-menu-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.sb-actionbar-menu-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sb-accent);
+  margin-left: auto;
+}
+
+.sb-actionbar [interestfor] {
+  interest-delay: 0.2s 0.1s;
+}
+
+.sb-actionbar:has([interestfor]:interest-source) [interestfor] {
+  interest-delay-start: 0s;
+}
+
+.sb-actionbar-hint {
+  padding: var(--space-4) var(--space-8);
+  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  white-space: nowrap;
+}
+
+@supports (position-area: block-end) {
+  .sb-actionbar-hint {
+    inset: auto;
+    position-area: block-end;
+    position-try-fallbacks: flip-block;
+    margin: var(--space-4) 0 0;
+  }
+}
+
+.sb-actionbar-hint:not(:popover-open) {
+  display: none;
+}
+
+.sb-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.sb-actionbar-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.sb-actionbar-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--sb-fg);
+}
+
+.sb-actionbar-field input,
+.sb-actionbar-field textarea {
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+  font-family: inherit;
+}
+
+.sb-actionbar-field textarea {
+  resize: vertical;
+  min-inline-size: 220px;
+}
+
+.sb-actionbar-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
+}
+
+.sb-empty-add-wrap {
+  position: relative;
+  padding: var(--space-4) var(--space-8);
+  cursor: text;
+}
+
+.sb-empty-doc-placeholder {
+  margin: 0;
+  min-block-size: 1.6em;
+  color: var(--sb-muted);
+  user-select: none;
+}
+
+.sb-missing-file {
+  max-inline-size: 480px;
+  margin: var(--space-48, 48px) auto;
+  padding: var(--space-24, 24px);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-lg);
+  background: var(--sb-surface);
+  text-align: center;
+}
+
+.sb-missing-file-title {
+  margin: 0 0 var(--space-8, 8px);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.sb-missing-file-message {
+  margin: 0 0 var(--space-16, 16px);
+  color: var(--sb-muted);
+}
+
+.sb-missing-file-error {
+  margin: 0 0 var(--space-12, 12px);
+  color: var(--sb-danger, #c93b3b);
+  font-size: 0.875rem;
+}
+
+.sb-missing-file-actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-8, 8px);
+}
+
+@media (pointer: coarse) {
+  .sb-actionbar-btn {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+  }
+
+  .sb-left-tab::before {
+    inset: -10px -9px;
+  }
+
+  .sb-block-gutter .sb-section-tab::before {
+    top: -23px;
+    right: -12px;
+    bottom: -1px;
+    left: -12px;
+  }
+
+  .sb-section-add-btn::before {
+    top: -1px;
+    right: -12px;
+    bottom: -23px;
+    left: -12px;
+  }
+
+  .sb-heading-copy-btn::before {
+    inset: -11px;
+  }
+
+  .sb-heading-row > .spec-h1 + .sb-heading-copy-btn {
+    right: 48px;
+  }
+
+  .sb-heading-row > .spec-h1 + .sb-heading-copy-btn::before {
+    inset: -11px;
+  }
+
+  .sb-collapse-btn::before {
+    inset: -10px;
+  }
+
+  .sb-toolbar .sb-addr-bookmark::before {
+    inset: -11px;
+  }
+
+  .sb-toolbar .sb-addr-clear:not([hidden]) + .sb-addr-bookmark::before {
+    left: -3px;
+    right: -6px;
+  }
+
+  .sb-col-handle-btn::before {
+    inset: -11px -10px;
+  }
+
+  .sb-diagram-resize-handle {
+    height: 18px;
+  }
+}
+
+@media (forced-colors: active) {
+  .sb-actionbar,
+  .sb-actionbar-popover,
+  .sb-actionbar-hint {
+    border: 1px solid CanvasText;
+  }
+
+  .sb-btn.sb-btn[aria-pressed="true"],
+  .sb-actionbar-btn[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}
+
+.sb-raw-doc-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.sb-raw-doc-meta {
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+  font-variant-numeric: tabular-nums;
+}

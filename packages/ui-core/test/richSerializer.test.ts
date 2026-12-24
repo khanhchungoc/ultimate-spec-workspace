@@ -55,7 +55,7 @@ test('renderBlockHtml adds spec-h{depth} class and keeps collapse button outside
   });
   assert.ok(html.includes('<div class="sb-heading-row">'));
   assert.ok(html.includes('<h2 class="spec-h2">Overview</h2>'));
-  assert.ok(html.includes('<button class="sb-collapse-btn" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">'));
+  assert.ok(html.includes('<button class="sb-collapse-btn sb-icon-btn is-lg" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">'));
 });
 
 test('htmlToMarkdown omits SpecBrowser UI chrome such as left-tab drag handles (⋮⋮)', () => {
