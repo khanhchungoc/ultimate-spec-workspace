@@ -23,6 +23,9 @@ function stripComments(css: string): string {
 
 const RUNTIME_ONLY_SB_VARS = new Set([
   '--sb-breadcrumb-height',
+  '--sb-bp-w1',
+  '--sb-bp-w2',
+  '--sb-bp-w3',
   '--sb-changes-left-offset',
   '--sb-depth',
   '--sb-details-depth',

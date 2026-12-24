@@ -38,9 +38,9 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 ### Sidebar: files and the Specs section
 
 - The files stay on top. The **Specs** section is below them and above **Bookmarks**, in VS Code and in the web app.
-- The title row folds the section. It also shows the picked folder, a search button for specs, and **Show all specs**. A menu has **Collapse all items** and **Bookmark folder**.
+- The title row folds the section. It also shows the picked folder, **Show all specs**, and a button that fills the sidebar with specs. A menu has **Collapse all items**, **Bookmark folder**, and **Change levels**. The section has no search of its own, because the board has one.
 - The user can change the height with the pointer or with the Up and Down arrow keys. The fold state and the height are saved for each workspace.
-- The default height is half of the free space. The user can drag it over the whole file list. The header, the filter, and Bookmarks stay visible. A saved full height stays full when the window gets taller.
+- The default height is half of the free space. If the user presses the button, or drags the section over the whole file list, the files fold into a **Files** title row at the top. A click on that row, or on the button, brings the files back at the last height. This state is saved.
 - The section always shows, and it is open by default. If the user folds it, it stays folded, also after a restart and when the first specs appear. An old saved sidebar mode gives an open section.
 - **Files** is the file list, with normal file and folder icons. Only the Specs section shows the icon of each level.
 - **The section** shows initiatives, epics, features, and stories, each below its parent. The hover hint of an item with children shows its closed stories, such as "2 of 5 closed". Each row has one line, whatever the user selected for the file names. A long name ends in "…".
@@ -51,10 +51,14 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **Main area:** The **All specs** row opens the board of all specs. Folding the section changes only the sidebar.
 - **Split view:** An open split hides while the section is open and has specs. It comes back when the section folds. The folder menu has no **Open in Split View** during that time.
 - **Bookmarks:** A folder can have a normal bookmark and a bookmark that opens it as specs. The second one has its own icon and the word **Specs**.
-- **Click:** An initiative, epic, or feature opens its board. A story opens its file. A story inside a file opens the file at its heading. In VS Code, it opens in the tab of the board, if there is one, so Back returns to the board. If the file is open in another tab, VS Code goes to that tab. The arrow only opens or closes the branch.
-- **Folder of the item:** The same click goes into the folder of the item in the file list above. For a file, this is its parent folder. **All specs** and the groups have no folder, so the file list stays. The view of changes and a filter stay on.
+- **Click:** An initiative, epic, or feature opens its board. A story opens its file. A story inside a file opens the file at its heading. In VS Code, it opens in the tab of the board, if there is one, so Back returns to the board. If the file is open in another tab, VS Code goes to that tab. The area from the arrow to the end of the icon only opens or closes the branch.
+- **Folder of the item:** A click on an item or one of its files goes into the folder of the item in the file list above. For a file, this is its parent folder. **All specs** and the groups have no folder, so the file list stays. The view of changes and a filter stay on.
+- **Item folders:** If an initiative, epic, feature, or story has a folder of its own, the other files and subfolders in it show below the item, in the sidebar and in the List tab. These files are no stories, so they do not count in the progress. Files in the folder of a story belong to the story, not to its epic. Other specs, hidden files, and folders that hold two specs of the same level directly do not show this way.
+- **Files on the board:** A card, a parent row, and the title of an item's board show the number of files, such as "2 items", with an arrow on the right. A click lists the files. The first 5 files show. If there are more than 6, **Show all** shows the rest, and **Show fewer** hides them again. A click on a file, also in the List tab, shows it in a sheet over the board. **Open in Tab** in the sheet opens the file.
+- **Change levels:** The window shows the folders as a tree with short names. Story folders side by side are one row, named after the folder above them. A long list starts with only the likely folders open.
+- **Many specs:** A drag changes only the height. The rows are drawn again only if they changed, and the browser skips the rows that are out of sight. The first scan reads three batches of files at the same time.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
-- **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
+- **Alignment:** Each level has one fixed indentation of 16 pixels, so the dot of a story is always to the right of the icon above it. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
 - **No folder view:** The section always shows the whole tree of the picked folder. It has no step into a folder and no path line.
 - **Right-click menu:** Only the options that make sense for an item: **Open in New Tab**, **Open With…**, **Copy Path**, **Bookmark**, and **Reveal** in VS Code. There is no new file, rename, delete, cut, paste, or drag. The **All specs** entry and the groups have no menu.
 - **More menu:** The sidebar menu keeps the refresh, name display, and workspace folder options. The name display changes only the files.
@@ -77,10 +81,11 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 |---|---|
 | Overview | The number of stories in each column, one progress bar, the stories in progress with any blocker, the stories to check, and the progress of each child. It has no total for blocked stories. |
 | Board | One set of columns with all stories below the selected item, in one row for each parent |
-| List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. **Expand all** and **Collapse all** act on the whole list. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
+| List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. The borders between the columns can be moved with the pointer or the arrow keys, and a double click resets them. The widths are saved. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
 
 - **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
-- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow opens or closes the row.
+- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow, or a click on the empty space of the row, opens or closes the row. Parent rows in the List tab do the same.
+- **One button for all rows:** In the Board and List tabs, one button closes all rows, then opens those that were open before, then opens all. In the List tab, it stops at the stories, so it does not open their files.
 - **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
@@ -110,7 +115,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Question | Icon | Where |
 |---|---|---|
 | Which level is it? | A teal flag for an initiative, an orange lightning bolt for an epic, purple layers for a feature | Sidebar, page title, List tab, Overview rows, and the path above an open spec. In the path, a story has a blue book. |
-| What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the sidebar and the List tab. Progress bars use the same colors, with a lighter gray for Open. |
+| What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the List tab. In the sidebar, each story has a small dot in the same color, and an empty ring for Open. The hover hint gives the exact status. Progress bars use the same colors, with a lighter gray for Open. |
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
 
@@ -165,8 +170,10 @@ Each icon answers one question. If an icon only repeats what the user already kn
 ### Search and sort
 
 - Search matches the ID and title of stories below the selected item. If it finds nothing, the board offers **Search all specs**.
-- **Sort by** has four options: Priority (default), ID, Title, and Blocked first. There is no priority filter.
+- **Filter by epic or feature** matches the ID and title of the initiatives, epics, and features below the selected item. Every word must match. A match shows with all its stories. Rows above a match stay open. Search and filter work together. The field shows only if there are such items. If the selected item is inside a match, the board shows all its stories.
+- **Sort by** has five options: Priority (default), ID, Title, Last updated, and Blocked first. There is no priority filter.
 - The sort applies to the cards in each column, the Overview sections, and the items below each parent in the List tab. Equal items use the ID order. The sidebar always uses the ID order.
+- **Last updated** puts the newest file change first. A parent uses the newest change of its own file and of all items below it. Finished rows still come after the others on the board.
 - Stories without a priority come last. Save the last sort option for each workspace.
 - If no story matches, the board says so and offers **Clear search**.
 

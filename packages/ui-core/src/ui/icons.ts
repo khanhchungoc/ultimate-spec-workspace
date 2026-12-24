@@ -75,6 +75,7 @@ export type IconName =
   | 'clear-format'
   | 'row-add'
   | 'search'
+  | 'filter'
   | 'col-add'
   | 'blocks'
   | 'panel-right'
@@ -215,6 +216,7 @@ const ICON_PATHS: Record<IconName, string> = {
   cite: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/>',
   'clear-format': '<path d="M4 7V4h16v3"/><path d="M5 20h6"/><path d="M13 4 8 20"/><path d="m15 15 5 5"/><path d="m20 15-5 5"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
   'row-add': '<rect width="18" height="12" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M12 17v4"/><path d="M10 19h4"/>',
   'col-add': '<rect width="12" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M17 12h4"/><path d="M19 10v4"/>',
   blocks: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',

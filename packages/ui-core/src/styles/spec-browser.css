@@ -2176,7 +2176,49 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 .sb-tree-dir[data-spec-key] :is([data-spec-tone="initiative"], [data-spec-tone="epic"], [data-spec-tone="feature"]) path:not([fill="none"]) {
   fill: currentColor;
 }
-.sb-tree-dir[data-spec-key][aria-expanded="true"] [data-spec-tone] path:not([fill="none"]) { fill-opacity: 0.25; }
+.sb-tree-dir[data-spec-key][aria-expanded="true"] :is([data-spec-tone="initiative"], [data-spec-tone="epic"], [data-spec-tone="feature"]) path:not([fill="none"]) { fill-opacity: 0.25; }
+
+/* The state of a story is a small dot here, so that a long list stays calm. The board keeps its icons.
+   The hint of the row and the hidden label give the state in words. */
+.sb-fb-spec-tree :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"]) > svg {
+  display: none;
+}
+
+.sb-fb-spec-tree :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"])::before {
+  content: '';
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 4px solid;
+  border-radius: 50%;
+}
+
+.sb-fb-spec-tree [data-spec-tone="open"]::before {
+  border-width: 1.5px;
+}
+
+.sb-fb-spec-tree [data-spec-tone="closed"] {
+  color: color-mix(in srgb, var(--sb-spec-closed) 80%, var(--sb-bg));
+}
+
+/* More than in the file list: a dot must stand clearly to the right of the icon above it. */
+.sb-fb-spec-tree {
+  --sb-indent: 16px;
+}
+
+/* The rows do not use this width. Without it, a drag of the sidebar edge restyles each one. */
+.sb-tree {
+  --sb-drawer-width: initial;
+}
+
+/* One line per spec, so there is room to breathe. */
+.sb-fb-spec-tree .sb-tree-item {
+  min-height: 28px;
+  padding-block: 5px;
+  /* With thousands of specs, the browser skips the rows that are out of sight. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: 28px;
+}
 
 .sb-tree-spec-id {
   flex-shrink: 0;
@@ -8200,19 +8242,46 @@ tr.sb-comment-hover > th {
   padding: 0;
   min-height: 0;
   overflow: auto;
+  container: sb-levels / inline-size;
 }
 
-.sb-levels-row {
+:is(.sb-levels-row, .sb-levels-group) {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4) var(--space-12);
-  padding: var(--space-6) var(--space-2);
-  border-top: 1px solid var(--sb-border);
+  gap: var(--space-4);
+  min-height: 32px;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
 }
 
-.sb-levels-row[hidden] {
+.sb-levels :is(.sb-levels-row, .sb-levels-group)[hidden] {
   display: none;
+}
+
+.sb-levels-arrow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+}
+
+button.sb-levels-arrow:not(:disabled) {
+  cursor: pointer;
+}
+
+button.sb-levels-arrow:hover:not(:disabled) {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+button.sb-levels-arrow:focus-visible {
+  outline: 1px solid var(--sb-focus);
 }
 
 .sb-levels-filter {
@@ -8230,24 +8299,51 @@ tr.sb-comment-hover > th {
 }
 
 .sb-levels-about {
-  flex: 1 1 180px;
+  flex: 1 1 0;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.sb-levels-folder {
+.sb-levels-about > div {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-levels-row .sb-levels-folder {
   font-weight: 600;
 }
 
+.sb-levels-group .sb-levels-folder {
+  color: var(--sb-muted);
+}
+
 .sb-levels-select {
-  flex: 1 0 120px;
-  max-width: 180px;
+  flex: 0 0 auto;
+  width: 160px;
   padding: var(--space-4);
   border: 1px solid var(--sb-input-border);
   border-radius: var(--radius-sm);
   background: var(--sb-input-bg);
   color: var(--sb-input-fg);
   font: inherit;
+}
+
+/* In a narrow sidebar, the choice goes below the name, so that the name stays readable. */
+@container sb-levels (max-width: 340px) {
+  .sb-levels-row {
+    flex-wrap: wrap;
+    padding-block: var(--space-4);
+  }
+
+  .sb-levels-about {
+    flex-basis: calc(100% - 24px);
+  }
+
+  .sb-levels-select {
+    flex: 1 1 0;
+    margin-left: 24px;
+  }
 }
 
 .sb-levels-select:focus-visible {
@@ -8818,7 +8914,7 @@ tr.sb-comment-hover > th {
 }
 
 .sb-fb-specs[hidden],
-.sb-fb-specs :is(.sb-fb-specs-bar, .sb-fb-specs-list, .sb-fb-specs-search, .sb-fb-specs-status, .sb-fb-specs-btn, .sb-fb-specs-menu)[hidden] {
+.sb-fb-specs :is(.sb-fb-specs-bar, .sb-fb-specs-list, .sb-fb-specs-status, .sb-fb-specs-btn, .sb-fb-specs-menu)[hidden] {
   display: none;
 }
 
@@ -8915,16 +9011,6 @@ tr.sb-comment-hover > th {
   max-width: calc(100% - var(--space-8));
 }
 
-.sb-fb-specs-search {
-  flex: none;
-  padding: 0 var(--space-8) var(--space-4);
-}
-
-.sb-fb-specs-search .sb-drawer-search {
-  padding-left: var(--space-8);
-  padding-right: var(--space-8);
-}
-
 .sb-fb-specs-status {
   flex: none;
   display: flex;
@@ -8948,6 +9034,60 @@ tr.sb-comment-hover > th {
   scroll-padding-top: 0;
   padding-top: 0;
   padding-bottom: var(--space-8);
+}
+
+/* The Specs section fills the sidebar: the files are one title row on top. */
+.sb-fb-files-bar {
+  order: -1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--sb-fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-fb-files-bar[hidden] {
+  display: none;
+}
+
+.sb-fb-files-bar > svg {
+  color: var(--sb-muted);
+}
+
+.sb-fb-files-bar:hover {
+  background: var(--sb-hover);
+}
+
+.sb-fb-files-bar:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+.sb-file-browser.is-files-folded {
+  display: flex;
+  align-items: stretch;
+}
+
+.sb-file-browser.is-files-folded > :is(.sb-drawer-header, .sb-fb-filter, .sb-fb-filter-note, .sb-tree-wrap, .sb-fb-split-pane) {
+  display: none;
+}
+
+.sb-fb-specs.is-full {
+  flex: 1;
+}
+
+@media (pointer: coarse) {
+  .sb-fb-files-bar {
+    min-height: 44px;
+  }
 }
 
 /* The Specs section took all of the file list: show no part of a row, and give it no focus. */

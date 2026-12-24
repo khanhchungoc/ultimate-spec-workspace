@@ -8,7 +8,7 @@ import type { BoardColumn, SpecItem, SpecLevel, StatusSetup } from './specBoard.
 /** Virtual path of the board page, next to the Search and History pages. */
 export const BOARD_VIEW_PATH = '__sb_board__';
 
-export const SPEC_SORTS = ['priority', 'id', 'title', 'blocked'] as const;
+export const SPEC_SORTS = ['priority', 'id', 'title', 'updated', 'blocked'] as const;
 export type SpecSort = (typeof SPEC_SORTS)[number];
 
 export const SPEC_VIEWS = ['board', 'list'] as const;
@@ -243,8 +243,19 @@ export function priorityOf(item: SpecItem): PriorityLevel | null {
 
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
 
-/** A sorted copy. Equal items keep the ID order. */
-export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: SpecSort): SpecItem[] {
+/** When each file was last changed (ms), by path. */
+export type SpecTimes = ReadonlyMap<string, number>;
+
+/** The newest change of an item or of anything below it. 0 if no time is known. */
+function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): number {
+  const own = (item.path && times.get(item.path)) || 0;
+  const below = model.nodes.get(item.key)?.children ?? [];
+  return below.reduce((newest, child) => Math.max(newest, child.item ? newestTime(model, child.item, times) : 0), own);
+}
+
+/** A sorted copy. Equal items keep the ID order. Only the `updated` sort needs `times`. */
+export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: SpecSort, times: SpecTimes = new Map()): SpecItem[] {
+  const newest = new Map(sort === 'updated' ? items.map((item) => [item, newestTime(model, item, times)]) : []);
   const priority = (item: SpecItem): number => {
     const level = priorityOf(item);
     return level ? PRIORITY_ORDER[level] : 3;
@@ -255,16 +266,17 @@ export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: Sp
     priority: (a, b) => priority(a) - priority(b),
     id: () => 0,
     title: (a, b) => collator.compare(a.title, b.title),
+    updated: (a, b) => newest.get(b)! - newest.get(a)!,
     blocked: (a, b) => blocked(a) - blocked(b) || priority(a) - priority(b),
   };
   return [...items].sort((a, b) => first[sort](a, b) || byId(a, b));
 }
 
 /** The rows below a node: by level, sorted inside each level, groups last. */
-export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort): SpecNode[] {
+export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort, times?: SpecTimes): SpecNode[] {
   const items = node.children.flatMap((child) => child.item ?? []);
   return [
-    ...SPEC_LEVELS.flatMap((level) => sortSpecs(model, items.filter((item) => item.level === level), sort))
+    ...SPEC_LEVELS.flatMap((level) => sortSpecs(model, items.filter((item) => item.level === level), sort, times))
       .map((item) => model.nodes.get(item.key)!),
     ...node.children.filter((child) => !child.item),
   ];
@@ -274,10 +286,10 @@ export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort): 
  * The rows of the board: what is directly below a node and holds stories. Finished items come after
  * the others, and stories without a parent at this level come last. Empty: the board needs no rows.
  */
-export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort): SpecNode[] {
+export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, times?: SpecTimes): SpecNode[] {
   const level = SPEC_LEVELS.find((l) => l !== 'story' && node.children.some((child) => child.item?.level === l));
   if (!level && node.children.every((child) => child.item || child.key === NO_PARENT)) return [];
-  const below = sortChildren(model, node, sort).filter((child) => child.stories.length > 0);
+  const below = sortChildren(model, node, sort, times).filter((child) => child.stories.length > 0);
   const done = (row: SpecNode): boolean => row.closed === row.stories.length;
   const items = below.filter((row) => row.item);
   const rows = [...items.filter((row) => !done(row)), ...items.filter(done), ...below.filter((row) => !row.item)];
@@ -309,4 +321,44 @@ export function findDeletedSpecs(before: readonly SpecItem[], now: readonly Spec
 export function matchesSpec(item: Pick<SpecItem, 'id' | 'title'>, query: string): boolean {
   const text = `${item.id} ${item.title}`.toLowerCase();
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}
+
+const isParent = (node: SpecNode): boolean => node.item !== null && node.item.level !== 'story';
+
+/** True if there are initiatives, epics or features below the node. */
+export const hasParents = (node: SpecNode): boolean => node.children.some((child) => isParent(child) || hasParents(child));
+
+export interface ParentMatch {
+  /** Keys of the nodes that stay: each match with everything below it, and the way to it. */
+  shown: ReadonlySet<string>;
+  /** Keys of the nodes that stay only because something below them matches. */
+  way: ReadonlySet<string>;
+}
+
+/**
+ * Finds the initiatives, epics and features below a node with every word of the query in the ID or title.
+ * Null means no filter: the query is empty, there are no parents, or the node itself is inside a match.
+ */
+export function matchParents(model: SpecModel, node: SpecNode, query: string): ParentMatch | null {
+  if (!query.trim() || !hasParents(node)) return null;
+  const matches = (one: SpecNode): boolean => isParent(one) && matchesSpec(one.item!, query);
+  if ([node, ...ancestorsOf(model, node.key)].some(matches)) return null;
+  const shown = new Set<string>();
+  const way = new Set<string>();
+  const addAll = (one: SpecNode): void => {
+    shown.add(one.key);
+    one.children.forEach(addAll);
+  };
+  const walk = (one: SpecNode): boolean => {
+    if (matches(one)) {
+      addAll(one);
+      return true;
+    }
+    if (one.children.filter(walk).length === 0) return false;
+    shown.add(one.key);
+    way.add(one.key);
+    return true;
+  };
+  node.children.forEach(walk);
+  return { shown, way };
 }

@@ -109,6 +109,9 @@ export interface ParsedFile {
 /** Parsed files by path, so an unchanged file is not parsed again. */
 export type SpecCache = Map<string, ParsedFile>;
 
+/** The lines from `---` to the next `---` or `...`. */
+const TOP_BLOCK_RE = /^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?=\r?\n|$)/;
+
 /** Parses the Markdown files. A file in the cache with the same text is reused. */
 export function parseSpecs(files: readonly SpecFile[], cache: SpecCache = new Map()): ParsedFile[] {
   return files
@@ -116,7 +119,9 @@ export function parseSpecs(files: readonly SpecFile[], cache: SpecCache = new Ma
     .map(({ path, text }) => {
       let parsed = cache.get(path);
       if (parsed?.text !== text) {
-        cache.set(path, (parsed = { path, text, fields: new Fields(text), body: readFrontmatter(text).body }));
+        // The fields need only the block at the top, not the whole text.
+        const top = TOP_BLOCK_RE.exec(text)?.[0] ?? '';
+        cache.set(path, (parsed = { path, text, fields: new Fields(top), body: top ? readFrontmatter(text).body : text.replace(/\r\n/g, '\n') }));
       }
       return parsed;
     });
@@ -220,7 +225,7 @@ function readBody(file: ParsedFile): BodyFacts {
     }
     if (fence) continue;
     const short = raw.length <= MAX_LINE;
-    const heading = short ? extractAtxHeadings(raw)[0] : undefined;
+    const heading = short && raw.includes('#') ? extractAtxHeadings(raw)[0] : undefined;
     if (heading) {
       const name = heading.text.replace(/[`*]/g, '').trim();
       const level = levelOfWord(name.replace(/:/g, ''));

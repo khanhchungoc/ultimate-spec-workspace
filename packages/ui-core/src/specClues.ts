@@ -76,7 +76,8 @@ export function mergeLevels(
 
 /**
  * The folders to ask about, below `dir` ('' is the workspace). A level applies to the files in a folder and
- * to the main files of its subfolders, so a main file is listed with the folder above its own.
+ * to the main files of its subfolders, so a main file is listed with the folder above its own. In the full list,
+ * this also holds for a folder with two or more item folders of one level, whatever its name is.
  * `all` lists each folder with Markdown files or a saved choice, else only the folders with weak files.
  * Folders with a guess or a choice come first.
  */
@@ -95,17 +96,27 @@ export function levelRows(
       item.path !== null && stemOf(item.path).toLowerCase() === baseName(parentDir(item.path)).toLowerCase() ? [parentDir(item.path)] : []
     )
   );
+  const listed = all ? [...weak, ...items.flatMap((item) => (item.path === null ? [] : [{ path: item.path, level: item.level }]))] : weak;
+  /** The levels of the items that have a folder of their own, by the folder above. */
+  const inside = new Map<string, Map<string, SpecLevel>>();
+  for (const { path, level } of all ? listed : []) {
+    const folder = parentDir(path);
+    if (stemOf(path).toLowerCase() !== baseName(folder).toLowerCase()) continue;
+    const above = parentDir(folder);
+    if (!inside.has(above)) inside.set(above, new Map());
+    inside.get(above)!.set(folder, level);
+  }
+  const isGroup = (folder: string): boolean => (inside.get(folder)?.size ?? 0) > 1 && new Set(inside.get(folder)!.values()).size === 1;
   const rowOf = (path: string): string => {
     const folder = parentDir(path);
     const above = parentDir(folder);
     const stem = stemOf(path).toLowerCase();
     const main = stem === baseName(folder).toLowerCase() || levelOfWord(stem) !== undefined;
-    const lift = main && folder !== dir && above !== '' && (levelOfWord(baseName(above)) !== undefined || itemFolders.has(above));
+    const lift = main && folder !== dir && above !== '' && (levelOfWord(baseName(above)) !== undefined || itemFolders.has(above) || isGroup(above));
     return lift ? above : folder;
   };
 
   const clues = new Map<string, { path: string; level: SpecLevel }[]>();
-  const listed = all ? [...weak, ...items.flatMap((item) => (item.path === null ? [] : [{ path: item.path, level: item.level }]))] : weak;
   for (const clue of listed) {
     if (!under(clue.path)) continue;
     const row = rowOf(clue.path);

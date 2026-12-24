@@ -48,6 +48,8 @@
 /* Search and sort */
 .sb-bp-tools .sb-seg-btn { height: 28px; padding: 0 var(--space-10); font-size: var(--text-sm); }
 .sb-bp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin-bottom: var(--space-12); }
+.sb-bp-actions { display: inline-flex; margin-left: calc(-1 * var(--space-4)); }
+.sb-bp-actions:empty { display: none; }
 .sb-bp-find { position: relative; display: flex; align-items: center; flex: 0 1 240px; color: var(--sb-muted); }
 .sb-bp-find svg { position: absolute; left: var(--space-10); pointer-events: none; }
 .sb-bp input { box-sizing: border-box; min-height: 32px; font: inherit; font-size: var(--text-md); color: var(--sb-input-fg); background: var(--sb-input-bg); border: 1px solid var(--sb-input-border); border-radius: var(--radius-md); padding: 0 var(--space-8); }
@@ -70,6 +72,8 @@
 .sb-bp-row > .sb-bp-cols { padding: var(--space-4) 0 var(--space-16); }
 .sb-bp-row-head { display: flex; align-items: center; gap: var(--space-8); min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-md); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-row-head:hover { background: var(--sb-hover); }
+/* The whole parent row opens and closes, so a double click must not select its text. */
+.sb-bp :is(.sb-bp-row-head, .sb-bp-list tbody tr):has(.sb-bp-twist:not(:disabled)) { cursor: pointer; user-select: none; }
 .sb-bp .sb-bp-row-head h2 { display: flex; align-items: center; gap: var(--space-6); min-width: 0; font-size: inherit; font-weight: var(--weight-semibold); }
 .sb-bp-row-head h2 > .sb-bp-name { color: var(--sb-fg); overflow-wrap: anywhere; }
 .sb-bp-row-head h2 > .sb-bp-id { flex: none; font-size: var(--text-sm); font-weight: var(--weight-regular); }
@@ -97,6 +101,22 @@
 .sb-bp-card[data-kind="deleted"] > .sb-bp-cover,
 .sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
+/* Files in the folder of an item: in its card, below a parent row or the page title, and as rows in the list. */
+.sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
+.sb-bp :is(.sb-bp-row, .sb-bp-head) > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
+.sb-bp .sb-bp-row > .sb-bp-files { margin: 0 var(--space-4) var(--space-8) 28px; }
+.sb-bp .sb-bp-head > .sb-bp-files { margin-bottom: var(--space-12); }
+.sb-bp .sb-bp-files .sb-bp-more { min-height: 24px; margin: 0; font-size: var(--text-sm); }
+.sb-bp-list .sb-bp-file-row .sb-bp-more { margin: 0; font-size: var(--text-sm); }
+.sb-bp .sb-bp-files-toggle { margin-right: calc(-1 * var(--space-4)); }
+.sb-bp .sb-bp-meta > .sb-bp-files-toggle { margin-left: auto; }
+.sb-bp .sb-bp-meta > .sb-bp-stage + .sb-bp-files-toggle { margin-left: 0; }
+.sb-bp-files-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.sb-bp .sb-bp-file { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; min-height: 24px; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere; }
+.sb-bp .sb-bp-file:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.sb-bp-file > .sb-tree-type-icon { flex: none; }
+.sb-bp-dir { color: var(--sb-muted); }
+.sb-bp-list .sb-bp-file-row td { padding-block: var(--space-2); }
 /* Wireframes, diagrams and images of the spec. */
 .sb-bp :is(.sb-bp-visuals, .sb-bp-read) { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); margin: calc(-1 * var(--space-2)) 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp :is(.sb-bp-visuals, .sb-bp-read):hover { background: var(--sb-action-hover); color: var(--sb-link); }
@@ -104,6 +124,7 @@
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
+.sb-bp-meta,
 .sb-bp-problems { flex-wrap: wrap; }
 .sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
@@ -127,17 +148,25 @@
 .sb-bp-results > .sb-btn { margin-right: var(--space-8); }
 
 /* List */
-.sb-bp-actions { display: inline-flex; gap: var(--space-2); margin: calc(-1 * var(--space-4)) 0 calc(-1 * var(--space-4)) var(--space-6); vertical-align: middle; }
-.sb-bp-list { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-md); }
-.sb-bp-list th { padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--sb-border); color: var(--sb-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
-.sb-bp-list th:nth-child(2) { width: 17%; }
-.sb-bp-list th:nth-child(3) { width: 12%; }
-.sb-bp-list th:nth-child(4) { width: 24%; }
+/* One step is an arrow and a gap, so the arrow of a row is below the icon of its parent. */
+.sb-bp-list { --sb-bp-step: 22px; --sb-bp-lead: 22px; width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-md); }
+.sb-bp-list th { position: relative; box-sizing: border-box; padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--sb-border); color: var(--sb-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
+/* The names get the room that the other columns do not need. Bars need more than the stage of a story. */
+.sb-bp-list th:nth-child(2) { width: var(--sb-bp-w1, 144px); }
+.sb-bp-list th:nth-child(3) { width: var(--sb-bp-w2, 112px); }
+.sb-bp-list th:nth-child(4) { width: var(--sb-bp-w3, 224px); }
+.sb-bp-list.is-flat th:nth-child(4) { width: var(--sb-bp-w3, 128px); }
+.sb-bp-edge { position: absolute; top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; touch-action: none; }
+.sb-bp-edge::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 4px; width: 1px; background: var(--sb-border); }
+.sb-bp-edge:is(:hover, :focus-visible, .is-dragging)::after { top: 0; bottom: 0; width: 2px; background: var(--sb-accent); }
+.sb-bp-edge:focus-visible { outline: none; }
 .sb-bp-list.is-no-progress :is(th, td):nth-child(4) { display: none; }
 .sb-bp-list td { padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--sb-border); vertical-align: middle; overflow-wrap: anywhere; }
 .sb-bp-list td + td { color: var(--sb-muted); font-size: var(--text-sm); }
 .sb-bp-list tbody tr:hover { background: var(--sb-hover); }
-.sb-bp-item { display: flex; align-items: center; gap: var(--space-6); padding-left: calc(var(--sb-depth) * var(--space-20)); }
+.sb-bp-item { display: flex; align-items: center; gap: var(--space-6); padding-left: calc(var(--sb-depth) * var(--sb-bp-step)); }
+/* A file starts below the ID of its item: after the arrow and one gap. */
+.sb-bp-list .sb-bp-file-row .sb-bp-item { padding-left: calc(var(--sb-depth) * var(--sb-bp-step) + var(--sb-bp-lead)); }
 .sb-bp-item > .sb-bp-id { flex: none; color: var(--sb-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .sb-bp-item > .sb-bp-dup { flex: none; color: var(--sb-muted); }
 .sb-bp-item > .sb-bp-kind { flex: none; color: var(--sb-muted); font-size: var(--text-sm); }
@@ -159,14 +188,16 @@
   .sb-bp-row .is-empty { display: none; }
   .sb-bp-row-head { flex-wrap: wrap; padding: var(--space-6) var(--space-4); }
   .sb-bp-find { order: 1; flex-basis: 100%; }
-  .sb-bp-wide { display: none; }
+  .sb-bp-wide,
+  .sb-bp-edge { display: none; }
   .sb-bp-list th:nth-child(2) { width: 28%; }
-  .sb-bp-item { padding-left: calc(var(--sb-depth) * var(--space-8)); }
+  .sb-bp-list { --sb-bp-step: 8px; }
 }
 
 @media (pointer: coarse) {
+  .sb-bp-list { --sb-bp-lead: 42px; }
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
-  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-read, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
+  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-read, .sb-bp-file, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }
 }
 

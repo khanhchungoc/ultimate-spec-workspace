@@ -216,3 +216,24 @@ test('bare # link does not open the current file in a modal or new tab', async (
   assert.equal(controller.handleLinkAuxClick(anchor, fakeEvent(1)), false);
   assert.deepEqual(opened, []);
 });
+
+test('Escape gives the focus back, also if the page was drawn again while the sheet was open', () => {
+  const { root, controller } = setupLink('other.md', 'spec.md');
+  const focused: string[] = [];
+  const button = (name: string): MockEl => {
+    const el = new MockEl('button', root.ownerDocument);
+    el.focus = () => focused.push(name);
+    return el;
+  };
+  const pressed = button('pressed');
+  root.ownerDocument.activeElement = pressed;
+  const open = () => controller.preview('plan.md', undefined, () => button('drawn again') as unknown as HTMLElement);
+  open();
+  controller.closeAll(true);
+  open();
+  pressed.isConnected = false;
+  controller.closeAll(true);
+  open();
+  controller.closeAll();
+  assert.deepEqual(focused, ['pressed', 'drawn again'], 'a change of page leaves the focus alone');
+});

@@ -37,11 +37,14 @@ export interface LinkActionController {
   handleLinkAuxClick: (anchor: HTMLAnchorElement, event: MouseEvent) => boolean;
   /** Hover / right-click toolbar. Local links get all actions; web links only Edit Link. */
   showLinkToolbar: (anchor: HTMLAnchorElement, opts?: { hover?: boolean }) => void;
-  /** Opens the sheet for a file, or for some Markdown of it. */
-  preview: (path: string, excerpt?: string) => void;
+  /**
+   * Opens the sheet for a file, or for some Markdown of it. `findOpener` finds what gets the focus after
+   * the sheet closes, if the page was drawn again in the meantime.
+   */
+  preview: (path: string, excerpt?: string, findOpener?: () => HTMLElement | null) => void;
   /** Opens the sheet for a Markdown file, or for the section of one heading. */
-  previewSection: (path: string, headingSlug: string | null) => void;
-  /** `restoreFocus` is for a close by the user: the focus goes back to what opened the sheet. */
+  previewSection: (path: string, headingSlug: string | null, findOpener?: () => HTMLElement | null) => void;
+  /** `restoreFocus`: the user closed it and stays on the page. */
   closeAll: (restoreFocus?: boolean) => void;
 }
 
@@ -155,6 +158,7 @@ export function createLinkActionController(
   let modalCleanup: (() => void) | null = null;
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
+  let findModalOpener: (() => HTMLElement | null) | undefined;
   let modalReqId = 0;
   let currentModalParsed: ParsedLocalLink | null = null;
   let modalBodyCleanup: (() => void) | void;
@@ -242,7 +246,8 @@ export function createLinkActionController(
     modalTrail = [];
     modalPos = -1;
     currentModalParsed = null;
-    const prevFocus = modalPrevFocus;
+    const prevFocus = modalPrevFocus?.isConnected === false ? findModalOpener?.() ?? null : modalPrevFocus;
+    findModalOpener = undefined;
     if (restoreFocus) {
       modalPrevFocus = null;
     }
@@ -287,7 +292,7 @@ export function createLinkActionController(
   function closeAll(restoreFocus = false): void {
     closePopover(restoreFocus);
     if (!restoreFocus) modalPrevFocus = null;
-    closeModal(restoreFocus, true);
+    if (!restoreFocus || activeModalBackdrop) closeModal(restoreFocus, !restoreFocus);
     docEl.querySelectorAll('.sb-link-accordion').forEach((el) => removeAccordion(el as HTMLElement));
   }
 
@@ -752,10 +757,18 @@ export function createLinkActionController(
     handleLinkClick,
     handleLinkAuxClick,
     showLinkToolbar,
-    preview: (path, excerpt) =>
-      void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined, excerpt }),
-    previewSection: (path, headingSlug) =>
-      void openModal({ rawHref: path, targetPath: path, headingSlug, isSameFile: false, isExternal: false, isMarkdown: true }),
+    preview: (path, excerpt, findOpener) => {
+      if (excerpt === undefined && !isSpecBrowserFile(path) && !isDiagramPreviewPath(path) && callbacks.onOpenUnsupported) {
+        void callbacks.onOpenUnsupported(path);
+        return;
+      }
+      findModalOpener = findOpener;
+      void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined || /\.(md|markdown)$/i.test(path), excerpt });
+    },
+    previewSection: (path, headingSlug, findOpener) => {
+      findModalOpener = findOpener;
+      void openModal({ rawHref: path, targetPath: path, headingSlug, isSameFile: false, isExternal: false, isMarkdown: true });
+    },
     closeAll,
   };
 }

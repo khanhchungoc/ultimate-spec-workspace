@@ -7,7 +7,7 @@ import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
   ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, matchesSpec, shortenIds, sortSpecs, specFilePath,
 } from '../src/specView.ts';
-import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
+import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, specFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
 
 const file = (path: string, fields: Record<string, string>): SpecFile => ({
   path,
@@ -109,14 +109,36 @@ test('sidebar rows: synthetic paths, counts, state icons and escaped text', () =
   const row = (first.children![0] as typeof first).spec;
   assert.ok(specRowLeadHtml({ ...row, id: '<i>' }, null).includes('&lt;i&gt;'));
   assert.ok(specRowAttrs({ ...row, key: '"><x' }).includes('&quot;&gt;&lt;x'));
-  assert.equal(specFilterScore(m, 'booking')(first), 1);
-  assert.equal(specFilterScore(m, 'booking.epic.md')(first), null);
   assert.deepEqual(buildSpecTree(model()), []);
 });
 
 test('a spec folder is named after its item; group folders and other folders are not', () => {
   const folders = specFolders(detectSpecs([epic, file('user-stories/drafts/s1.us.md', { id: 'US-1' })]));
   assert.deepEqual([...folders].map(([folder, found]) => [folder, found.key]), [['epics/booking', epic.path]]);
+});
+
+test('the files in the folder of a story belong to it, and other specs, groups and hidden files do not', () => {
+  const items = detectSpecs([
+    file('stories/s1/s1.us.md', { id: 'US-1' }),
+    file('stories/s1/more/s3.us.md', { id: 'US-3' }),
+    file('stories/s2.us.md', { id: 'US-2' }),
+  ]);
+  const paths = [...items.map((one) => one.path!), 'stories/s1/plan10.md', 'stories/s1/plan2.md', 'stories/s1/img/a.png', 'stories/s1/.DS_Store', 'stories/note.md'];
+  const files = specFiles(items, paths);
+  assert.deepEqual([...files], [['stories/s1/s1.us.md', { folder: 'stories/s1', files: ['stories/s1/img/a.png', 'stories/s1/plan2.md', 'stories/s1/plan10.md'] }]]);
+  const all = (nodes: SpecTreeNode[]): SpecTreeNode[] => nodes.flatMap((node) => [node, ...all((node.children ?? []) as SpecTreeNode[])]);
+  const rows = all(buildSpecTree(buildSpecModel(items), files)).filter((node) => node.spec.file);
+  assert.deepEqual(rows.map((node) => `${node.kind} ${node.spec.key}`), ['dir stories/s1/img', 'file stories/s1/img/a.png', 'file stories/s1/plan2.md', 'file stories/s1/plan10.md']);
+  assert.ok(specRowAttrs(rows[0].spec).includes('data-spec-file="1"'));
+});
+
+test('the files in the folder of an epic belong to it, but not those of its stories', () => {
+  const items = detectSpecs([epic, file('epics/booking/s0.us.md', { id: 'US-0' }), file('epics/booking/s1/s1.us.md', { id: 'US-1' })]);
+  const files = specFiles(items, [...items.map((one) => one.path!), 'epics/booking/research/r.md', 'epics/booking/s1/plan.md', 'epics/note.md']);
+  assert.deepEqual([...files].map(([key, own]) => [key, own.files]).sort(), [
+    ['epics/booking/s1/s1.us.md', ['epics/booking/s1/plan.md']],
+    [epic.path, ['epics/booking/research/r.md']],
+  ].sort());
 });
 
 test('the source reads in batches, only what is new or changed', async () => {
@@ -223,4 +245,13 @@ test('tree rows of items inside a file open the file at the heading; no folder i
   assert.deepEqual([row.spec.target, row.spec.heading], [{ path: 'docs/epics/x.md', isDir: false }, 'story-11-a']);
   assert.ok(specRowAttrs(row.spec).includes('data-spec-path="docs/epics/x.md" data-spec-heading="story-11-a"'));
   assert.deepEqual([...specFolders(found).keys()], []);
+});
+
+test('last updated: newest first, a parent counts what is below it, and unknown times come last in ID order', () => {
+  const other = file('epics/reports/reports.epic.md', { id: 'EP-2', type: 'epic', title: 'Reports' });
+  const m = model(epic, other, story(1), story(2), story(3), story(4), story(5, { 'epic-id': 'EP-2' }));
+  const times = new Map([['stories/s2.us.md', 10], ['stories/s3.us.md', 30], ['stories/s5.us.md', 40], ['epics/booking/booking.epic.md', 20]]);
+  assert.deepEqual(sortSpecs(m, m.all.stories, 'updated', times).map((s) => s.id), ['US-5', 'US-3', 'US-2', 'US-1', 'US-4']);
+  assert.deepEqual(titles(boardRows(m, m.all, 'updated', times)), ['Reports', 'Booking']);
+  assert.deepEqual(sortSpecs(m, m.all.stories, 'updated').map((s) => s.id), ['US-1', 'US-2', 'US-3', 'US-4', 'US-5']);
 });
