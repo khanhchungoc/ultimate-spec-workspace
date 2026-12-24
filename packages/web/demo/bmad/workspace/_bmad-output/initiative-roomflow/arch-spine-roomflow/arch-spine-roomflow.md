@@ -1,8 +1,4 @@
----
-stepsCompleted: [context, decisions, structure]
----
-
-# Architecture Decision Document
+# Architecture Spine
 
 ## Context
 

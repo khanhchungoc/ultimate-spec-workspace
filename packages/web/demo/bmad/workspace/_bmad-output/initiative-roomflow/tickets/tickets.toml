@@ -1,0 +1,22 @@
+# The epics, in build order.
+next_id = 4
+
+[[epic]]
+id = 1
+slug = "epic-booking-and-check-in"
+title = "Booking and Check-in"
+covers = ["CAP-1"]
+
+[[epic]]
+id = 2
+slug = "epic-visitor-check-in"
+title = "Visitor check-in"
+covers = ["CAP-2"]
+after = [{ epic = 1, needs = "the check-in record of a booking" }]
+
+# This epic has no folder yet.
+[[epic]]
+id = 3
+slug = "epic-room-usage-reports"
+title = "Room usage reports"
+covers = ["CAP-3"]

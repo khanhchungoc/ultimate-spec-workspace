@@ -1,8 +1,3 @@
----
-stepsCompleted: [discovery, requirements]
-inputDocuments: [product-brief.md]
----
-
 # RoomFlow Product Requirements Document
 
 ## Executive Summary

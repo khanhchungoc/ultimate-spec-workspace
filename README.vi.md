@@ -19,7 +19,7 @@ Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một d
 | Định dạng | Demo | Nội dung |
 |---|---|---|
 | Thư mục specs (mặc định) | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/) | Epic, user story, wireframe và sơ đồ |
-| BMAD Method | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Epic và story, trạng thái lấy từ từng file story |
+| BMAD Method | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Initiative, epic và story của BMAD 7, gồm cả story đã lên kế hoạch trong `tickets.toml` |
 | OpenSpec | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/openspec/) | Các change kèm task, và change đã lưu trữ |
 | Spec Kit | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/spec-kit/) | Thư mục tính năng gồm user story và task |
 | Kiro | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/kiro/) | Requirements, design và tasks trong `.kiro/specs` |

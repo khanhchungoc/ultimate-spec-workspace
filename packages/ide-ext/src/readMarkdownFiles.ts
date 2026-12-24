@@ -7,7 +7,7 @@ const CONCURRENCY = 16;
 
 /** Mirrors `isSpecInput` in `packages/ui-core/src/specSidecars.ts` (parity checked in tests). */
 export const isSpecInput = (path: string): boolean =>
-  /\.(md|markdown)$|(^|\/)(intents\/intents\.json|backlog\.config\.yml|prd\.json|tickets\.toml)$/i.test(path);
+  /\.(md|markdown)$|(^|\/)(intents\/intents\.json|backlog\.config\.yml|prd\.json|tickets\.toml|sprint-status\.yaml)$/i.test(path);
 
 /** `text` is null for a file that is too large. The stamp tells later whether the file changed. */
 export interface MarkdownFileRead {
