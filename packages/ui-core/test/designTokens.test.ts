@@ -116,6 +116,32 @@ test('menus take their surface from .sb-menu, and every menu in the UI has that 
   assert.deepEqual(missing, []);
 });
 
+test('popups take their surface from the shared list in components.css', () => {
+  const shared = stripComments(readFileSync(join(STYLES_DIR, 'components.css'), 'utf8')).match(
+    /((?:\.sb-[a-z-]+,\s*)+\.sb-[a-z-]+)\s*\{[^}]*var\(--sb-popover-border\)[^}]*var\(--sb-pop-shadow\)/
+  );
+  assert.ok(shared, 'Expected the shared popup surface rule');
+  const popups = new Set(shared[1].split(',').map((s) => s.trim()));
+  for (const cls of ['.sb-menu', '.sb-dialog', '.sb-link-modal', '.sb-review-tray']) assert.ok(popups.has(cls), cls);
+
+  const own: string[] = [];
+  for (const file of listCssFiles(STYLES_DIR)) {
+    if (file.endsWith('components.css')) continue;
+    for (const [, selector, body] of stripComments(readFileSync(file, 'utf8')).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!selector.split(',').some((s) => popups.has(s.trim()))) continue;
+      if (/CanvasText/.test(body)) continue; // Forced-colors mode sets its own borders.
+      if (/(^|[\s;])(box-shadow|border|border-radius)\s*:/.test(body)) own.push(selector.trim());
+    }
+  }
+  assert.deepEqual(own, []);
+});
+
+test('every dialog button is primary or secondary', () => {
+  const uiDir = fileURLToPath(new URL('../src/ui/', import.meta.url));
+  const plain = readdirSync(uiDir).filter((name) => /'sb-dialog-btn(?! is-(primary|secondary))[^']*'/.test(readFileSync(join(uiDir, name), 'utf8')));
+  assert.deepEqual(plain, []);
+});
+
 test('Markdown viewer uses compact horizontal side padding tokens and unified block gutter width', () => {
   const layoutCss = readFileSync(join(STYLES_DIR, 'tokens/layout.css'), 'utf8');
   const specCss = readFileSync(join(STYLES_DIR, 'spec-browser.css'), 'utf8');

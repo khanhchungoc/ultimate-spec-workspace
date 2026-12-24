@@ -379,19 +379,19 @@ span.sb-breadcrumb-item {
 }
 
 
-/* Toolbar / panel actions: VS Code title-bar style, transparent until hovered. */
-.sb-toolbar .sb-btn:not(.primary),
+/* Toolbar, sheet header and panel actions: VS Code title-bar style, transparent until hovered. */
+:is(.sb-toolbar, .sb-link-modal-header, .sb-lightbox-bar) .sb-btn:not(.primary),
 .sb-btn-icon:not(.primary) {
   background: transparent;
   border-color: transparent;
   color: var(--sb-secondary);
 }
 
-.sb-toolbar .sb-btn:not(.primary):not(.sb-btn-icon) {
+:is(.sb-toolbar, .sb-link-modal-header, .sb-lightbox-bar) .sb-btn:not(.primary):not(.sb-btn-icon) {
   color: var(--sb-fg);
 }
 
-.sb-toolbar .sb-btn:not(.primary):hover:not(:disabled),
+:is(.sb-toolbar, .sb-link-modal-header, .sb-lightbox-bar) .sb-btn:not(.primary):hover:not(:disabled),
 .sb-btn-icon:not(.primary):hover:not(:disabled) {
   background: var(--sb-action-hover);
   color: var(--sb-fg);
@@ -403,16 +403,19 @@ span.sb-breadcrumb-item {
   color: var(--sb-fg);
 }
 
-/* Single "on" style for every toggle button. The outline is only for keyboard focus. */
+/* Single "on" style for every toggle button. The outline is only for keyboard focus.
+   The close button of a sheet gets the same fills while it is hovered and clicked. */
 .sb-btn.sb-btn.active,
-.sb-btn.sb-btn[aria-pressed="true"] {
+.sb-btn.sb-btn[aria-pressed="true"],
+.sb-btn.sb-btn.sb-link-modal-close:hover:not(:disabled) {
   background: var(--sb-on-bg);
   border-color: var(--sb-on-border);
   color: var(--sb-fg);
 }
 
 .sb-btn.sb-btn.active:hover:not(:disabled),
-.sb-btn.sb-btn[aria-pressed="true"]:hover:not(:disabled) {
+.sb-btn.sb-btn[aria-pressed="true"]:hover:not(:disabled),
+.sb-btn.sb-btn.sb-link-modal-close:active:not(:disabled) {
   background: var(--sb-on-bg-hover);
 }
 
@@ -4425,10 +4428,6 @@ a[data-spec-link]:focus-visible,
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-6);
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--sb-shadow-lg);
 }
 
 .sb-floating-bar .sb-btn:not(.primary) {
@@ -4647,8 +4646,7 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-spotlight-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(4px);
+  background: var(--sb-overlay-strong);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -4677,10 +4675,6 @@ a[data-spec-link]:focus-visible,
   align-items: center;
   gap: var(--space-6, 6px);
   padding: var(--space-4) var(--space-8);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  background: var(--sb-surface);
-  box-shadow: var(--sb-shadow-md);
   pointer-events: auto;
 }
 
@@ -4691,14 +4685,17 @@ a[data-spec-link]:focus-visible,
 .sb-table-spotlight-close {
   flex-shrink: 0;
   pointer-events: auto;
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  box-shadow: var(--sb-shadow-md);
 }
 
-.sb-table-spotlight-close:hover {
-  background: var(--sb-hover);
-  border-color: var(--sb-muted);
+/* This button floats alone over the backdrop, so it keeps a solid popup surface. */
+.sb-btn-icon.sb-table-spotlight-close {
+  background: var(--sb-pop-bg);
+  border-color: var(--sb-popover-border);
+  box-shadow: var(--sb-pop-shadow);
+}
+
+.sb-btn-icon.sb-table-spotlight-close:hover:not(:disabled) {
+  background: linear-gradient(var(--sb-action-hover), var(--sb-action-hover)) var(--sb-pop-bg);
 }
 
 .sb-table-spotlight-body {
@@ -4718,7 +4715,7 @@ a[data-spec-link]:focus-visible,
 .sb-table-spotlight-body .sb-edit-table-wrap {
   width: 100%;
   margin: 0;
-  box-shadow: var(--sb-shadow-xl);
+  box-shadow: var(--sb-pop-shadow);
 }
 
 .sb-table-spotlight-body .spec-table-wrap table,
@@ -5078,18 +5075,14 @@ th:focus-within .sb-col-handle-btn,
   flex-wrap: wrap;
   max-width: min(460px, calc(100vw - 16px));
   padding: var(--space-8);
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--sb-shadow-lg);
 }
 
 .sb-link-popover input {
   padding: var(--space-4) var(--space-8);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  background: var(--sb-bg);
-  color: var(--sb-fg);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-input-bg);
+  color: var(--sb-input-fg);
   font-size: var(--text-sm);
   min-width: 120px;
   flex: 1;
@@ -5107,8 +5100,8 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-link-popover input:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
 }
 
 .sb-link-action-popover {
@@ -5137,7 +5130,7 @@ th:focus-within .sb-col-handle-btn,
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  transition: opacity 0.2s ease-out;
+  transition: opacity var(--dur-base) var(--curve-out);
 }
 
 .sb-link-modal-backdrop.is-open {
@@ -5150,15 +5143,14 @@ th:focus-within .sb-col-handle-btn,
   max-height: 90vh;
   display: flex;
   flex-direction: column;
+  /* The body shows a document, so it has the page colour. */
   background: var(--sb-bg);
-  color: var(--sb-fg);
-  border: 1px solid var(--sb-border);
   border-bottom: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: var(--sb-shadow-xl);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
   overflow: hidden;
   transform: translateY(100%);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-layout) var(--curve-out);
 }
 
 .sb-link-modal-backdrop.is-open .sb-link-modal {
@@ -5170,18 +5162,24 @@ th:focus-within .sb-col-handle-btn,
   .sb-link-modal { transform: none; transition: none; }
 }
 
-.sb-link-modal-header {
+/* Header of a sheet and of the image viewer: the same bar as the page toolbar. */
+.sb-link-modal-header,
+.sb-lightbox-bar {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-10) 14px;
-  background: var(--sb-surface);
-  border-bottom: 1px solid var(--sb-border);
+  box-sizing: border-box;
+  min-height: var(--sb-toolbar-height);
+  padding: var(--space-4) var(--space-12);
+  background: var(--sb-bar-bg);
+  border-bottom: 1px solid var(--sb-bar-edge);
+  color: var(--sb-fg);
 }
 
 .sb-link-modal-nav { display: inline-flex; gap: var(--space-2); flex-shrink: 0; }
 
 .sb-link-modal-title {
+  display: flex;
   flex: 1;
   min-width: 0;
   background: none;
@@ -5190,17 +5188,40 @@ th:focus-within .sb-col-handle-btn,
   color: inherit;
   font: inherit;
   font-size: var(--text-md);
-  font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+
+.sb-link-modal-folder,
+.sb-link-modal-file {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sb-link-modal-title:hover {
+
+/* In a narrow header the folder gets shorter first, so the file name stays readable. */
+.sb-link-modal-folder {
+  flex: 0 1000 auto;
+  color: var(--sb-muted);
+}
+
+.sb-link-modal-file {
+  flex: 0 1 auto;
+  font-weight: var(--weight-semibold);
+}
+
+.sb-link-modal-title:hover > span {
   text-decoration: underline;
 }
-.sb-link-modal-title[data-copied="true"] {
+
+.sb-link-modal-title:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.sb-link-modal-title[data-copied="true"] > span {
   color: var(--sb-accent);
 }
 
@@ -5238,6 +5259,11 @@ th:focus-within .sb-col-handle-btn,
 .sb-link-loading {
   color: var(--sb-muted);
   font-size: var(--text-sm);
+}
+
+.sb-link-error {
+  color: var(--sb-danger);
+  font-size: var(--text-md);
 }
 
 /* Diagram Cards & Fullscreen */
@@ -5992,13 +6018,8 @@ tr.sb-diff-row-modified > :first-child {
   margin: 0 var(--space-16) var(--space-16) calc(var(--space-16) + var(--sb-changes-left-offset, 0px));
   box-sizing: border-box;
   padding: var(--space-6) var(--space-10);
-  border-radius: var(--radius-lg);
-  background: var(--sb-pop-bg);
-  border: 1px solid var(--sb-pop-edge);
-  box-shadow: var(--sb-pop-shadow);
   font-family: var(--sb-font-ui);
   font-size: var(--text-xs);
-  color: var(--sb-fg);
 }
 
 .sb-root.sb-drawer-pinned:not(.sb-docked) .sb-jump-pill {
@@ -6316,19 +6337,12 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 .sb-lightbox-bar {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-12);
-  padding: var(--space-10) var(--space-16);
-  background: var(--sb-surface);
-  border-bottom: 1px solid var(--sb-border);
-  color: var(--sb-fg);
 }
 
 .sb-lightbox-title {
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7029,10 +7043,6 @@ tr.sb-diff-row-modified > :first-child {
   gap: var(--space-4);
   max-width: calc(100vw - 16px);
   padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--sb-pop-edge);
-  background: var(--sb-pop-bg);
-  box-shadow: var(--sb-pop-shadow);
 }
 
 .sb-actionbar.open {
@@ -7465,11 +7475,6 @@ tr.sb-diff-row-modified > :first-child {
 
 .sb-actionbar-hint {
   padding: var(--space-4) var(--space-8);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
-  color: var(--sb-fg);
-  box-shadow: var(--sb-shadow-md);
   font-size: var(--text-xs);
   display: inline-flex;
   align-items: center;
@@ -8168,8 +8173,8 @@ tr.sb-comment-hover > th {
   padding: var(--space-12);
   box-sizing: border-box;
   overflow: auto;
-  background: color-mix(in srgb, var(--sb-bg) 55%, transparent);
-  animation: sbDialogFade var(--dur-fast, 120ms) ease-out;
+  background: var(--sb-overlay);
+  animation: sbDialogFade var(--dur-fast) var(--curve-out);
 }
 
 @keyframes sbDialogFade {
@@ -8187,12 +8192,7 @@ tr.sb-comment-hover > th {
   width: min(460px, 100%);
   margin: auto;
   box-sizing: border-box;
-  padding: var(--space-12) var(--space-16);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--sb-popover-border);
-  background: var(--sb-popover-bg);
-  color: var(--sb-popover-fg);
-  box-shadow: var(--sb-shadow-lg);
+  padding: var(--space-16);
   font-size: var(--text-sm);
 }
 
@@ -8214,9 +8214,9 @@ tr.sb-comment-hover > th {
 
 .sb-dialog-title {
   margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
   overflow-wrap: anywhere;
 }
 
@@ -8233,7 +8233,7 @@ tr.sb-comment-hover > th {
 .sb-dialog-section-heading {
   margin-bottom: var(--space-2);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--sb-muted);
 }
 
@@ -8260,16 +8260,17 @@ tr.sb-comment-hover > th {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-8);
-  margin-top: var(--space-12);
+  margin-top: var(--space-16);
 }
 
 .sb-dialog-btn {
-  padding: var(--space-4) var(--space-12);
+  min-height: 28px;
+  padding: 0 var(--space-12);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font: inherit;
   font-size: var(--text-sm);
-  line-height: 1.4;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -8283,6 +8284,7 @@ tr.sb-comment-hover > th {
 }
 
 .sb-dialog-btn.is-secondary {
+  border-color: var(--sb-accent-border);
   background: var(--sb-secondary-bg);
   color: var(--sb-secondary-fg);
 }
@@ -8300,8 +8302,8 @@ tr.sb-comment-hover > th {
 }
 
 .sb-dialog-btn:focus-visible {
-  outline: 1px solid var(--sb-focus);
-  outline-offset: 2px;
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
 }
 
 /* Window that asks for the levels of folders: the list scrolls, the buttons stay. */
@@ -8356,7 +8358,7 @@ button.sb-levels-arrow:hover:not(:disabled) {
 }
 
 button.sb-levels-arrow:focus-visible {
-  outline: 1px solid var(--sb-focus);
+  outline: 2px solid var(--sb-focus);
 }
 
 .sb-levels-filter {
@@ -8370,7 +8372,7 @@ button.sb-levels-arrow:focus-visible {
 }
 
 .sb-levels-filter:focus-visible {
-  outline: 1px solid var(--sb-focus);
+  outline: 2px solid var(--sb-focus);
 }
 
 .sb-levels-about {
@@ -8386,7 +8388,7 @@ button.sb-levels-arrow:focus-visible {
 }
 
 .sb-levels-row .sb-levels-folder {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .sb-levels-group .sb-levels-folder {
@@ -8422,7 +8424,7 @@ button.sb-levels-arrow:focus-visible {
 }
 
 .sb-levels-select:focus-visible {
-  outline: 1px solid var(--sb-focus);
+  outline: 2px solid var(--sb-focus);
   outline-offset: 1px;
 }
 
@@ -8435,6 +8437,27 @@ button.sb-levels-arrow:focus-visible {
   cursor: default;
 }
 
+.sb-dialog-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.sb-dialog-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  cursor: pointer;
+}
+
+.sb-dialog-check.is-quiet {
+  margin-top: var(--space-12);
+  color: var(--sb-muted);
+}
+
 .sb-dialog-field {
   display: flex;
   flex-direction: column;
@@ -8444,7 +8467,7 @@ button.sb-levels-arrow:focus-visible {
 
 .sb-dialog-label {
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--sb-muted);
 }
 
@@ -8464,7 +8487,7 @@ button.sb-levels-arrow:focus-visible {
 }
 
 .sb-dialog-textarea:focus {
-  outline: 1px solid var(--sb-focus);
+  outline: 2px solid var(--sb-focus);
   border-color: var(--sb-focus);
 }
 
@@ -8498,10 +8521,6 @@ button.sb-levels-arrow:focus-visible {
   padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4);
   max-width: calc(100% - 2 * var(--space-16));
   box-sizing: border-box;
-  background: var(--sb-popover-bg);
-  border: 1px solid var(--sb-popover-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--sb-shadow-lg);
 }
 
 .sb-root.sb-docked.sb-docked-open .sb-find-bar,

@@ -175,11 +175,6 @@ img.sb-review-noted,
 
 .sb-review-tray,
 .sb-review-composer {
-  background: var(--sb-surface);
-  color: var(--sb-fg);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--sb-shadow-lg);
   font-size: var(--text-sm);
   box-sizing: border-box;
 }
@@ -244,7 +239,7 @@ img.sb-review-noted,
 .sb-review-copied-text > summary {
   position: sticky;
   top: 0;
-  background: var(--sb-surface);
+  background: var(--sb-pop-bg);
   padding: var(--space-4) var(--space-12) var(--space-8);
   color: var(--sb-muted);
   font-size: var(--text-xs);
