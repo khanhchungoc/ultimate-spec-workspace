@@ -270,8 +270,39 @@ test.describe('@web spec board', () => {
     await expect(rail.locator('i')).toHaveCount(6);
     await expect(rail.locator('i').first()).toHaveClass(/is-current/);
     const text = page.locator('#sb-doc h1');
-    const before = (await text.boundingBox())!.x;
+    let before = 0;
+    // The rail stands between the text and the scroll bar, and the list opens to the left of it.
+    const besideScrollbar = async () => {
+      const railBox = (await rail.boundingBox())!;
+      const barBox = (await page.locator('.sb-main-scrollbar').boundingBox())!;
+      return Math.round(barBox.x - (railBox.x + railBox.width));
+    };
+    await expect(page.locator('#sb-right-panel')).toBeVisible();
+    await expect.poll(besideScrollbar).toBe(2);
+    // The side panel can be made narrow, and the rail follows its edge.
+    const handle = (await page.locator('.sb-right-panel-resizer').boundingBox())!;
+    await page.mouse.move(handle.x + 2, 400);
+    await page.mouse.down();
+    await page.mouse.move(1270, 400, { steps: 5 });
+    await page.mouse.up();
+    expect((await page.locator('#sb-right-panel').boundingBox())!.width).toBe(180);
+    await expect.poll(besideScrollbar).toBe(2);
+    // In a narrow window the panel covers the page, so the dots hide while it is open.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 800, height: size.height });
+    await expect(rail).toBeVisible();
+    await page.locator('#sb-right-panel-btn').click();
+    await expect(rail).toBeHidden();
+    await page.setViewportSize(size);
+    await expect(rail).toBeVisible();
+    await page.locator('#sb-right-panel-btn').click();
+    await expect(page.locator('#sb-right-panel')).toBeHidden();
+    await expect.poll(besideScrollbar).toBe(2);
+    before = (await text.boundingBox())!.x;
     await rail.hover();
+    await expect(rail).toHaveAttribute('aria-expanded', 'true');
+    const listBox = (await outline.locator('.sb-dots-panel').boundingBox())!;
+    expect(listBox.x + listBox.width).toBeLessThanOrEqual((await rail.boundingBox())!.x + 9);
     await expect(outline.getByRole('listitem')).toHaveText(['Guide', 'One', 'Deep', 'Deeper', 'Two', 'Three']);
     expect((await text.boundingBox())!.x).toBe(before);
     await expect(outline.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Has visuals' }) })).toHaveText(['Two']);
@@ -279,7 +310,7 @@ test.describe('@web spec board', () => {
     await expect(outline.locator('[aria-current="location"]')).toHaveText('Two');
     await expect(rail.locator('i.is-current')).toHaveCount(1);
     await expect(rail.locator('i').nth(4)).toHaveClass(/is-current/);
-    await page.mouse.move(900, 400);
+    await page.mouse.move(500, 400);
     await expect(rail).toHaveAttribute('aria-expanded', 'false');
 
     await rail.focus();

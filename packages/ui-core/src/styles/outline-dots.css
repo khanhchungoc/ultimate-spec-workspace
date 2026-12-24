@@ -1,8 +1,9 @@
-/* Outline of the open document: dots at its left edge, and a list that slides out over the text. */
+/* Outline of the open document: dots beside the page scrollbar, and a list that slides out to the left over the text. */
 .sb-dots {
   position: fixed;
   top: var(--sb-dots-top, 44px);
-  left: var(--sb-dots-left, 0);
+  /* 10px scrollbar, 2px gap, then the 15px rail. */
+  left: calc(var(--sb-dots-right, 100vw) - 27px);
   height: var(--sb-dots-height, 0);
   z-index: calc(var(--sb-z-sticky) - 6);
   display: flex;
@@ -59,11 +60,11 @@
 
 .sb-dots-panel {
   position: absolute;
-  left: 15px;
+  right: 15px;
   box-sizing: border-box;
   width: max-content;
   min-width: 180px;
-  max-width: min(320px, calc(100vw - 48px));
+  max-width: min(320px, calc(var(--sb-dots-right, 100vw) - 48px));
   max-height: calc(100% - var(--space-16));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -75,7 +76,7 @@
   box-shadow: var(--sb-pop-shadow);
   visibility: hidden;
   opacity: 0;
-  transform: translateX(-8px);
+  transform: translateX(8px);
   transition: transform var(--dur-fast) var(--curve-out), opacity var(--dur-fast) var(--curve-out), visibility 0s var(--dur-fast);
 }
 

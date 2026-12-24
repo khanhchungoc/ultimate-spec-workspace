@@ -2,8 +2,8 @@ import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { iconSvg } from './icons.ts';
 
 /**
- * Outline of the open document: one dot per heading at the left edge. The dots show the place in
- * the document. The list of headings slides out over the text on hover, click or keyboard focus.
+ * Outline of the open document: one dot per heading beside the page scrollbar. The dots show the place in
+ * the document. The list of headings slides out to the left over the text on hover, click or keyboard focus.
  */
 
 /** Deepest heading in the outline. */
@@ -13,7 +13,7 @@ const FEW_DOTS_DEPTH = 2;
 /** Room for one dot, in px. */
 const DOT_PITCH = 14;
 const DOT_PITCH_MIN = 9;
-const OPEN_DELAY_MS = 80;
+const OPEN_DELAY_MS = 100;
 const CLOSE_DELAY_MS = 220;
 const VISUAL_ICON = `<span class="sb-dots-visual" role="img" aria-label="Has visuals" title="This section has a wireframe, diagram or image">${iconSvg('diagram', 14)}</span>`;
 
@@ -57,8 +57,8 @@ export function dotFor(headings: readonly OutlineHeading[], shown: readonly Outl
 export interface OutlineDots {
   setHeadings(headings: readonly OutlineHeading[]): void;
   setPlace(place: OutlinePlace): void;
-  /** Where the rail goes, in px of the window. */
-  layout(box: { top: number; left: number; height: number }): void;
+  /** Where the rail goes, in px of the window. "right" is the right edge of the page area, scrollbar included. */
+  layout(box: { top: number; right: number; height: number }): void;
   /** False hides it, for example in the source view. */
   setEnabled(on: boolean): void;
 }
@@ -197,7 +197,7 @@ export function createOutlineDots(el: HTMLElement, onOpen: (id: string) => void)
     },
     layout(box) {
       el.style.setProperty('--sb-dots-top', `${box.top}px`);
-      el.style.setProperty('--sb-dots-left', `${box.left}px`);
+      el.style.setProperty('--sb-dots-right', `${box.right}px`);
       el.style.setProperty('--sb-dots-height', `${box.height}px`);
       if (Math.abs(box.height - height) < 1) return;
       height = box.height;

@@ -19,7 +19,7 @@ Status: phases 1 to 5 are built. Phase 6 (YAML, TOML, and JSON status files) is 
 | Specs section | A permanent section at the bottom of the sidebar replaces the **Files / Specs** switch. The user can fold and resize it. It always shows, also in a repo without specs, and it starts open. If the user folds it, it stays folded. |
 | Default content | All specs in the repo. A picked folder narrows it. One click returns to all specs. |
 | Board | The board in the main area follows the picked folder. Children in other folders that link to its items still appear. |
-| Outline | It leaves the sidebar. Dots at the left edge of the open file replace it. |
+| Outline | It leaves the sidebar. Dots beside the scroll bar of the open file replace it. |
 | Folder split | It is not available while the Specs section is open and has specs. An empty Specs section does not block it. |
 | Folder menu | **Open as Specs** appears if the folder has clear specs or weak clues. A folder with Markdown files but no clues shows **Set Up as Specs…**. A folder without Markdown files shows no option. |
 | Unsure detection | Clear specs open directly. With weak clues only, the app asks which subfolders are epics, features, or stories. |
@@ -286,7 +286,7 @@ The scenarios of this phase give the expected result, and the speed limits of ph
 
 ### Outline
 
-- The file list has no Outline section. Dots at the left edge of the open file show the headings. See **Outline** in [spec-board-spec.md](spec-board-spec.md).
+- The file list has no Outline section. Dots beside the scroll bar of the open file show the headings. See **Outline** in [spec-board-spec.md](spec-board-spec.md).
 - This replaces the first version of this plan, which put the Outline at the top of **File info**.
 
 ### Open as Specs
@@ -397,7 +397,7 @@ One small table describes the frameworks. No framework gets its own code.
 |---|---|
 | New rules create false cards | Two clues are necessary for weak names. Each rule has a test where it must not match. |
 | Users lose cards that they see today | Compare the demo workspace and a real repo before and after phase 2. Name the `features/` change in the release notes. |
-| Users miss the Outline | The dots are always at the left edge of the file. Check narrow panes. |
+| Users miss the Outline | The dots are always beside the scroll bar of the file. Check narrow panes. |
 | More rules make detection slower | Run the speed test in each phase. |
 | An ignored spec folder with an unusual name is not found automatically | The user can right-click it and select **Look for Specs** (phase 4). |
 | VS Code runs detection two times: in the sidebar and in the page | Not solved in this plan. Phase 1 makes each run shorter. |
