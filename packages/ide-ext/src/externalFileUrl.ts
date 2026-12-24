@@ -42,7 +42,10 @@ export const SAFE_EXTERNAL_EXTENSIONS = new Set([
   '.markdown',
 ]);
 
-/** Office files that can run code when opened: never opened from a `file:` link. */
+/**
+ * Office files that can run code when opened: never opened from a `file:` link, and asked about
+ * first elsewhere (see checkExternalOpen).
+ */
 export const MACRO_EXTENSIONS = new Set([
   '.xlsm',
   '.xlsb',
@@ -56,6 +59,33 @@ export const MACRO_EXTENSIONS = new Set([
   '.ppsm',
   '.sldm',
 ]);
+
+const blockedTypeError = (baseName: string, ext: string) =>
+  `Blocked opening "${baseName}" externally: unsupported or unsafe file type (${ext || 'no extension'})`;
+
+export type ExternalOpenCheck = { ok: true; question: string | null } | { ok: false; error: string };
+
+/**
+ * The rule for every file the extension hands to the OS. `question` is what to ask the user
+ * first, if anything. `realPath` is where the file really is, because the app that opens a link
+ * gets the file behind it.
+ */
+export function checkExternalOpen(
+  fsPath: string,
+  opts: { realPath?: string; outsideWorkspace?: boolean } = {}
+): ExternalOpenCheck {
+  const extOf = (p: string) => path.extname(p).toLowerCase();
+  const baseName = path.basename(fsPath);
+  if (!SAFE_EXTERNAL_EXTENSIONS.has(extOf(fsPath))) {
+    return { ok: false, error: blockedTypeError(baseName, extOf(fsPath)) };
+  }
+  const reasons: string[] = [];
+  if ([fsPath, opts.realPath ?? fsPath].some((p) => MACRO_EXTENSIONS.has(extOf(p)))) {
+    reasons.push('It can contain macros, which run code on your computer.');
+  }
+  if (opts.outsideWorkspace) reasons.push('It is outside the workspace.');
+  return { ok: true, question: reasons.length ? `Open ${baseName}? ${reasons.join(' ')}` : null };
+}
 
 export type SafeLocalFileUrlResult =
   | { ok: true; fsPath: string; ext: string }
@@ -106,10 +136,7 @@ export function resolveSafeLocalFileUrl(
   const ext = pathApi.extname(fsPath).toLowerCase();
   const baseName = pathApi.basename(fsPath) || fsPath;
   if (!SAFE_EXTERNAL_EXTENSIONS.has(ext) || MACRO_EXTENSIONS.has(ext)) {
-    return {
-      ok: false,
-      error: `Blocked opening "${baseName}" externally: unsupported or unsafe file type (${ext || 'no extension'})`,
-    };
+    return { ok: false, error: blockedTypeError(baseName, ext) };
   }
 
   return { ok: true, fsPath, ext };
