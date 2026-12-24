@@ -2119,7 +2119,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     accessHistoryBtnEl.setAttribute('aria-pressed', session.activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
   }
 
-
   function resolveEffectiveTheme(): 'light' | 'dark' {
     return resolveRootTheme(session.settings, ideTheme);
   }
@@ -2867,16 +2866,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       };
     },
   });
-
-
-
-
-
-
-
-
-
-
 
   function positionSettingsSubmenu() {
     if (settingsSubmenuEl.hidden) return;
