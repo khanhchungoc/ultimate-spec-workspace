@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+- The back and forward buttons on a mouse now work in every spec tab, on the board, and in the preview sheet.
+- The spec browser button at the top right of an editor now opens the file in a new tab. Before, it could replace the file in another spec tab. If a spec tab already shows the file, you go to that tab.
+- Spec board: a middle-click or Ctrl+click (Cmd+click on a Mac) opens a card, row or epic in a new tab. A right-click shows **Open in New Tab** and **Copy Path**. A click on a story in the sidebar opens it in the tab of the board, if there is one, so Back returns to the board.
+- An open spec now shows its path above the text, such as "All specs / Room booking / Pick a date". A file with several stories shows its file name last. Click an item to open its board. This bar replaces the bar with the headings, and it no longer covers text.
+- Outline: dots at the left edge of a Markdown file show the headings (H1 to H4) and your place in the file. Point at the dots to see the outline over the text, and click a heading to go there. This replaces the Outline section below the file list.
+- Specs sidebar: each item now has one line. The count of closed stories moved to the hover hint, and a long ID shows only its last part.
+- Spec board: the List view has more room for names, and the state icon of a story is in the Status column. A click on an epic opens its board. The title of an epic has the heading color and an icon that shows that it opens the file.
+- A jump to a heading now stops directly below the top bar. Before, it stopped too low in VS Code and in the browser version.
 - Sidebar: files and specs now show together. A **Specs** section below the files replaces the **Files / Specs** switch. You can fold it, and drag it up to the full height. In a folder without specs, **Set up specs…** lets you say which folders hold epics, features, or stories.
 - Folder menu: **Open as Specs** shows only the specs of that folder, in the sidebar and on the board. If the app is not sure, it asks what each folder holds. **Change levels…** corrects a wrong result. You can bookmark a folder as specs.
-- Outline: it moved from the file sidebar to the top of **File info** in the right panel.
 - Spec board: it now finds stories and epics inside one file, such as a Spec Kit spec or a BMAD epics file. It also finds OpenSpec, Superpowers, Agent OS, Conductor, GSD, and Backlog.md items, and bugs, spikes, and tasks with a type label.
 - Spec board: large repos load faster. In VS Code, the board also reads known spec folders that Git ignores, such as `_bmad-output` and `.planning`.
 - Spec board: a file in a `features` folder that has only a title and normal text is no longer a card. To bring it back, use **Open as Specs…** or **Change levels…**.
@@ -12,8 +19,9 @@
 - Demos: the web app has a sample project for BMAD, OpenSpec, Spec Kit, Kiro, AI-DLC, Superpowers, GSD, and Backlog.md. The links are in the README.
 - Spec board: new and changed specs now have the same marks as in the file list, on cards, rows, and in the List view. A dot on an epic shows that something below it changed, so you also see it when the row is closed. A deleted story stays for five seconds, crossed out in red, and then fades away. A moved file does not show as deleted.
 - Spec board: a picture icon with a count shows which specs have wireframes, diagrams or images. A click shows them all in one preview, without opening the spec. This includes ASCII wireframes and Mermaid diagrams in the text, and linked HTML pages, diagram files and images. If a linked wireframe changes, the icon shows it in VS Code.
-- An open spec lists its wireframes, diagrams and images by name at the top. A click previews a linked file, or goes to the place in the text.
-- Browser version: the text in the Outline list is no longer cut off at the bottom, and spec paragraphs have the normal text color instead of grey.
+- The line with the names of the wireframes, diagrams and images above an open spec is gone, so the text starts higher. In the outline, a small diagram icon now marks each heading that has one in its section.
+- If you close **Details** at the top of a file, it now stays closed in the next files.
+- Browser version: spec paragraphs have the normal text color instead of grey.
 - Spec board: stories are now in one row for each parent, and cards no longer repeat the epic name. The rows are the level below the item you opened. Rows with work in progress start open, and a click on a row title opens its board. The "same ID" icon now shows only for stories in the same epic.
 - Spec board: the board now also updates after an edit that you save in the app, and after a whole folder is replaced, for example by a Git branch switch. A background update keeps your place.
 - Spec board: a new **List** view next to **Board** shows epics, features and stories as rows that open in place, with status, priority, progress and dependencies. Your last view is saved for each workspace. Cards no longer run over the next column, and the epic icon has softer shapes.
@@ -45,7 +53,7 @@
 - Text files (`.txt`, `.log`, `.json`, `.yaml`, `.xml`) open in the spec browser in an editor: edit and Save, line numbers, fold / unfold sections, find, colour-coding, and a Format JSON button in the top bar. Select text with Cite for Chat on to add a note with its line numbers. If the file is in Git, changes since the last commit show as green / red lines.
 - File info now holds History as an accordion under File metadata; the separate History tab is gone. Both start expanded in the side panel; the File metadata copy shown inside the document starts collapsed.
 - Plain text files (`.txt`, `.log`, `.json`, `.yaml`) now open in the spec browser as a read-only text view, and in the file list and right-click menu.
-- Outline pane: bigger, brighter text and opens at a quarter of the window height. Folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
+- File list: folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
 - Hover or right-click a link to get a toolbar: for local links, Open in Tab, Quick Popup, Expand Below and Edit Link; for web links, Edit Link only. Click and middle-click work as before.
 - Inline `code` now uses your theme's editor colour for Markdown code (for example soft orange in Dark Modern) instead of the flat grey preformat colour.
 - Editor: clicking to the right of a numbered or bulleted item that has sub-points now puts the cursor at the end of its text, not next to the number.

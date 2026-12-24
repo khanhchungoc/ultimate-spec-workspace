@@ -1696,7 +1696,7 @@ function specsBrowser(tree: FileTreeNode[] | (() => FileTreeNode[]), texts: Reco
     listTree: async () => (typeof tree === 'function' ? tree() : tree),
     listDir: opts.listDir,
     nativeContextMenu: opts.nativeContextMenu,
-    open: (path) => calls.push(`open ${path}`),
+    open: (path, heading, options) => calls.push(`open ${path}${heading ? `#${heading}` : ''}${options?.inBoardTab ? ' in board tab' : ''}`),
     saveExpandedDirs: () => {},
     fileOp: async () => ({ paths: [] }),
     showNotice: (message) => calls.push(`notice ${message}`),
@@ -1783,7 +1783,7 @@ test('the section is open below the files; a row opens a board, the arrow a bran
   assert.equal(h.row('cart/s.us.md'), null, 'the row does not open the branch');
   h.click(epic().querySelector('.sb-tree-chevron')!);
   h.click(h.row('cart/s.us.md')!);
-  assert.deepEqual(h.calls, ['board cart/a.epic.md', 'open cart/s.us.md']);
+  assert.deepEqual(h.calls, ['board cart/a.epic.md', 'open cart/s.us.md in board tab']);
 
   h.browser.setActivePath('cart/s.us.md');
   assert.ok(h.row('cart/s.us.md')!.classes.has('active'));
@@ -1797,6 +1797,20 @@ test('the section is open below the files; a row opens a board, the arrow a bran
   assert.equal(epic().getAttribute('aria-expanded'), 'true');
   h.specTree.fire('keydown', { key: 'Enter', target: epic() });
   assert.equal(h.calls.at(-1), 'board cart/a.epic.md');
+});
+
+test('a story inside a file opens at its heading, in the tab of the board', async () => {
+  const h = specsBrowser([{ kind: 'file', name: 'backlog.md', path: 'backlog.md' }], {
+    'backlog.md': '# Backlog\n## Epic 1: Rooms\n### Story 1.1: Pick a date\n### Story 1.2: See free rooms\n',
+  });
+  await h.browser.reload();
+  await settle();
+  h.click(h.row('backlog.md#epic-1-rooms')!.querySelector('.sb-tree-chevron')!);
+  const story = h.specTree.querySelectorAll('[data-spec-story]').at(-1)!;
+  h.click(story);
+  const { specHeading } = story.dataset as Record<string, string>;
+  assert.match(specHeading, /see-free-rooms/);
+  assert.deepEqual(h.calls, [`open backlog.md#${specHeading} in board tab`]);
 });
 
 test('the section folds and keeps its saved fold and height', async () => {

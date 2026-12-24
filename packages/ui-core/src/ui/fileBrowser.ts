@@ -59,7 +59,6 @@ import {
   buildSpecTree,
   findSpecRows,
   isSpecPath,
-  specCountHtml,
   specFilterScore,
   specIconLevels,
   specLevelIconHtml,
@@ -102,12 +101,18 @@ export interface FileBrowserBookmarksHost extends BookmarksPaneHost {
   addBookmarkFromTree(relPath: string, kind: 'file' | 'dir', specs?: boolean): void;
 }
 
+export interface FileOpenOptions {
+  compareHead?: boolean;
+  /** A story of the Specs section: it opens in the tab of the spec board, if there is one. */
+  inBoardTab?: boolean;
+}
+
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
   /** One level of a `lazy` folder (dependency / build folder), read when it is opened. */
   listDir?(path: string): Promise<FileTreeNode[]>;
   /** Open a file, optionally at a heading. */
-  open(path: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
+  open(path: string, headingSlug: string | null, opts?: FileOpenOptions): void;
   /** Open the host IDE's native diff or merge editor for unsupported or conflicted files. */
   openNativeDiff?(path: string): Promise<void>;
   /** Uncommitted / staged / conflicted Git changes in the workspace. */
@@ -230,7 +235,6 @@ export interface FileBrowserController {
   openAsSpecs?(relPath: string): void;
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
-
 
 export function isMarkdownFile(filePath: string): boolean {
   return /\.(md|markdown)$/i.test(filePath);
@@ -551,11 +555,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const setSingleLineNames = (on: boolean) => {
     treeWrapEl.classList.toggle('is-single-line', on);
     splitPaneEl.classList.toggle('is-single-line', on);
-    specSection?.el.classList.toggle('is-single-line', on);
     namesToggleEl.setAttribute('aria-checked', String(on));
     syncMiddleTruncation(treeEl);
     if (splitShown()) syncMiddleTruncation(splitTreeEl);
-    if (specSection) syncMiddleTruncation(specSection.treeEl);
     updateSticky();
   };
   namesToggleEl.addEventListener('click', () => {
@@ -1546,7 +1548,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const actions = spec.target ? hoverActionsHtml(copyPathBtnHtml(spec.target.path, spec.target.isDir)) : '';
     const notes = file ? reviewCountHtml(file, false) + reviewAddBtnHtml(file) : '';
     const current = cls.split(' ').includes('active') ? ' aria-current="page"' : '';
-    return `<div class="sb-tree-item ${cls}${marker.cls}" role="button" tabindex="0"${current}${rowTitleAttr([spec.title])}${attrs}${specRowAttrs(spec)} style="--sb-depth:${depth}">${leadHtml}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter || undefined)}</span>${badgesHtml(actions + specCountHtml(spec) + notes + marker.html)}</div>`;
+    return `<div class="sb-tree-item ${cls}${marker.cls}" role="button" tabindex="0"${current}${rowTitleAttr([spec.title])}${attrs}${specRowAttrs(spec)} style="--sb-depth:${depth}">${leadHtml}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter || undefined)}</span>${badgesHtml(actions + notes + marker.html)}</div>`;
   }
 
   function renderTreeNode(
@@ -2980,7 +2982,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function activateSpecRow(row: HTMLElement, rawTarget: HTMLElement) {
     const { toggleDir, specKey, specPath, specStory, specHeading } = row.dataset;
     if (toggleDir && rawTarget.closest('.sb-tree-chevron')) toggleSpecNode(toggleDir);
-    else if (specStory && specPath) activateFile(specPath, specHeading ?? null);
+    else if (specStory && specPath) activateFile(specPath, specHeading ?? null, { inBoardTab: true });
     else {
       setBoardScope(specKey || ALL_SPECS);
       host.specs?.openBoard(specKey || ALL_SPECS);
@@ -3048,7 +3050,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     });
   }
 
-  function activateFile(filePath: string, headingSlug: string | null) {
+  function activateFile(filePath: string, headingSlug: string | null, opts?: FileOpenOptions) {
     // Opening clears its change marker, also for files shown outside the spec browser.
     fileActivity.markSeen(filePath);
     updateActivityUi();
@@ -3063,7 +3065,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         return;
       }
     }
-    host.open(filePath, headingSlug);
+    host.open(filePath, headingSlug, opts);
   }
 
   function setDirRowExpanded(rowEl: HTMLElement, expanded: boolean) {

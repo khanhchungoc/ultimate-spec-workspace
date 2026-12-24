@@ -364,9 +364,16 @@ export function createLinkActionController(
           }
         }
       };
+      const onMouseUp = (e: MouseEvent) => {
+        if (e.button !== 3 && e.button !== 4) return;
+        e.preventDefault();
+        step(e.button === 3 ? -1 : 1);
+      };
       doc.addEventListener('keydown', onKeyDown);
+      doc.addEventListener('mouseup', onMouseUp);
       modalCleanup = () => {
         doc.removeEventListener('keydown', onKeyDown);
+        doc.removeEventListener('mouseup', onMouseUp);
       };
 
       backdrop.addEventListener('click', (e) => {

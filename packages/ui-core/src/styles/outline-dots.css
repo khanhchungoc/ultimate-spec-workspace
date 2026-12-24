@@ -1,0 +1,133 @@
+/* Outline of the open document: dots at its left edge, and a list that slides out over the text. */
+.sb-dots {
+  position: fixed;
+  top: var(--sb-dots-top, 44px);
+  left: var(--sb-dots-left, 0);
+  height: var(--sb-dots-height, 0);
+  z-index: calc(var(--sb-z-sticky) - 6);
+  display: flex;
+  align-items: center;
+  /* Only the dots and the list take the pointer, not the empty edge above and below them. */
+  pointer-events: none;
+}
+
+.sb-dots[hidden] { display: none; }
+.sb-dots.is-open { z-index: calc(var(--sb-z-sticky) + 1); }
+
+.sb-dots-rail {
+  appearance: none;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 15px;
+  max-height: 100%;
+  padding: var(--space-8) 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+}
+
+.sb-dots-rail:hover,
+.sb-dots.is-open .sb-dots-rail { background: var(--sb-action-hover); }
+.sb-dots-rail:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: -2px; }
+
+.sb-dots-rail > i {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: var(--sb-dot-pitch, 14px);
+}
+
+/* The place on screen has a color and a size, so it does not depend on the color alone. */
+.sb-dots-rail > i::before {
+  content: '';
+  box-sizing: border-box;
+  width: var(--sb-dot, 4px);
+  height: var(--sb-dot, 4px);
+  border-radius: 50%;
+  background: var(--sb-muted);
+  opacity: 0.5;
+  transition: background-color var(--dur-fast) var(--curve-out), opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-dots-rail > i:is([data-depth="1"], [data-depth="2"]) { --sb-dot: 6px; }
+.sb-dots-rail > i.is-visible::before { background: var(--sb-accent); opacity: 0.6; }
+.sb-dots-rail > i.is-current { --sb-dot: 9px; }
+.sb-dots-rail > i.is-current::before { background: var(--sb-accent); opacity: 1; }
+
+.sb-dots-panel {
+  position: absolute;
+  left: 15px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - 48px));
+  max-height: calc(100% - var(--space-16));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: var(--space-4);
+  border: 1px solid var(--sb-popover-border);
+  border-radius: var(--radius-md);
+  background: var(--sb-pop-bg);
+  box-shadow: var(--sb-pop-shadow);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-8px);
+  transition: transform var(--dur-fast) var(--curve-out), opacity var(--dur-fast) var(--curve-out), visibility 0s var(--dur-fast);
+}
+
+.sb-dots.is-open .sb-dots-panel {
+  pointer-events: auto;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.sb-dots-panel ul { margin: 0; padding: 0; list-style: none; }
+
+.sb-dots-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--sb-level) * var(--space-12));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-family: var(--sb-font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-dots-item > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-dots-visual { display: flex; flex: none; color: var(--sb-muted); }
+
+.sb-dots-item.is-visible { color: var(--sb-fg); }
+.sb-dots-item.is-current { color: var(--sb-accent); font-weight: var(--weight-semibold); }
+.sb-dots-item:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
+.sb-dots-item:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: -2px; }
+
+@media (pointer: coarse) {
+  .sb-dots-item { min-height: 44px; }
+}
+
+@media print {
+  .sb-dots { display: none; }
+}

@@ -59,9 +59,6 @@ export interface UserSettings {
   detailsCollapsed?: boolean;
   rawFrontmatter?: boolean;
   expandedDirs?: string[];
-  /** Outline pane under the file list: open (default) or folded, and its height in px. */
-  outlineOpen?: boolean;
-  outlineHeight?: number;
   /** Bookmarks & navigation state. */
   bookmarks?: Bookmark[];
   bookmarkFolders?: BookmarkFolder[];
@@ -243,10 +240,6 @@ export interface StorageCapabilities {
   /** The host shows the open file's path itself (VS Code's tab and breadcrumbs): the toolbar leaves it out. */
   hostShowsFilePath?: boolean;
   /**
-   * The host hides the viewer's sticky heading breadcrumb bar (VS Code extension). The toolbar stays.
-   */
-  hideHeadingBreadcrumbs?: boolean;
-  /**
    * The host can open a file in a text editor (VS Code). Without it, HTML pages offer an in-page
    * "View source" instead, since a web page cannot start programs on the computer.
    */
@@ -310,6 +303,8 @@ export interface BootstrapData {
   initialHeading: string | null;
   initialFileText?: string;
   initialReviewedCopy?: string | null;
+  /** Board that Back opens, if this tab took the place of the tab with the board. */
+  backBoard?: string;
   canSendToChat?: boolean;
 }
 
@@ -354,8 +349,13 @@ export interface StorageAdapter {
   getFileInfo?(relativePath: string, docRelativePath?: string): Promise<FileMetadata>;
   openExternal?(relativePath: string, docRelativePath?: string): Promise<void>;
   saveFile(relativePath: string, content: string): Promise<void>;
-  /** `opts` says where to land when the host shows the file in another tab instead of this one. */
-  openFile(relativePath: string, opts?: { headingSlug?: string | null; line?: number }): Promise<void>;
+  /**
+   * '' means that no file is open. `headingSlug` and `line` say where to land when the host shows the
+   * file in another tab instead of this one. `boardScope` is the board that the tab shows now ('' as
+   * the path), or showed before this file.
+   */
+  openFile(relativePath: string, opts?: { headingSlug?: string | null; line?: number; boardScope?: string }): Promise<void>;
+  /** With `BOARD_VIEW_PATH`, opens a spec board, and `headingSlug` is its scope. */
   openInNewTab?(
     relativePath: string,
     headingSlug?: string | null,

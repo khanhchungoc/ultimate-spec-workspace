@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, matchesSpec, shortenIds, sortSpecs,
+  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, matchesSpec, shortenIds, sortSpecs, specFilePath,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
@@ -24,6 +24,15 @@ test('shortens long IDs to the shortest unique ending, and keeps short ones', ()
   assert.deepEqual([...shortenIds(['ep-00-lib-002', 'ep-00-web-002']).values()], ['lib-002', 'web-002']);
   assert.deepEqual([...shortenIds(['EP-1', 'EP-2']).values()], ['EP-1', 'EP-2']);
   assert.deepEqual([...shortenIds(['', 'ep-00-lib-001', 'ep-00-lib-001']).values()], ['001']);
+});
+
+test('rows show only the last part of a long ID, and links show more if two items end the same', () => {
+  assert.deepEqual([...lastIdParts(['ep-00-lib-002', 'ep-00-web-002']).values()], ['002', '002']);
+  assert.deepEqual([...lastIdParts(['EP-1', 'US-12', '']).values()], ['EP-1', 'US-12']);
+  const m = model(...['ep-00-lib-002', 'ep-00-web-002', 'ep-00-web-003'].map((id) => file(`epics/${id}/x.epic.md`, { id, type: 'epic', title: id })));
+  assert.deepEqual([...m.shortIds.values()], ['002', '002', '003']);
+  assert.deepEqual([...m.linkIds.values()], ['lib-002', 'web-002', '003']);
+  assert.deepEqual(sortSpecs(m, [...m.items.values()].reverse(), 'id').map((s) => s.id), ['ep-00-lib-002', 'ep-00-web-002', 'ep-00-web-003']);
 });
 
 test('counts stories at any depth and keeps loose items in groups', () => {
@@ -95,7 +104,7 @@ test('sidebar rows: synthetic paths, counts, state icons and escaped text', () =
   const [all, first] = buildSpecTree(m);
   assert.equal(all.spec.key, ALL_SPECS);
   assert.ok(isSpecPath(first.path) && first.path !== epic.path);
-  assert.equal(first.spec.count, '1/2');
+  assert.equal(first.spec.title, 'EP-1 · Booking · 1 of 2 closed');
   assert.deepEqual(first.children!.map((c) => (c as typeof first).spec.icon.name), ['state-closed', 'state-open']);
   const row = (first.children![0] as typeof first).spec;
   assert.ok(specRowLeadHtml({ ...row, id: '<i>' }, null).includes('&lt;i&gt;'));
@@ -186,6 +195,19 @@ test('items inside a file: one change mark, on the top item; no duplicate IDs ac
   const spec = (n: number): SpecFile => ({ path: `specs/00${n}-a/spec.md`, text: '### User Story 1 - A\n' });
   assert.equal(model(spec(1), spec(2)).duplicates.size, 0);
   assert.equal(model(backlog('## Story 1.1: A\n## Story 1.1: B\n')).duplicates.size, 2);
+});
+
+test('the path above an open file: its parents, or what all items inside it share', () => {
+  const path = (m: ReturnType<typeof model>, file: string) => specFilePath(m, file).map((entry) => entry.title);
+  const m = model(epic, story(1));
+  assert.deepEqual(path(m, 'stories/s1.us.md'), ['All specs', 'Booking', 'Story 1']);
+  assert.equal(specFilePath(m, 'stories/s1.us.md').at(-1)!.scope, null, 'a story has no board');
+  assert.equal(specFilePath(m, epic.path).at(-1)!.scope, epic.path);
+  assert.deepEqual(specFilePath(m, 'README.md'), []);
+
+  const many = model({ path: 'docs/backlog.md', text: '# Backlog\n## Epic 1: Rooms\n### Story 1.1: A\n## Epic 2: Pay\n### Story 2.1: B\n' });
+  assert.equal(many.items.size, 4);
+  assert.deepEqual(path(many, 'docs/backlog.md'), ['All specs', 'backlog.md'], 'no single epic stands for the file');
 });
 
 test('a renamed or removed heading does not fade; a deleted file does', () => {

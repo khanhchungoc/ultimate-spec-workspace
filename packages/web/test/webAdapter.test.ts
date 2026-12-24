@@ -112,6 +112,8 @@ test('opening a file updates the page address; new tabs only for viewable files'
   await adapter.openInNewTab!('brief.docx', null, 'docs/a.md');
   assert.deepEqual(calls.tabs, [['docs/b.md', 'intro'], ['docs/brief.docx', null]]);
   assert.deepEqual(calls.raw, []);
+  await adapter.openInNewTab!('__sb_board__', 'epics/a.epic.md');
+  assert.deepEqual(calls.tabs.at(-1), ['__sb_board__', 'epics/a.epic.md'], 'a board is not a file');
 });
 
 test('file and heading from the page address open first, heading only once', async () => {

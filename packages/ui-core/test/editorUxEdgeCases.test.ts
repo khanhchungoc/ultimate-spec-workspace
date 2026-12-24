@@ -719,7 +719,7 @@ test('positionFloatingToolbar and ActionBar positionFloatingBox flip below stick
     stickyToolbar.setRect({ top: 0, bottom: 44, left: 0, right: 1024, width: 1024, height: 44 });
 
     const breadcrumbs = doc.createElement('nav');
-    breadcrumbs.className = 'sb-heading-breadcrumbs';
+    breadcrumbs.className = 'sb-spec-path';
     breadcrumbs.setRect({ top: 44, bottom: 74, left: 0, right: 1024, width: 1024, height: 30 });
 
     const blockEl = doc.createElement('p');

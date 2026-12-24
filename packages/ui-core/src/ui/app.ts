@@ -213,11 +213,13 @@ import {
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
+import { wantsNewTab } from './contextMenu.ts';
+import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
 import { createSpecSource } from '../specSource.ts';
-import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
 import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
 import { collectTreeFilePaths } from './fileActivity.ts';
@@ -305,7 +307,6 @@ import {
   type ViewState,
 } from './viewState.ts';
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
-import { createOutlinePane, extractHeadingsUpToH3 } from './outlinePane.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
 import { findSpecVisuals, visualsMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
@@ -643,8 +644,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   };
   /** Browser layout: the file list is a full-height left panel (`drawerPinned` = panel shown, default open). */
   const dockedPanel = adapter.capabilities.dockedFilePanel === true;
-  // The host (VS Code) draws its own heading bar or wants none; the viewer then skips its sticky heading trail.
-  const hideHeadingBar = adapter.capabilities.hideHeadingBreadcrumbs === true;
   /** VS Code: the host's own "Spec Files" sidebar replaces the in-viewer drawer entirely. */
   const hostFileList = adapter.capabilities.sidebarFileBrowser === true;
   let drawerPinned = dockedPanel;
@@ -684,14 +683,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let rawFrontmatter = false;
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
-  /** Lives across rebuilds of the right panel, which keeps its fold state and current heading. */
-  const outlinePane = createOutlinePane(document, {
-    open: (slug) => scrollToHeadingSlug(slug),
-    save: (state) => {
-      settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
-      void adapter.saveSettings(settings);
-    },
-  });
   let activeCommentsHostEl: HTMLElement | null = null;
   let activeFileMeta: FileMetadata | null = null;
   let activeFileMetaPath = '';
@@ -720,7 +711,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let pendingHeadingSlug: string | null = null;
 
   container.innerHTML = `
-    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}${hideHeadingBar ? ' sb-no-heading-breadcrumbs' : ''}" data-font-size="medium">
+    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}" data-font-size="medium">
       <div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" ${dockedPanel ? 'aria-pressed="false" aria-label="Toggle side panel" title="Toggle side panel (Ctrl+B)"' : 'aria-label="Files" title="Files (Ctrl+B)"'}${hostFileList ? ' hidden' : ''}>${iconSvg(dockedPanel ? 'panel-left' : 'files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
@@ -883,13 +874,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       </div>
       <div id="sb-conflict-host"></div>
       <div id="sb-notice-host"></div>
-      <nav class="sb-heading-breadcrumbs" id="sb-heading-breadcrumbs" aria-label="Heading breadcrumbs" hidden>
-        <div class="sb-heading-breadcrumbs-inner"></div>
+      <nav class="sb-spec-path" id="sb-spec-path" aria-label="Spec path" hidden>
+        <div class="sb-spec-path-inner"></div>
       </nav>
       <div class="sb-main-layout" id="sb-main-layout">
         <div class="sb-doc" id="sb-doc"></div>
         <aside class="sb-right-panel" id="sb-right-panel" aria-label="File info and comments" hidden></aside>
       </div>
+      <nav id="sb-dots" hidden></nav>
       <div class="sb-main-scrollbar sb-overlay-scrollbar" aria-hidden="true" hidden><div class="sb-main-scrollbar-thumb sb-overlay-scrollbar-thumb"></div></div>
     </div>
   `;
@@ -1228,6 +1220,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadFile(BOARD_VIEW_PATH, scope);
   }
 
+  const openBoardInNewTab = adapter.openInNewTab
+    ? (scope: string) => void adapter.openInNewTab!(BOARD_VIEW_PATH, scope)
+    : undefined;
+
   function destroyBoardPage() {
     if (!activeBoardPage) return;
     savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
@@ -1278,6 +1274,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
           },
           openScope: openBoardView,
+          openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
+          openScopeInNewTab: openBoardInNewTab,
+          copyPath: (path) => void adapter.copyToClipboard(path, path),
           onSortChange: (specSort) => saveSpecSetting({ specSort }),
           onViewChange: (specView) => saveSpecSetting({ specView }),
         },
@@ -1297,8 +1296,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleStickyUpdate();
   }
 
-  /** The Board needs the specs, and Home needs to know if there are any. */
-  const showsSpecs = () => activePath === BOARD_VIEW_PATH || !activePath;
+  /** The Board and the path of an open spec need the specs. Home needs to know if there are any. */
+  const showsSpecs = () =>
+    activePath === BOARD_VIEW_PATH || !activePath || isMarkdownFile(activePath);
 
   function showCurrentSpecs() {
     if (!specSource) return;
@@ -1314,7 +1314,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function refreshSpecs() {
-    if (!specSource || treeStale || !showsSpecs()) return;
+    // Before the first file list, an empty result would look like "the item on the board is gone".
+    if (!specSource || treeStale || !lastTreeFetchMs || !showsSpecs()) return;
     const seq = ++boardSeq;
     let items: SpecItem[];
     try {
@@ -1363,6 +1364,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (boardScope !== ALL_SPECS && !boardModel.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
+    scheduleStickyUpdate();
     updateNavUi();
   }
 
@@ -2234,10 +2236,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
-  const breadcrumbsEl = container.querySelector('#sb-heading-breadcrumbs') as HTMLElement;
-  const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
+  const breadcrumbsEl = container.querySelector('#sb-spec-path') as HTMLElement;
+  const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-spec-path-inner') as HTMLElement;
   const mainLayoutEl = container.querySelector('#sb-main-layout') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
+  const outlineDots = createOutlineDots(container.querySelector('#sb-dots') as HTMLElement, (blockId) => {
+    const target = docEl.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
+    if (!target) return;
+    revealIfSectionHidden(target);
+    scrollHeadingIntoView(target);
+  });
   const mainScrollbarEl = rootEl.querySelector('.sb-main-scrollbar') as HTMLElement;
   const mainScrollbarThumbEl = rootEl.querySelector('.sb-main-scrollbar-thumb') as HTMLElement;
   const containerCs = typeof getComputedStyle === 'function' ? getComputedStyle(container) : null;
@@ -2651,8 +2659,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       rawFrontmatter: s.rawFrontmatter ?? settings.rawFrontmatter,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
-      outlineOpen: s.outlineOpen ?? settings.outlineOpen,
-      outlineHeight: s.outlineHeight ?? settings.outlineHeight,
       bookmarks: s.bookmarks ?? settings.bookmarks,
       bookmarkFolders: s.bookmarkFolders ?? settings.bookmarkFolders,
       recentBookmarks: s.recentBookmarks ?? settings.recentBookmarks,
@@ -2672,7 +2678,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
     if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
     fileBrowser.setHiddenPaths?.(settings.hiddenPaths);
-    outlinePane.setState({ open: settings.outlineOpen, height: settings.outlineHeight });
     fileBrowser.setBrowseState?.({
       browseDir: settings.browseDir,
       splitBrowseDir: settings.splitBrowseDir,
@@ -2972,10 +2977,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function currentJumpOffset(): number {
     const toolbarH = toolbarEl.getBoundingClientRect().height;
-    const breadcrumbH = hideHeadingBar
-      ? 0
-      : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
-    return computeHeadingJumpOffsets(toolbarH, breadcrumbH, !hideHeadingBar).jumpOffset;
+    const barH = breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
+    return computeHeadingJumpOffsets(toolbarH, barH, !breadcrumbsEl.hidden).jumpOffset;
   }
 
   function computeJumpTargetTop(
@@ -2997,7 +3000,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       align: 'start',
       expiresAt: Date.now() + 1500,
     };
-    target.style.scrollMarginTop = `${jumpOffset}px`;
+    // The scroll padding of the page counts too, so only the rest goes on the heading.
+    const pagePadding = isContainerScroller ? 0 : headingJumpOffset(!breadcrumbsEl.hidden);
+    target.style.scrollMarginTop = `${Math.max(0, jumpOffset - pagePadding)}px`;
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     scheduleStickyUpdate();
   }
@@ -3703,10 +3708,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       lastReportedDirty = false;
       adapter.dirtyStateChanged?.(leaving);
     }
+    const fromBoard = activePath === BOARD_VIEW_PATH ? boardScope : undefined;
     activePath = relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
     if (relPath !== BOARD_VIEW_PATH) destroyBoardPage();
+    // Now, so that the bar does not move the page after its scroll place is set.
+    renderSpecPath();
     fileBrowser.setActivePath(relPath);
+    if (isMarkdownFile(relPath)) showCurrentSpecs();
     editingBlockId = null;
     activeEditor = null;
     activeEditorDirty = false;
@@ -3756,7 +3765,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         window.scrollTo(0, 0);
       }
       // No file is open now: the host forgets the last one, so a click on it opens it again.
-      if (!relPath || isBoard) void adapter.openFile('').catch(() => {});
+      if (!relPath || isBoard) void adapter.openFile('', isBoard ? { boardScope } : undefined).catch(() => {});
       if (!relPath || isBoard) showCurrentSpecs();
       return;
     }
@@ -3769,7 +3778,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     recordFileAccess(relPath, headingSlug);
 
     if (!options?.preloaded?.skipOpenFile) {
-      await adapter.openFile(relPath, { headingSlug, line: options?.line });
+      await adapter.openFile(relPath, { headingSlug, line: options?.line, boardScope: fromBoard });
       if (loadSeq !== activeLoadSeq) return;
     }
 
@@ -4178,10 +4187,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   };
 
   let stickyRafId: number | null = null;
-  let lastBreadcrumbKey = '';
-
-  // Page jumps (outline, breadcrumbs, links) land headings below the sticky bars.
-  document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(!hideHeadingBar)}px`;
+  /** What the path bar was drawn for. */
+  let specPathFor: { model: SpecModel | null; path: string } | null = null;
 
   function syncStickyTableScrollbar(wrapEl: HTMLElement, hiddenBySection: boolean, viewportBottom = window.innerHeight) {
     let bar = wrapEl.nextElementSibling as HTMLElement | null;
@@ -4374,83 +4381,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateStickyHeaders() {
     stickyRafId = null;
     const toolbarBottom = toolbarEl.getBoundingClientRect().bottom || 44;
-    let currentHeadingId = '';
-    let currentOutlineSlug = '';
-
-    const canShowBreadcrumbs =
-      Boolean(activePath) &&
-      !hideHeadingBar &&
-      !isRawDocMode &&
-      !detectMergeConflict(currentText) &&
-      !activePreviewHandle;
-
-    if (!canShowBreadcrumbs) {
-      if (!breadcrumbsEl.hidden) {
-        breadcrumbsEl.hidden = true;
-        breadcrumbsInnerEl.innerHTML = '';
-        lastBreadcrumbKey = '';
-      }
-    } else {
-      const breadcrumbH = hideHeadingBar
-        ? 0
-        : (breadcrumbsEl.hidden ? STICKY_BREADCRUMB_HEIGHT : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT);
+    renderSpecPath();
+    const barBox = breadcrumbsEl.getBoundingClientRect();
+    const stickyBottom = breadcrumbsEl.hidden ? toolbarBottom : barBox.bottom || toolbarBottom;
+    const showDots =
+      isMarkdownFile(activePath) && !isRawDocMode && !activePreviewHandle && !detectMergeConflict(currentText);
+    outlineDots.setEnabled(showDots);
+    if (showDots) {
       const { activeThreshold } = computeHeadingJumpOffsets(
         toolbarEl.getBoundingClientRect().height || toolbarBottom,
-        breadcrumbH,
-        !hideHeadingBar
+        barBox.height || STICKY_BREADCRUMB_HEIGHT,
+        !breadcrumbsEl.hidden
       );
       const paneBottom = window.innerHeight || document.documentElement.clientHeight || 0;
-      const stopTop = paneBottom > 0 ? Math.min(activeThreshold, paneBottom + 200) : activeThreshold;
       const headingItems: HeadingLayoutItem[] = [];
-      for (const node of docEl.querySelectorAll('.sb-block[data-block-type="heading"]')) {
-        const blockEl = node as HTMLElement;
+      const visibleIds = new Set<string>();
+      for (const blockEl of docEl.querySelectorAll<HTMLElement>('.sb-block[data-block-type="heading"]')) {
         if (blockEl.classList.contains('sb-section-hidden')) continue;
         const rect = blockEl.getBoundingClientRect();
-        if (rect.top >= stopTop) break;
-        const headingEl = blockEl.querySelector('h1, h2, h3, h4, h5, h6');
-        if (!headingEl) continue;
-        const depth = Number(blockEl.dataset.headingDepth || headingEl.tagName.slice(1) || '1');
-        const id = blockEl.dataset.blockId || '';
-        const text = (headingEl.textContent ?? '').trim();
-        if (!id || !text) continue;
-        headingItems.push({
-          id,
-          depth,
-          text,
-          top: rect.top,
-        });
+        if (rect.top >= paneBottom) break;
+        const id = blockEl.dataset.blockId;
+        const depth = Number(blockEl.dataset.headingDepth || '1');
+        if (!id || depth > OUTLINE_MAX_DEPTH) continue;
+        headingItems.push({ id, depth, text: '', top: rect.top });
+        if (rect.bottom > stickyBottom) visibleIds.add(id);
       }
-      const trail = computeActiveHeadingTrail(headingItems, activeThreshold);
-      currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
-      // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
-      const outlineItem = [...trail].reverse().find((item) => item.depth <= 3);
-      currentOutlineSlug = outlineItem ? slugifyHeading(outlineItem.text) : '';
-      // At the very top the first heading is already in view; no bar needed yet.
-      if (trail.length === 0 || window.scrollY <= 0) {
-        if (!breadcrumbsEl.hidden) {
-          breadcrumbsEl.hidden = true;
-          breadcrumbsInnerEl.innerHTML = '';
-          lastBreadcrumbKey = '';
-        }
-      } else {
-        breadcrumbsEl.hidden = false;
-        const key = trail.map((item) => `${item.id}:${item.text}`).join('\u0000');
-        if (key !== lastBreadcrumbKey) {
-          lastBreadcrumbKey = key;
-          breadcrumbsInnerEl.innerHTML = trail
-            .map((item, idx) => {
-              const isLast = idx === trail.length - 1;
-              const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
-              const currentCls = isLast ? ' is-current' : '';
-              const ariaCurrent = isLast ? ' aria-current="location"' : '';
-              return `${sep}<button type="button" class="sb-breadcrumb-item${currentCls}" data-breadcrumb-block-id="${escapeHtml(item.id)}" title="${escapeHtml(item.text)}"${ariaCurrent}>${escapeHtml(item.text)}</button>`;
-            })
-            .join('');
-        }
-      }
+      const current = computeActiveHeadingTrail(headingItems, activeThreshold).at(-1) ?? headingItems[0];
+      const layoutTop = Math.max(stickyBottom, 0);
+      outlineDots.layout({
+        top: layoutTop,
+        left: docEl.getBoundingClientRect().left,
+        height: Math.max(0, (isContainerScroller ? container.getBoundingClientRect().bottom : paneBottom) - layoutTop),
+      });
+      outlineDots.setPlace({ currentId: current?.id ?? '', visibleIds });
     }
-
-    outlinePane.setActive(currentOutlineSlug);
 
     const stickyTopY = breadcrumbsEl.hidden
       ? toolbarBottom
@@ -4474,12 +4438,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     stickyRafId = requestAnimationFrame(updateStickyHeaders);
   }
 
-  breadcrumbsInnerEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest('[data-breadcrumb-block-id]') as HTMLElement | null;
-    const blockId = btn?.dataset.breadcrumbBlockId;
-    if (!blockId) return;
-    const target = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
-    if (target) scrollHeadingIntoView(target);
+  /** Shows for each open spec, also while the Specs section is folded. Only a change of the page or the specs changes the path, not a scroll. */
+  function renderSpecPath() {
+    if (specPathFor?.model === boardModel && specPathFor.path === activePath) return;
+    specPathFor = { model: boardModel, path: activePath };
+    const path = boardModel && isMarkdownFile(activePath) ? specFilePath(boardModel, activePath) : [];
+    breadcrumbsEl.hidden = path.length === 0;
+    document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(path.length > 0)}px`;
+    breadcrumbsInnerEl.innerHTML = path
+      .map(({ scope, title }, idx, all) => {
+        const isLast = idx === all.length - 1;
+        const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
+        const cls = `sb-breadcrumb-item${isLast ? ' is-current' : ''}`;
+        const current = isLast ? ' aria-current="page"' : '';
+        return sep + (scope === null
+          ? `<span class="${cls}" title="${escapeHtml(title)}"${current}>${escapeHtml(title)}</span>`
+          : `<button type="button" class="${cls}" data-spec-scope="${escapeHtml(scope)}" title="Open the board of ${escapeHtml(title)}"${current}>${escapeHtml(title)}</button>`);
+      })
+      .join('');
+  }
+
+  const onSpecPathClick = (e: MouseEvent) => {
+    const scope = (e.target as HTMLElement).closest<HTMLElement>('[data-spec-scope]')?.dataset.specScope;
+    if (!scope || e.button > 1) return;
+    if (openBoardInNewTab && wantsNewTab(e)) openBoardInNewTab(scope);
+    else if (e.button === 0) openBoardView(scope);
+  };
+  breadcrumbsInnerEl.addEventListener('click', onSpecPathClick);
+  breadcrumbsInnerEl.addEventListener('auxclick', onSpecPathClick);
+  // Without this, a middle press starts the scroll mode of the browser.
+  breadcrumbsInnerEl.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
   });
 
   let liveSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -9180,7 +9169,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
 
     let jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
-    const outlineHeadings: Array<{ id: string; depth: number; title: string }> = [];
+    const outlineHeadings: (OutlineHeading & { line: number })[] = [];
     renderedBlocks = blocks;
     const reusableBlockPool = new Map<string, HTMLElement[]>();
     if (sameFile) {
@@ -9208,13 +9197,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (block.type === 'heading') {
         const depth = block.depth ?? 1;
-        if (depth >= 1 && depth <= 4) {
+        if (depth <= OUTLINE_MAX_DEPTH) {
           const rawTitle = block.raw.replace(/^#{1,6}\s+/, '');
           const tmp = document.createElement('span');
           tmp.innerHTML = renderInlineMarkdown(rawTitle);
           const title = (tmp.textContent ?? rawTitle).trim();
           if (title) {
-            outlineHeadings.push({ id: block.id, depth, title });
+            outlineHeadings.push({ id: block.id, depth, title, line: block.startLine });
           }
         }
       }
@@ -9944,6 +9933,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     pushRemoved(removedAtEnd);
 
+    const visualLines = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath).map((v) => v.line) : [];
+    outlineDots.setHeadings(markVisuals(outlineHeadings, visualLines));
     reconcileContainerChildren(docEl, oldChildren, nextChildren, () => {
       for (const move of pendingDiagramMoves) {
         moveElementPreservingState(move.wrapper, move.card, move.beforeNode);
@@ -10046,7 +10037,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     card.style.background = 'transparent';
     const fmEntries = jiraFrontmatter.block ? parseYamlFrontmatter(jiraFrontmatter.block.value ?? '').entries : [];
     const hasFrontmatter = Boolean(jiraFrontmatter.block);
-    card.open = fmEntries.length > 0;
+    card.open = fmEntries.length > 0 && !detailsCollapsed;
     card.setAttribute('aria-label', 'Document details');
     let detailsLastOpen = card.open;
     card.addEventListener('toggle', () => {
@@ -10214,7 +10205,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       if (!jiraFrontmatter.block) return;
-      card.open = true;
+      setDetailsCollapsed(false);
       setRawFrontmatter(!rawFrontmatter);
       renderDocument();
     });
@@ -10252,41 +10243,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     hostEl.hidden = false;
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
-    const visuals = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath) : [];
-    if (visuals.length > 0) hostEl.appendChild(createVisualsBar(visuals));
-  }
-
-  /** The wireframes, diagrams and images of the open spec, by name. */
-  function createVisualsBar(visuals: readonly SpecVisual[]): HTMLElement {
-    const FIRST = 6;
-    const bar = document.createElement('nav');
-    bar.className = 'sb-visuals';
-    bar.setAttribute('aria-label', 'Visuals');
-    bar.innerHTML = `${iconSvg('image', 14)}<span>Visuals</span>`;
-    const addButton = (text: string, title: string, run: () => void) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = text;
-      button.title = title;
-      button.addEventListener('click', run);
-      bar.appendChild(button);
-      return button;
-    };
-    const addVisual = ({ name, line, path, shown }: SpecVisual) =>
-      addButton(name, shown ? 'Go to this place in the spec' : `Preview ${path}`, () => {
-        if (shown) return scrollToLine(line);
-        linkController.preview(path!);
-        fileBrowser.markSeen(path!);
-      });
-    visuals.slice(0, FIRST).forEach(addVisual);
-    if (visuals.length > FIRST) {
-      const more = addButton(`${visuals.length - FIRST} more`, 'Show all visuals', () => {
-        const [next] = visuals.slice(FIRST).map(addVisual);
-        more.remove();
-        next.focus();
-      });
-    }
-    return bar;
   }
 
   async function loadReviewedCopy(relPath: string): Promise<string | null> {
@@ -10572,6 +10528,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
+    // Headings live in the outline dots; this tab keeps the file details only.
     const outlineLabel = 'File info';
     const showHistory = historyAvailable();
     const commentsBadgeHtml =
@@ -10625,13 +10582,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     resizerEl.setAttribute('aria-hidden', 'true');
     rightPanelEl.append(resizerEl, outlineHost, commentsHost);
     applyRightPanelLayout();
-
-    outlinePane.setFile(
-      activePath.split('/').pop() ?? '',
-      isMarkdownFile(activePath) ? extractHeadingsUpToH3(currentText) : [],
-      activePath
-    );
-    outlineHost.appendChild(outlinePane.el);
 
     const infoCard = document.createElement('div');
     infoCard.className = 'sb-info-card';
@@ -11446,6 +11396,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
+
+  // The side buttons of a mouse go back and forward, as in a web browser. The file list and the
+  // preview sheet handle them first for their own history.
+  const onMouseHistoryButton = (e: MouseEvent) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    const overlay = activeSpotlight?.handle.isOpen() || document.querySelector('[aria-modal="true"], .sb-lightbox-backdrop');
+    const entry = e.button === 3 ? navHistory.peekBack() : navHistory.peekForward();
+    // Nothing to go to: the web browser may leave the page.
+    if (!overlay && !entry) return;
+    e.preventDefault();
+    if (overlay || e.type !== 'mouseup') return;
+    if (e.button === 3) navigateBack();
+    else navigateForward();
+  };
+  const mouseHistoryEl: HTMLElement | Document = isContainerScroller ? container : document;
+  mouseHistoryEl.addEventListener('mousedown', onMouseHistoryButton as EventListener);
+  mouseHistoryEl.addEventListener('mouseup', onMouseHistoryButton as EventListener);
   navReloadBtnEl.addEventListener('click', () => {
     void reloadCurrentPage();
   });
@@ -14417,6 +14384,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
     fileBrowser.setSpecState?.(settings);
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    scheduleStickyUpdate();
     void refreshSpecs();
     applyRootTheme(rootEl, settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
@@ -14886,6 +14854,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       initialHeading = boot.initialHeading;
       initialFileText = boot.initialFileText;
       initialReviewedCopy = boot.initialReviewedCopy;
+      // This tab took the place of one that showed the board: Back returns to it.
+      if (boot.backBoard) navHistory.push(BOARD_VIEW_PATH, boot.backBoard);
       canSendToChat = Boolean(adapter.sendToChat && boot.canSendToChat);
     } else {
       [loadedSettings, root, loadedHistory] = await Promise.all([

@@ -811,7 +811,7 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
     wsDragPaths = null;
   });
 
-  // Resize handle (matches outlinePane.ts)
+  // Resize handle (matches paneResize.ts)
   function setHeight(next: number) {
     height = clampBookmarksHeight(next, available);
     applyHeight();

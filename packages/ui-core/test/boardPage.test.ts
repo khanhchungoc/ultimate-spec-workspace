@@ -189,6 +189,20 @@ test('list: closed at first, opens in place, and a search opens the way to its s
   assert.ok(render(noStories).includes('No stories yet'));
 });
 
+test('list: the status icon of a story is in the status column, and the arrow and progress columns need content', () => {
+  const stories = [item('a.md', { parent: epic.key, status: 'Doing' }), item('b.md', { parent: epic.key })];
+  const inEpic = render({ ...data([epic, ...stories], epic.key), view: 'list' });
+  assert.match(inEpic, /<td><span class="sb-bp-line sb-bp-status"><span[^>]*data-spec-tone="progress"/);
+  assert.ok(inEpic.includes('sb-bp-list is-no-progress'));
+  assert.equal(inEpic.includes('sb-tree-spacer'), false, 'no row can open, so nothing is indented');
+  const all = render({ ...data([epic, ...stories, item('loose.md')]), view: 'list' }, { expanded: [epic.key] });
+  assert.equal(all.includes('is-no-progress'), false);
+  assert.ok(all.includes('sb-tree-spacer'));
+  assert.ok(all.includes(`class="sb-bp-name" data-bp-scope="${epic.key}"`), 'an epic opens its board, not its file');
+  const blocked = render({ ...data([epic, stories[1], { ...stories[0], dependsOn: ['b.md'] }], epic.key), view: 'list' });
+  assert.equal(blocked.includes('is-no-progress'), false, 'the blocked line needs the column');
+});
+
 test('list text is escaped', () => {
   const evil = '"><img src=x onerror=1>';
   const d = data([{ ...epic, title: evil }, item('a.md', { title: evil, id: evil, status: evil, parent: epic.key })]);
@@ -216,6 +230,40 @@ function fakeContainer() {
     listeners.get(event)!({ target: { value, getAttribute: () => field } });
   return { element, parts, listeners, click, type };
 }
+
+test('controller: middle-click and Ctrl+click open a new tab, and a plain click does not', () => {
+  const story = item('s1.md', { parent: epic.key });
+  const inside = item('all.md#pick-a-date', { path: 'all.md', heading: 'pick-a-date', parent: epic.key });
+  const dom = fakeContainer();
+  const calls: string[] = [];
+  const page = createBoardPage(dom.element as unknown as HTMLElement, data([epic, story, inside], epic.key), {
+    openFile: (path) => calls.push(`file ${path}`),
+    openVisuals: () => {},
+    openScope: (scope) => calls.push(`scope ${scope}`),
+    onSortChange: () => {},
+    onViewChange: () => {},
+    openFileInNewTab: (path, heading) => calls.push(`new file ${path}${heading ? `#${heading}` : ''}`),
+    openScopeInNewTab: (scope) => calls.push(`new scope ${scope}`),
+  }, {});
+  const press = (type: string, attrs: Record<string, string>, more: object) => {
+    let prevented = false;
+    const el = { getAttribute: (n: string) => attrs[n] ?? null };
+    dom.listeners.get(type)!({ target: { closest: () => el }, preventDefault: () => { prevented = true; }, ...more });
+    return prevented;
+  };
+  press('click', { 'data-bp-open': 's1.md' }, { button: 0 });
+  press('click', { 'data-bp-open': 's1.md' }, { button: 0, ctrlKey: true });
+  press('click', { 'data-bp-scope': epic.key }, { button: 0, metaKey: true });
+  assert.ok(press('mousedown', { 'data-bp-open': 's1.md' }, { button: 1 }), 'no scroll mode');
+  press('auxclick', { 'data-bp-open': 's1.md' }, { button: 1 });
+  press('auxclick', { 'data-bp-open': 's1.md' }, { button: 2 });
+  press('auxclick', { 'data-bp-open': inside.key }, { button: 1 });
+  press('auxclick', { 'data-bp-open': 'not-in-the-model.md' }, { button: 1 });
+  assert.equal(press('mousedown', { 'data-bp-sort': '' }, { button: 1 }), false);
+  assert.deepEqual(calls, ['file s1.md', 'new file s1.md', `new scope ${epic.key}`, 'new file s1.md', 'new file all.md#pick-a-date']);
+  page.destroy();
+  assert.equal(dom.listeners.size, 0);
+});
 
 test('controller: search, open, more, sort, scope change', () => {
   const stories = Array.from({ length: 16 }, (_, i) => item(`s${i}.md`, { parent: epic.key }));
