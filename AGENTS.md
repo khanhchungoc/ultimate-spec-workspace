@@ -55,7 +55,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 
 ## Traps
 - **Very large files: never read them whole.** `core/ui/app.ts` (15,000 lines, about 157k tokens) is almost all one closure, `mountSpecBrowser`. Its inner functions have a 2-space indent: Grep `^  (async )?function name`, then Read only that range. Same for `core/styles/spec-browser.css`, `ext/extension.ts` and `core/ui/fileBrowser.ts`.
-- **Search:** `.ignore` hides generated files from ripgrep. Claude's Grep tool applies it only when the search starts at the repo root, and a `glob` that matches a hidden file shows it again. So search from the root with `type: ts` or `glob: *.css`.
+- **Search:** `.ignore` files hide generated files from ripgrep. In Claude's Grep tool, a `glob` that matches a hidden file shows it again, so use `type: ts` or `glob: *.css`, not `glob: *.js` or `*.html`.
 - **`ext/` cannot import from `core/`** (CommonJS build with `rootDir: src`; only its tests can), so it holds copies. Change both sides together:
   - `linkScan.ts`, `linkRewrite.ts`: `ext/` and `core/markdown/` (no test compares them).
   - `ext/searchText.ts`: `slugifyHeading` (`core/markdown/linkSlicer.ts`), `stripSimpleMarkdown` and the limits (`core/search.ts`), `BINARY_EXTENSIONS` (`core/markdown/linkScan.ts`).
