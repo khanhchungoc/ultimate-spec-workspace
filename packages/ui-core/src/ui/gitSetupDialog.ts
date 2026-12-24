@@ -1,4 +1,5 @@
 import type { GitSetupFolder } from '../adapter.ts';
+import { createDialog, dialogButton } from './dialogShell.ts';
 
 export interface GitSetupDialogResult {
   confirmed: boolean;
@@ -13,126 +14,67 @@ export function isLikelyMediaFolder(name: string): boolean {
   return LIKELY_RAW_MEDIA_DIR.test(base.trim());
 }
 
-export function showGitSetupDialog(
+export async function showGitSetupDialog(
   container: HTMLElement,
   folders: readonly GitSetupFolder[]
 ): Promise<GitSetupDialogResult> {
-  const doc = container.ownerDocument;
-  const previousFocus = doc.activeElement as HTMLElement | null;
-  const prevPosition = container.style.position;
-  const needsPosition = (doc.defaultView?.getComputedStyle(container).position ?? 'static') === 'static';
-  if (needsPosition) container.style.position = 'relative';
+  const dialog = createDialog<true>(container, { kind: 'git-setup', title: 'Turn on Version History?' });
+  const { box, make } = dialog;
 
-  const backdrop = doc.createElement('div');
-  backdrop.className = 'sb-dialog-backdrop';
-
-  const box = doc.createElement('div');
-  box.className = 'sb-dialog';
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-modal', 'true');
-  box.setAttribute('aria-label', 'Turn on Version History');
-  box.tabIndex = -1;
-
-  const head = doc.createElement('div');
-  head.className = 'sb-dialog-head';
-  const title = doc.createElement('h2');
-  title.className = 'sb-dialog-title';
-  title.textContent = 'Turn on Version History?';
-  head.appendChild(title);
-
-  const msg = doc.createElement('p');
-  msg.className = 'sb-dialog-message';
-  msg.textContent =
-    'Keep a safe history of every spec change right inside your folder—so you can see what changed since your last save and restore any earlier version anytime.';
-
+  const head = make('div', 'sb-dialog-head');
+  head.appendChild(dialog.title);
+  const msg = make(
+    'p',
+    'sb-dialog-message',
+    'Keep a safe history of every spec change right inside your folder—so you can see what changed since your last save and restore any earlier version anytime.'
+  );
   box.append(head, msg);
+
+  const checkbox = (text: string, className: string) => {
+    const label = make('label', className);
+    const input = make('input', '');
+    input.type = 'checkbox';
+    label.append(input, make('span', '', text));
+    return { label, input };
+  };
 
   const folderCheckboxes: Array<{ path: string; input: HTMLInputElement }> = [];
   if (folders.length > 0) {
-    const section = doc.createElement('div');
-    section.className = 'sb-dialog-section';
-    const heading = doc.createElement('div');
-    heading.className = 'sb-dialog-section-heading';
-    heading.textContent =
+    const section = make('div', 'sb-dialog-section');
+    const heading = make(
+      'div',
+      'sb-dialog-section-heading',
       folders.length > 1
         ? 'Choose which folders to track (skip raw photo or media folders):'
-        : 'Folder to track:';
-    section.appendChild(heading);
-
-    const list = doc.createElement('div');
-    list.className = 'sb-dialog-options';
+        : 'Folder to track:'
+    );
+    const list = make('div', 'sb-dialog-options');
     for (const f of folders) {
-      const label = doc.createElement('label');
-      label.className = 'sb-dialog-check';
-      const input = doc.createElement('input');
-      input.type = 'checkbox';
+      const { label, input } = checkbox(f.name || 'Workspace root', 'sb-dialog-check');
       input.checked = folders.length === 1 || !isLikelyMediaFolder(f.name);
-      const text = doc.createElement('span');
-      text.textContent = f.name || 'Workspace root';
-      label.append(input, text);
       list.appendChild(label);
       folderCheckboxes.push({ path: f.path, input });
     }
-    section.appendChild(list);
+    section.append(heading, list);
     box.appendChild(section);
   }
 
-  const dontAskWrap = doc.createElement('label');
-  dontAskWrap.className = 'sb-dialog-check is-quiet';
-  const dontAskInput = doc.createElement('input');
-  dontAskInput.type = 'checkbox';
-  const dontAskText = doc.createElement('span');
-  dontAskText.textContent = "Don't show this again";
-  dontAskWrap.append(dontAskInput, dontAskText);
-  box.appendChild(dontAskWrap);
-
-  const actions = doc.createElement('div');
-  actions.className = 'sb-dialog-actions';
-  const cancelBtn = doc.createElement('button');
-  cancelBtn.type = 'button';
-  cancelBtn.className = 'sb-dialog-btn is-secondary';
-  cancelBtn.textContent = 'Not now';
-  const okBtn = doc.createElement('button');
-  okBtn.type = 'button';
-  okBtn.className = 'sb-dialog-btn is-primary';
-  okBtn.textContent = 'Turn on Version History';
+  const dontAsk = checkbox("Don't show this again", 'sb-dialog-check is-quiet');
+  const actions = make('div', 'sb-dialog-actions');
+  const cancelBtn = dialogButton(make, 'Not now', 'secondary', () => dialog.close(null));
+  const okBtn = dialogButton(make, 'Turn on Version History', 'primary', () => dialog.close(true));
   actions.append(cancelBtn, okBtn);
-  box.appendChild(actions);
+  box.append(dontAsk.label, actions);
 
-  backdrop.appendChild(box);
-  container.appendChild(backdrop);
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (confirmed: boolean) => {
-      if (settled) return;
-      settled = true;
-      doc.removeEventListener('keydown', onKey, true);
-      backdrop.remove();
-      if (needsPosition) container.style.position = prevPosition;
-      if (previousFocus && doc.contains(previousFocus)) previousFocus.focus();
-      resolve({
-        confirmed,
-        selectedPaths: confirmed
-          ? folderCheckboxes.filter((c) => c.input.checked).map((c) => c.path)
-          : [],
-        dontAskAgain: dontAskInput.checked,
-      });
-    };
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        finish(false);
-      }
-    };
-    doc.addEventListener('keydown', onKey, true);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) finish(false);
-    });
-    cancelBtn.addEventListener('click', () => finish(false));
-    okBtn.addEventListener('click', () => finish(true));
-    okBtn.focus();
+  dialog.show({
+    focus: okBtn,
+    stops: () => [...folderCheckboxes.map((c) => c.input), dontAsk.input, cancelBtn, okBtn],
+    escapeAnywhere: true,
   });
+  const confirmed = (await dialog.answer) === true;
+  return {
+    confirmed,
+    selectedPaths: confirmed ? folderCheckboxes.filter((c) => c.input.checked).map((c) => c.path) : [],
+    dontAskAgain: dontAsk.input.checked,
+  };
 }
