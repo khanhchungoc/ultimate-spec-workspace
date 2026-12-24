@@ -22,6 +22,13 @@ export type PdfDocument = {
   destroy?: () => Promise<void> | void;
 };
 
+/** Invisible text over a page drawing, so the page's text can be selected and copied. */
+export type PdfTextLayer = {
+  div: HTMLElement;
+  render: (viewport: unknown) => Promise<void>;
+  cancel: () => void;
+};
+
 const EAGER_PAGE_COUNT = 2;
 const DEFAULT_PDF_SCALE = 1.25;
 // shortcut: pages are drawn at most this many pixels wide to limit memory; raise it if wide screens look soft.
@@ -32,7 +39,8 @@ export function mountPdfDocument(
   container: HTMLElement,
   ctx: PreviewContext,
   pdf: PdfDocument,
-  fileInfo?: { size?: number }
+  fileInfo?: { size?: number },
+  createTextLayer?: (page: PdfPage) => PdfTextLayer
 ): PreviewMountHandle {
   const doc = container.ownerDocument ?? globalThis.document;
   let destroyed = false;
@@ -42,6 +50,41 @@ export function mountPdfDocument(
   const activeRenderTasks = new Set<PdfRenderTask>();
   const activePages = new Set<PdfPage>();
   const slotByPage = new Map<number, HTMLElement>();
+  const textLayers = new Map<HTMLElement, { layer: PdfTextLayer; pageWidth: number }>();
+
+  // The drawing stretches with the panel, so the text over it needs the same scale.
+  const fitTextLayer = (slot: HTMLElement): void => {
+    const entry = textLayers.get(slot);
+    if (entry && slot.clientWidth) {
+      entry.layer.div.style.setProperty('--scale-factor', String(slot.clientWidth / entry.pageWidth));
+    }
+  };
+  const ResizeObserverCtor = doc.defaultView?.ResizeObserver;
+  const resizeObserver =
+    createTextLayer && ResizeObserverCtor
+      ? new ResizeObserverCtor(() => {
+          for (const slot of textLayers.keys()) fitTextLayer(slot);
+        })
+      : null;
+
+  const addTextLayer = async (page: PdfPage, slot: HTMLElement, viewport: { width: number }, scale: number) => {
+    if (!createTextLayer) return;
+    try {
+      const layer = createTextLayer(page);
+      textLayers.set(slot, { layer, pageWidth: viewport.width / scale });
+      fitTextLayer(slot);
+      slot.appendChild(layer.div);
+      await layer.render(viewport);
+    } catch {
+      // The page stays readable without selectable text.
+    }
+  };
+
+  const releasePage = (slot: HTMLElement): void => {
+    textLayers.get(slot)?.layer.cancel();
+    textLayers.delete(slot);
+    slot.innerHTML = '';
+  };
 
   container.innerHTML = '';
   const root = doc.createElement('div');
@@ -66,6 +109,7 @@ export function mountPdfDocument(
   }
   root.appendChild(pages);
   container.appendChild(root);
+  resizeObserver?.observe(pages);
 
   const renderPage = async (pageNumber: number): Promise<void> => {
     if (destroyed || startedPages.has(pageNumber)) return;
@@ -104,6 +148,7 @@ export function mountPdfDocument(
       renderTask = page.render({ canvasContext, viewport });
       activeRenderTasks.add(renderTask);
       await renderTask.promise;
+      if (!destroyed) await addTextLayer(page, slot, viewport, scale);
       if (!destroyed) observer?.observe(slot);
     } catch {
       // Swallow cancellation and background render errors on torn-down previews.
@@ -134,7 +179,9 @@ export function mountPdfDocument(
           const pageNumber = Number(pageAttr);
           if (!entry.isIntersecting) {
             // Only drawn pages are observed again: free their canvas until they scroll back.
-            if (startedPages.delete(pageNumber)) entry.target.innerHTML = '';
+            // A page inside the selection stays, or the selection would be lost while scrolling.
+            if (doc.getSelection?.()?.containsNode(entry.target, true)) continue;
+            if (startedPages.delete(pageNumber)) releasePage(entry.target as HTMLElement);
             continue;
           }
           if (startedPages.has(pageNumber)) continue;
@@ -175,6 +222,9 @@ export function mountPdfDocument(
         observer.disconnect();
         observer = null;
       }
+      resizeObserver?.disconnect();
+      for (const { layer } of textLayers.values()) layer.cancel();
+      textLayers.clear();
       for (const task of activeRenderTasks) {
         try {
           task.cancel?.();
@@ -248,6 +298,8 @@ export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContex
     ]);
     const pdfjs = (mod as any).default ?? mod;
     pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+    // Loaded second: this module reads the global that pdfjs-dist sets when it runs.
+    const { TextLayerBuilder } = await import('pdfjs-dist/web/pdf_viewer.mjs');
     const pdf = (await pdfjs.getDocument({
       data: bytes,
       isEvalSupported: false,
@@ -267,7 +319,8 @@ export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContex
           }
         },
       },
-      fileInfo
+      fileInfo,
+      (page) => new TextLayerBuilder({ pdfPage: page }) as PdfTextLayer
     );
   } catch (err) {
     void workerStart.then((worker) => worker?.terminate());

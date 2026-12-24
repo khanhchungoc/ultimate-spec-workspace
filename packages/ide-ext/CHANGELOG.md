@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- PDF preview: you can now select and copy text. A scanned PDF that holds only pictures has no text to select.
 - The side panel now touches the toolbar, the right edge and the bottom of the window. In a narrow window it starts closed, and Esc or a click on the page closes it. All buttons that are switched on have the same look.
 - Sidebar: the file list has normal file and folder icons again. Only the Specs section shows the icons of epics, features and stories. The icon of an epic is a lightning bolt.
 - Text inside custom tags is now readable. Plan files from tools such as GSD wrap their text in tags like `<objective>` and `<task type="auto">`, and before, only the front matter showed. The tag name shows as a quiet label. A click on the text opens its source, so the tags stay as they are. HTML comments, scripts, styles and embedded frames stay hidden.

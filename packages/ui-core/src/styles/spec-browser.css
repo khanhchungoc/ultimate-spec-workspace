@@ -6474,6 +6474,80 @@ tr.sb-diff-row-modified > :first-child {
   height: auto;
 }
 
+/* Invisible, selectable text over the page drawing. The class names in it come from pdf.js. */
+.sb-pdf-page-slot {
+  position: relative;
+}
+
+.sb-pdf-page-slot .textLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+
+.sb-pdf-page-slot .textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.sb-pdf-page-slot .textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.sb-pdf-page-slot .textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.sb-pdf-page-slot .textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.sb-pdf-page-slot .textLayer > :not(.markedContent),
+.sb-pdf-page-slot .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+}
+
+.sb-pdf-page-slot .textLayer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.sb-pdf-page-slot .textLayer ::selection {
+  color: transparent;
+  background: rgb(0 90 255 / 0.28);
+}
+
+.sb-pdf-page-slot .textLayer br::selection {
+  background: transparent;
+}
+
+/* Fills the empty space while dragging, so the selection does not jump to the whole page. */
+.sb-pdf-page-slot .textLayer .endOfContent {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.sb-pdf-page-slot .textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* pdf.js adds this canvas to the page to measure text. */
+.hiddenCanvasElement {
+  display: none;
+}
+
   .sb-office-content,
   .sb-pptx-slides {
     max-width: 900px;
