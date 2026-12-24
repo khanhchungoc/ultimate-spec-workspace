@@ -56,7 +56,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **Change levels:** The window shows the folders as a tree with short names. Story folders side by side are one row, named after the folder above them. A long list starts with only the likely folders open.
 - **Many specs:** A drag changes only the height. The rows are drawn again only if they changed, and the browser skips the rows that are out of sight. The first scan reads three batches of files at the same time.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
-- **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
+- **Alignment:** Each level has one fixed indentation of 16 pixels, so the dot of a story is always to the right of the icon above it. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
 - **No folder view:** The section always shows the whole tree of the picked folder. It has no step into a folder and no path line.
 - **Right-click menu:** Only the options that make sense for an item: **Open in New Tab**, **Open With…**, **Copy Path**, **Bookmark**, and **Reveal** in VS Code. There is no new file, rename, delete, cut, paste, or drag. The **All specs** entry and the groups have no menu.
 - **More menu:** The sidebar menu keeps the refresh, name display, and workspace folder options. The name display changes only the files.
@@ -110,7 +110,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Question | Icon | Where |
 |---|---|---|
 | Which level is it? | A teal flag for an initiative, an orange lightning bolt for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
-| What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the sidebar and the List tab. Progress bars use the same colors, with a lighter gray for Open. |
+| What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the List tab. In the sidebar, each story has a small dot in the same color, and an empty ring for Open. The hover hint gives the exact status. Progress bars use the same colors, with a lighter gray for Open. |
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
 

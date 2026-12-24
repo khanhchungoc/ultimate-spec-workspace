@@ -2798,7 +2798,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (tree.scrollTop !== prevScrollTop) tree.scrollTop = prevScrollTop;
       restoreFocus();
     }
-    specSection.el.style.setProperty('--sb-indent', `${treeIndentStep(maxTreeDepth(specTree), tree.clientWidth)}px`);
     syncSpecHeader();
     specSection.syncScrollbar();
   }

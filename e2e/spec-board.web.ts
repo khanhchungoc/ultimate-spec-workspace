@@ -658,6 +658,10 @@ test.describe('@web spec board', () => {
     const row = (await epic.boundingBox())!;
     await epic.click({ position: { x: icon.x - row.x - 2, y: row.height / 2 } });
     await expect(stories.first()).toBeVisible();
+    // A story has a dot, clearly to the right of the icon of its epic.
+    const dot = stories.first().locator('.sb-tree-type-icon');
+    await expect(dot.locator('svg')).toBeHidden();
+    expect((await dot.boundingBox())!.x - icon.x).toBe(16);
     await epic.locator('.sb-tree-type-icon').click();
     await expect(stories).toHaveCount(0);
     await epic.locator('.sb-tree-type-icon').click();

@@ -2164,6 +2164,34 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 .sb-tree-dir[data-spec-key][aria-expanded="true"] :is([data-spec-tone="initiative"], [data-spec-tone="epic"], [data-spec-tone="feature"]) path:not([fill="none"]) { fill-opacity: 0.25; }
 
+/* The state of a story is a small dot here, so that a long list stays calm. The board keeps its icons.
+   The hint of the row and the hidden label give the state in words. */
+.sb-fb-spec-tree :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"]) > svg {
+  display: none;
+}
+
+.sb-fb-spec-tree :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"])::before {
+  content: '';
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 4px solid;
+  border-radius: 50%;
+}
+
+.sb-fb-spec-tree [data-spec-tone="open"]::before {
+  border-width: 1.5px;
+}
+
+.sb-fb-spec-tree [data-spec-tone="closed"] {
+  color: color-mix(in srgb, var(--sb-spec-closed) 80%, var(--sb-bg));
+}
+
+/* More than in the file list: a dot must stand clearly to the right of the icon above it. */
+.sb-fb-spec-tree {
+  --sb-indent: 16px;
+}
+
 /* The rows do not use this width. Without it, a drag of the sidebar edge restyles each one. */
 .sb-tree {
   --sb-drawer-width: initial;
