@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Text inside custom tags is now readable. Plan files from tools such as GSD wrap their text in tags like `<objective>` and `<task type="auto">`, and before, only the front matter showed. The tag name shows as a quiet label. A click on the text opens its source, so the tags stay as they are. HTML comments, scripts, styles and embedded frames stay hidden.
 - Spec board: new and changed specs now have the same marks as in the file list, on cards, rows, and in the List view. A dot on an epic shows that something below it changed, so you also see it when the row is closed. A deleted story stays for five seconds, crossed out in red, and then fades away. A moved file does not show as deleted.
 - Spec board: a picture icon with a count shows which specs have wireframes, diagrams or images. A click shows them all in one preview, without opening the spec. This includes ASCII wireframes and Mermaid diagrams in the text, and linked HTML pages, diagram files and images. If a linked wireframe changes, the icon shows it in VS Code.
 - An open spec lists its wireframes, diagrams and images by name at the top. A click previews a linked file, or goes to the place in the text.

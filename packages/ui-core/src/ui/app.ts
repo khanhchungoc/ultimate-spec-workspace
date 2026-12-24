@@ -12175,6 +12175,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target = 'diagram';
         break;
       case 'htmlComment':
+      case 'tagged':
         target = 'comment';
         break;
       case 'thematicBreak':
@@ -12232,6 +12233,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           block &&
           block.type !== 'thematicBreak' &&
           block.type !== 'htmlComment' &&
+          block.type !== 'tagged' &&
           block.type !== 'htmlDiagram' &&
           block.type !== 'diagram'
         ) {

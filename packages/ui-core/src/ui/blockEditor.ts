@@ -826,13 +826,14 @@ export function mountVisualBlockEditor(
     }
   };
 
-  if (block.type === 'code' || block.type === 'frontmatter') {
+  if (block.type === 'code' || block.type === 'frontmatter' || block.type === 'tagged') {
     const isFrontmatter = block.type === 'frontmatter';
+    const isTagged = block.type === 'tagged';
     const lang = block.lang ?? '';
-    const wrapValue = (val: string) => (isFrontmatter ? `---\n${val}\n---` : `\`\`\`${lang}\n${val}\n\`\`\``);
+    const wrapValue = (val: string) => (isTagged ? val : isFrontmatter ? `---\n${val}\n---` : `\`\`\`${lang}\n${val}\n\`\`\``);
     const initialVal = block.value ?? '';
     let initialOffset: number | null = null;
-    if (callbacks.initialPoint) {
+    if (callbacks.initialPoint && !isTagged) {
       const codeEl = blockEl.querySelector('.spec-code')?.querySelector('code') as HTMLElement | null;
       if (codeEl && !codeEl.closest('.spec-gherkin')) {
         const hit = caretRangeNearPoint(codeEl, callbacks.initialPoint.x, callbacks.initialPoint.y);
@@ -851,7 +852,7 @@ export function mountVisualBlockEditor(
     let cleanedUp = false;
 
     blockEl.innerHTML = '';
-    const isGherkin = !isFrontmatter && isGherkinBlock(initialVal, lang);
+    const isGherkin = !isFrontmatter && !isTagged && isGherkinBlock(initialVal, lang);
     const codeTextarea = isGherkin ? createGherkinEditor(initialVal) : document.createElement('textarea');
     codeTextarea.classList.add('sb-raw-textarea', 'sb-code-edit-textarea');
     codeTextarea.value = initialVal;

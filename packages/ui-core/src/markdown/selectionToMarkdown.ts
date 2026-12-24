@@ -562,6 +562,14 @@ export function extractRangeMarkdownInBlock(
       return selectedText;
     }
 
+    case 'tagged': {
+      // Text from one paragraph, list item or cell is copied as is; a wider selection copies the source.
+      const common = range.commonAncestorContainer;
+      const el = common.nodeType === 1 ? (common as HTMLElement) : common.parentElement;
+      const piece = el?.closest('p, li, pre, td, th, h1, h2, h3, h4, h5, h6');
+      return piece && blockEl.contains(piece) ? range.toString() : block.raw;
+    }
+
     default:
       return block.raw;
   }

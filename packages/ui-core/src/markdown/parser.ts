@@ -3,6 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { toString } from 'mdast-util-to-string';
 import { parseTableConfigComment } from './tableCells.ts';
+import { isTaggedHtmlBlock, isTaggedParagraph, prepareTagsForParsing } from './taggedHtml.ts';
 import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor } from '../diagrams/classifyDiagram.ts';
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
@@ -22,6 +23,8 @@ export type SpecBlockType =
   | 'code'
   | 'thematicBreak'
   | 'htmlComment'
+  /** Text wrapped in custom tags such as `<objective>`: readable, and edited as its raw source. */
+  | 'tagged'
   | 'htmlDiagram'
   | 'diagram';
 
@@ -555,7 +558,7 @@ export function extractMarkdownHeadings(text: string, maxDepth = 6): MarkdownHea
   const source = frontmatter
     ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
     : normalized;
-  const tree = markdownParser.parse(normalizeListIndentationForParsing(source)) as any;
+  const tree = markdownParser.parse(normalizeListIndentationForParsing(prepareTagsForParsing(source).source)) as any;
   return (tree.children ?? [])
     .filter((node: any) => node.type === 'heading' && node.depth <= maxDepth)
     .map((node: any) => {
@@ -577,7 +580,8 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
   const baseSource = frontmatter
     ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
     : normalized;
-  const parseSource = normalizeListIndentationForParsing(baseSource);
+  const prepared = prepareTagsForParsing(baseSource);
+  const parseSource = normalizeListIndentationForParsing(prepared.source);
   const tree = markdownParser.parse(parseSource) as any;
 
   const blocks: SpecBlock[] = [];
@@ -623,7 +627,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
         if (cfg.freezeRows !== undefined) pendingFreezeRows = cfg.freezeRows;
         if (cfg.colWidths !== undefined) pendingColWidths = cfg.colWidths;
       }
-      blocks.push({ id, type: 'htmlComment', startLine, endLine, raw, value: raw });
+      blocks.push({ id, type: isTaggedHtmlBlock(raw) ? 'tagged' : 'htmlComment', startLine, endLine, raw, value: raw });
       continue;
     }
 
@@ -711,8 +715,22 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
     } else if (node.type === 'definition') {
       blocks.push({ id, type: 'paragraph', startLine, endLine, raw, isLinkDefinition: true });
     } else {
-      blocks.push({ id, type: 'paragraph', startLine, endLine, raw });
+      blocks.push({ id, type: isTaggedParagraph(raw) ? 'tagged' : 'paragraph', startLine, endLine, raw });
     }
+  }
+
+  for (const line of prepared.labelLines) {
+    if (blocks.some((b) => b.startLine <= line && b.endLine >= line)) continue;
+    const raw = lines[line - 1];
+    const nextIdx = blocks.findIndex((b) => b.startLine > line);
+    blocks.splice(nextIdx < 0 ? blocks.length : nextIdx, 0, {
+      id: `block-${line}-${line}`,
+      type: 'tagged',
+      startLine: line,
+      endLine: line,
+      raw,
+      value: raw,
+    });
   }
 
   if (hasLinkDefinitions) {

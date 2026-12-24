@@ -331,6 +331,11 @@ function summarizeBlockSnippet(block: SpecBlock): { label: string; preview: stri
         label: 'List',
         preview: block.raw.replace(/^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/gm, '').replace(/\s+/g, ' ').trim().slice(0, 120),
       };
+    case 'tagged':
+      return {
+        label: 'Tagged text',
+        preview: (block.raw.replace(/<[^>]*>/g, ' ').trim() || block.raw).replace(/\s+/g, ' ').trim().slice(0, 120),
+      };
     default:
       return {
         label: 'Paragraph',

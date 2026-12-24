@@ -561,6 +561,11 @@ export function extractBoundaryEdit(
     };
   }
 
+  // The view of a tagged block cannot be turned back into its source, so a partial selection leaves it whole.
+  if (block.type === 'tagged') {
+    return { blockIdx, hasSurvivingContent: true, survivingMarkdown: block.raw, mergeable: false };
+  }
+
   const doc = blockEl.ownerDocument;
   if (block.type === 'code') {
     const lang = block.lang ?? '';
