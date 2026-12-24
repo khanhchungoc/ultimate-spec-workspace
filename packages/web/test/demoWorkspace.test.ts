@@ -24,6 +24,25 @@ test('the demo board shows every epic with its stories, in every column', () => 
   assert.deepEqual([...model.items.values()].filter((i) => i.conflict).map((i) => i.key), []);
 });
 
+test('the demo uses the .agent-artifacts layout, and only epics and stories give cards', () => {
+  const out = '.agent-artifacts/requirements/output';
+  assert.ok(paths.every((p) => p === 'README.md' || p.startsWith('.agent-artifacts/requirements/')));
+  for (const file of [
+    '.agent-artifacts/requirements/index.md',
+    '.agent-artifacts/requirements/input/index.md',
+    `${out}/index.md`,
+    `${out}/functional-decomposition.md`,
+    `${out}/elicitation/room-booking-discovery.elicitation.md`,
+  ]) {
+    assert.ok(paths.includes(file), file);
+  }
+  const cards = detectSpecs(docs).map((item) => item.path ?? item.key);
+  assert.deepEqual(cards.filter((p) => !/\.(epic|us)\.md$/.test(p)), []);
+  // The page must bundle dot folders, or the web demo is empty.
+  const page = fs.readFileSync(path.resolve(root, '../../src/demo.ts'), 'utf8');
+  assert.match(page, /exhaustive: true/);
+});
+
 test('the demo has Mermaid, text wireframes, HTML wireframes and HTML diagrams', () => {
   assert.ok(docs.filter((d) => d.text.includes('```mermaid')).length >= 6);
   for (const ending of ['.wireframe.md', '.wireframe.html']) assert.ok(paths.some((p) => p.endsWith(ending)), ending);

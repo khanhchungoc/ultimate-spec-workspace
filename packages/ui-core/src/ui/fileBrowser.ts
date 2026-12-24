@@ -53,6 +53,7 @@ import { showSpecLevels, type LevelsMode } from './specLevels.ts';
 import { createSpecSection, type SpecStatus } from './specSection.ts';
 import { attachPaneResize, PANE_MIN_HEIGHT } from './paneResize.ts';
 import type { SpecSource } from '../specSource.ts';
+import { isSpecInput } from '../specSidecars.ts';
 import { isSpecialView } from '../accessHistory.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, type SpecModel } from '../specView.ts';
 import {
@@ -2676,7 +2677,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const paths = collectTreeFilePaths(cachedTree);
     const root = pickedFolder();
     if (root && host.listDir && isInLazy(root, lazyDirs(cachedTree))) await readLazyDir(root, paths);
-    return [...paths].filter(isMarkdownFile).sort();
+    return [...paths].filter(isSpecInput).sort();
   }
 
   async function readLazyDir(dirPath: string, paths?: Set<string>) {
@@ -2745,7 +2746,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** A changed, new or deleted Markdown file can change the specs, also in a closed folder. */
   function noteSpecChanges(events: readonly { path: string; kind: FileActivityKind }[]) {
-    const changed = events.filter((ev) => isMarkdownFile(ev.path));
+    const changed = events.filter((ev) => isSpecInput(ev.path));
     if (!host.specs || changed.length === 0) return;
     host.specs.source.drop(changed.map((ev) => ev.path));
     if (changed.some((ev) => ev.kind !== 'changed')) {

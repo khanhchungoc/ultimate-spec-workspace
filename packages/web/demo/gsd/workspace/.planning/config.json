@@ -1,1 +1,7 @@
-{ "mode": "interactive", "depth": "standard", "parallelization": true }
+{
+  "mode": "interactive",
+  "granularity": "standard",
+  "parallelization": {
+    "enabled": true
+  }
+}

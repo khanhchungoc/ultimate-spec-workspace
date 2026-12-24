@@ -16,7 +16,7 @@ This is sample content in the OpenSpec layout. It is an example, not an official
 | Folder | What it holds |
 |---|---|
 | `openspec/specs/` | What the system does today |
-| `openspec/changes/<name>/` | A proposed change: proposal, design, tasks and spec deltas |
+| `openspec/changes/<name>/` | A proposed change: `.openspec.yaml`, proposal, design, tasks and spec deltas |
 | `openspec/changes/archive/` | Changes that are complete |
 
 A change is the unit of work, so the board shows no epics. A card state comes from the checkboxes in `tasks.md`.

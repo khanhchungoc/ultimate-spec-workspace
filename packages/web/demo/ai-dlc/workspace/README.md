@@ -16,9 +16,10 @@ This is sample content in the AWS AI-DLC v2 layout. It is an example, not an off
 | Folder or file | What it holds |
 |---|---|
 | `aidlc/spaces/default/memory/` | Rules of the organization, team and project |
+| `aidlc/spaces/default/intents/intents.json` | The list of intents and their status |
 | `aidlc/spaces/default/intents/<date>-<name>/` | One piece of work: state, inception and construction documents |
 
-AI-DLC records progress for stages, not for each story. For this reason the stories show under **Open**.
+AI-DLC records progress for stages, not for each story. For this reason the stories of a running intent show under **Open**. The `room-catalog` intent is `complete`, so its stories show under **Done**. A `memory.md` diary gives no card.
 
 ## Learn more and use your own files
 

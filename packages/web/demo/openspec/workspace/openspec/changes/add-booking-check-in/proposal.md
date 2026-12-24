@@ -1,3 +1,5 @@
+# Proposal
+
 ## Why
 
 Booked rooms often stay empty, and nobody knows.
@@ -8,6 +10,8 @@ Booked rooms often stay empty, and nobody knows.
 - Save the check-in time on the booking.
 
 ## Capabilities
+
+### New Capabilities
 
 ### Modified Capabilities
 - `room-booking`: add check-in

@@ -4,6 +4,10 @@
 
 Employees search, book and check in to meeting rooms.
 
+## Glossary
+
+- **System**: the RoomFlow booking service.
+
 ## Requirements
 
 ### Requirement 1: Search available rooms

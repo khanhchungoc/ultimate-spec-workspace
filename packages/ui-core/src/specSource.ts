@@ -2,6 +2,7 @@ import {
   detectSpecsInSteps, parseSpecs, underRoots, type SpecCache, type SpecFile, type SpecFolderSetup, type SpecItem,
 } from './specBoard.ts';
 import { findClues, type WeakFile } from './specClues.ts';
+import { isSpecSidecar } from './specSidecars.ts';
 
 /** Files per request, so one answer never gets huge. */
 const BATCH = 200;
@@ -34,7 +35,7 @@ export interface SavedSpecStore {
 }
 
 export interface SpecSource {
-  /** Finds the specs among these Markdown files. Reads only files that are new or were dropped, or none if the specs were saved. */
+  /** Finds the specs among these files (`isSpecInput`). Reads only files that are new or were dropped, or none if the specs were saved. */
   load(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]>;
   /** These files changed: read them again next time. Without paths, read everything again. */
   drop(paths?: readonly string[]): void;
@@ -44,7 +45,7 @@ export interface SpecSource {
   hasTexts(): boolean;
   /** The text of a file that was read. */
   textOf(path: string): string | null;
-  /** The files of the last `load` that the host can read. */
+  /** The Markdown files of the last `load` that the host can read. */
   files(): { path: string }[];
   /** Files of the last `load` that look like a spec in a single way. */
   clues(): WeakFile[];
@@ -175,7 +176,7 @@ export function createSpecSource(
     hasTexts: () => loaded.every((path) => texts.has(path)),
     files: () => {
       const unread = new Set(last?.found.unread);
-      return loaded.filter((path) => !unread.has(path)).map((path) => ({ path }));
+      return loaded.filter((path) => !unread.has(path) && !isSpecSidecar(path)).map((path) => ({ path }));
     },
     clues: () => last?.found.clues ?? [],
     preview: (setup) =>

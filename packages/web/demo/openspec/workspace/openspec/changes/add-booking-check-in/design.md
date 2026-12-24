@@ -1,12 +1,16 @@
+# Design
+
 ## Context
 
 A booking has a start and an end. It has no arrival time yet.
 
 ## Goals / Non-Goals
 
-**Goals:** save the arrival time.
+**Goals:**
+Save the arrival time.
 
-**Non-Goals:** sensors in the room.
+**Non-Goals:**
+Sensors in the room.
 
 ## Decisions
 
@@ -26,4 +30,4 @@ stateDiagram-v2
 
 ## Risks / Trade-offs
 
-A person can check in and not come. We accept this.
+[A person checks in and does not come] → We accept this.
