@@ -164,6 +164,14 @@ test('an ignored .planning folder is read, an ignored dist folder is not', async
   });
 });
 
+test('ignored .agent-artifacts and .workspace folders are read', async () => {
+  const files = ['.agent-artifacts/requirements/output/a.md', '.workspace/stream/specs/epics/b.md'];
+  await ignoredRepo('.agent-artifacts/\n.workspace/\n', files, async ({ lazy, list }) => {
+    assert.deepEqual(await list(), { read: files, lazy: [] });
+    for (const file of files) assert.equal(lazy.isInsideLazyDir(file), false, file);
+  });
+});
+
 test('with an ignored .claude, only its spec folder and its own files are read', async () => {
   const files = ['.claude/settings.json', '.claude/epics/auth/epic.md', '.claude/skills/x/SKILL.md', '.claude/projects/log.md'];
   await ignoredRepo('.claude/\n', files, async ({ lazy, list }) => {
