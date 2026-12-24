@@ -559,7 +559,8 @@ test.describe('@web spec board', () => {
     await openFolder(page, { 'README.md': '# Read me\n', 'work/notes/one.md': '# One\n', 'work/notes/two.md': '# Two\n' });
     const specs = page.locator('.sb-fb-specs');
     await expect(specs).toContainText('No specs found');
-    await expect(page.locator('.sb-home-board')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Search folders, files, bookmarks, or text' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open board' })).toHaveCount(0);
     expect((await specs.boundingBox())!.height).toBeLessThan(120);
     await specs.getByRole('button', { name: 'Set up specs…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Set up specs' });
@@ -666,9 +667,42 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-fb-specs-folder')).toHaveText('epics');
   });
 
+  test('story map on Home: the latest change first, arrow keys, and a story or an epic to open', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await openFolder(page, SPECS);
+    await expect(page.locator('.sb-home h1')).toHaveText(FOLDER);
+    const map = page.getByRole('region', { name: 'Story map' });
+    await expect(map.locator('.sb-home-sheet')).toHaveCount(40);
+    // US-40 was written last.
+    await expect(map.locator('.sb-home-map-title')).toHaveText(['Reports and exports for office managers', 'Room booking']);
+
+    const first = map.locator('.sb-home-sheet').first();
+    await first.focus();
+    await expect(page.locator('.sb-home-tip')).toContainText('Done');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sb-home-tip')).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    const label = await page.evaluate(() => document.activeElement!.getAttribute('aria-label')!);
+    await expect(map.getByRole('group', { name: 'Stories of Room booking' }).locator('.sb-home-sheet').first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#sb-doc h1').first()).toContainText('Story');
+    expect(label).toMatch(/Done/);
+
+    await page.keyboard.press('Alt+ArrowLeft');
+    await map.getByRole('button', { name: /^Room booking/ }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    expect(errors).toEqual([]);
+  });
+
   test('sidebar, board, search, and Back', async ({ page }) => {
     await openFolder(page, SPECS);
-    await expect(page.locator('.sb-home-board')).toBeVisible();
+    const homeBoard = page.getByRole('button', { name: 'Open board' });
+    await expect(page.locator('.sb-home')).toContainText('2 epics, 40 stories');
+    await homeBoard.click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(homeBoard).toBeVisible();
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
     // Only the Specs section has level icons; the file list keeps its normal icons.
     await expect(page.locator('.sb-tree-item:not([data-spec-key]) [data-spec-tone]')).toHaveCount(0);

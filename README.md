@@ -35,7 +35,7 @@ Open one in your browser, with no install. Each demo is a small sample project. 
 1. **Install** the extension from the Visual Studio Marketplace.
 2. **Open the folder** that holds your specifications.
 3. **Click the Ultimate Spec Explorer icon** in the bar on the far left. Your files appear in the list next to it.
-4. **Pick a spec**, or start from the **Home** page: your bookmarks, recent files and a search box.
+4. **Pick a spec**, or start from the **Home** page: a search box, a map of your epics and stories, changed specs, recent files and bookmarks.
 
 Markdown files open here automatically. To see the raw text, choose **⋯ → View raw**.
 

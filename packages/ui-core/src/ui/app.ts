@@ -540,6 +540,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false };
   const isOutsideChangeHighlightsEnabled = () => settings.outsideChangeHighlights === true;
   let workspaceRoot = '';
+  let workspaceName = '';
   let knownFiles: string[] = [];
   let knownFolders: string[] = [];
   let workspaceTree: FileTreeNode[] = [];
@@ -1027,10 +1028,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       folders: settings.bookmarkFolders ?? [],
       recentFiles: getRecentFilePaths(),
       editedPaths: getEditedRecentPaths(),
+      title: workspaceName || getFileBasename(workspaceRoot.replace(/[\\/]+$/, '')),
       workspaceRoot,
       knownPaths,
-      hintText: homeHintText(),
-      hasSpecs: Boolean(boardModel?.items.size),
+      // No hint while the specs are read: the facts about them take its place.
+      hintText: specSource && !boardModel && !boardFailed ? undefined : homeHintText(),
+      // The map waits for the times, so that its rows do not change places right after they show.
+      map: boardModel && boardTimesReady ? { specs: boardModel, changes: readBoardChanges(), times: boardTimes } : null,
     };
   }
 
@@ -1197,10 +1201,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** The files in the folders of stories, and what they were made of. */
   let boardFiles: SpecFiles = new Map();
   let boardFilesOf: readonly unknown[] = [];
-  /** When the Markdown files last changed, for the sort by last update. A new map only if a time changed. */
+  /** When the Markdown files last changed, for Home and for the sort by last update. A new map only if a time changed. */
   let boardTimes: ReadonlyMap<string, number> = new Map();
   let boardTimesLoading = false;
   let boardTimesStale = false;
+  /** The times were read once, or cannot be read. */
+  let boardTimesReady = false;
   /** Specs that were just deleted. They stay on the board for a moment, crossed out. */
   let boardDeleted: SpecItem[] = [];
   let deletedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1270,23 +1276,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return { summary: specSummary(own, inside), facts: item.heading === null ? specFacts(own) : [] };
   }
 
-  /** Reads the times only while the board uses them. Calls during a read lead to one more read. */
+  /** Reads the times only while Home or the board uses them. Calls during a read lead to one more read. */
   async function refreshBoardTimes() {
     boardTimesStale = true;
     if (boardTimesLoading) return;
     boardTimesLoading = true;
     try {
-      while (boardTimesStale && adapter.getFileMtimes && activePath === BOARD_VIEW_PATH && settings.specSort === 'updated') {
+      while (boardTimesStale && adapter.getFileMtimes && (!activePath || (activePath === BOARD_VIEW_PATH && settings.specSort === 'updated'))) {
         boardTimesStale = false;
         const found = Object.entries(await adapter.getFileMtimes()).filter(([path, time]) => isMarkdownFile(path) && Number.isFinite(time));
         if (found.length === boardTimes.size && found.every(([path, time]) => boardTimes.get(path) === time)) continue;
         boardTimes = new Map(found);
         if (activePath === BOARD_VIEW_PATH) renderBoardView();
+        else if (boardTimesReady) activeHomePage?.update(buildHomePageData());
       }
     } catch {
       // The last known times stay. Without any, the board uses the ID order.
     } finally {
       boardTimesLoading = false;
+      if (!boardTimesReady) {
+        boardTimesReady = true;
+        activeHomePage?.update(buildHomePageData());
+      }
     }
   }
 
@@ -1372,7 +1383,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleStickyUpdate();
   }
 
-  /** The Board and the path of an open spec need the specs. Home needs to know if there are any. */
+  /** Home, the Board and the path of an open spec need the specs. */
   const showsSpecs = () =>
     activePath === BOARD_VIEW_PATH || !activePath || isMarkdownFile(activePath);
 
@@ -1387,6 +1398,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (boardModel) return;
     boardFailed = true;
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    activeHomePage?.update(buildHomePageData());
+  }
+
+  function setBoardModel(items: readonly SpecItem[]) {
+    boardModel = buildSpecModel(items, settings.specStatuses);
+    activeHomePage?.update(buildHomePageData());
   }
 
   async function refreshSpecs() {
@@ -1413,7 +1430,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== knownFiles) renderBoardView();
       return;
     }
-    const hadSpecs = Boolean(boardItems?.length);
     const known = new Set(knownFiles);
     for (const item of items) if (item.path) known.add(item.path);
     const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
@@ -1446,12 +1462,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     boardItems = items;
     boardStatuses = statuses;
-    boardModel = buildSpecModel([...items, ...boardDeleted], settings.specStatuses);
+    setBoardModel([...items, ...boardDeleted]);
     boardFailed = false;
     // The item on the board is outside the picked folder, or gone.
-    if (boardScope !== ALL_SPECS && !boardModel.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
+    if (boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
-    else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
     scheduleStickyUpdate();
     updateNavUi();
   }
@@ -1506,7 +1521,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       deletedTimer = setTimeout(() => {
         deletedTimer = null;
         boardDeleted = [];
-        boardModel = buildSpecModel(boardItems ?? [], settings.specStatuses);
+        setBoardModel(boardItems ?? []);
         if (activePath === BOARD_VIEW_PATH) renderBoardView();
         fade(false);
       }, FADE_MS);
@@ -2178,7 +2193,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       isUpdating: (path) => activity.isUpdating(path),
       changeOf(path) {
-        askGit(); // Only the board asks, so other pages do not run Git.
+        askGit(); // Only the board and Home ask, so other pages do not run Git.
         return fileChangeState(activity.stateOf(path), gitChanges.get(path), isInGitRepo(parentDir(path), gitSetup));
       },
       markSeen(path) {
@@ -2498,6 +2513,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateFileActivityUi() {
     fileActivityEl.hidden = !activePath || !fileBrowser.isUpdating(activePath);
     if (activeBoardPage && activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
+    if (boardModel) activeHomePage?.update(buildHomePageData());
   }
 
   function setFilepath(path: string) {
@@ -8965,9 +8981,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else {
         activeHomePage = mountHomePage(docEl, buildHomePageData(), {
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
-          onOpenFile: (relPath) => openLinkedPath(relPath, null),
+          onOpenFile: (relPath, heading = null) => openLinkedPath(relPath, heading),
           onOpenHistory: () => openHistoryView(),
-          onOpenBoard: () => openBoardView(ALL_SPECS),
+          onOpenBoard: openBoardView,
           onOpenSearch: (query) => openSearchView(query ? { query } : undefined),
           onSearchFolder: searchInFolder,
           onRenameBookmark: (id, name) => {
@@ -14943,6 +14959,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const boot = await adapter.getBootstrap();
       loadedSettings = boot.settings;
       root = boot.workspaceRoot;
+      workspaceName = boot.workspaceName ?? '';
       loadedHistory = boot.accessHistory;
       ideTheme = boot.theme;
       initial = boot.activePath;
