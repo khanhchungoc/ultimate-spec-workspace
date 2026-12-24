@@ -18,7 +18,7 @@ test.describe('@web demo', () => {
     await page.locator('.sb-bp-full', { hasText: 'Check in to a booking' }).click();
     await expect(page.locator('#sb-doc')).toContainText('Acceptance Criteria');
 
-    await page.goto('/demo/#file=requirements/output/epic-01-room-booking/diagrams/book-a-room-flow.html');
+    await page.goto('/demo/#file=.agent-artifacts/requirements/output/epic-01-room-booking/diagrams/book-a-room-flow.html');
     await page.reload();
     await expect(page.locator('#sb-doc iframe').first()).toBeVisible();
     expect(errors).toEqual([]);
