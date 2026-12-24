@@ -16,12 +16,12 @@ Status: ready for review. No app code has changed.
 | Topic | Decision |
 |---|---|
 | Order | Build detection first, then the sidebar. |
-| Specs section | A permanent section at the bottom of the sidebar replaces the **Files / Specs** switch. The user can fold and resize it. It is hidden if the repo has no specs. |
+| Specs section | A permanent section at the bottom of the sidebar replaces the **Files / Specs** switch. The user can fold and resize it. It always shows, also in a repo without specs, and it starts open. If the user folds it, it stays folded. |
 | Default content | All specs in the repo. A picked folder narrows it. One click returns to all specs. |
 | Board | The board in the main area follows the picked folder. Children in other folders that link to its items still appear. |
 | Outline | It moves from the sidebar to the right panel, at the top of **File info**. In narrow windows, the short outline at the top of the document stays. |
-| Folder split | It is not available while the Specs section is open. |
-| Folder menu | **Open as Specs** appears if the folder has clear specs or weak clues. It does not appear if there are no clues. |
+| Folder split | It is not available while the Specs section is open and has specs. An empty Specs section does not block it. |
+| Folder menu | **Open as Specs** appears if the folder has clear specs or weak clues. A folder with Markdown files but no clues shows **Set Up as Specs…**. A folder without Markdown files shows no option. |
 | Unsure detection | Clear specs open directly. With weak clues only, the app asks which subfolders are epics, features, or stories. |
 | Loading | If detection is not ready, the menu opens at once and shows a loading row. |
 | Memory | The picked folder opens again after a restart. A bookmark is made only if the user asks for one, and it opens the folder as specs. |
@@ -186,7 +186,7 @@ Ignore an emoji, and text in brackets at the end. `✅ Done (2026-01-01)` is Don
 
 Today, the VS Code file list does not read a folder that Git ignores until the user opens it. This keeps folders such as `node_modules` and build output fast. The code assumes that specs are always kept in Git. That is not always true: GSD has a setting that keeps `.planning/` out of Git.
 
-- Always read these folders, even if Git ignores them: `.planning`, `.kiro/specs`, `.claude/epics`, `.claude/specs`, `_bmad-output`, `aidlc-docs`, `aidlc/spaces`, `openspec`, `agent-os/specs`, `conductor/tracks`, `docs/superpowers`, `specs`, and `.taskmaster`.
+- Always read these folders, even if Git ignores them: `.planning`, `.kiro/specs`, `.claude/epics`, `.claude/specs`, `_bmad-output`, `aidlc-docs`, `aidlc/spaces`, `openspec`, `agent-os/specs`, `conductor/tracks`, `docs/superpowers`, `specs`, `.taskmaster`, and `backlog`.
 - If Git ignores the parent, such as `.claude`, read only the spec folder inside it.
 - Inside these folders, still skip `node_modules`, `dist`, and the other names on the current skip list.
 - A folder that the user excluded in the VS Code search settings stays closed.
@@ -278,7 +278,7 @@ The scenarios of this phase give the expected result, and the speed limits of ph
 ```
 
 - The section uses the place and behavior of the Outline section today: a title row, fold, resize, and saved height.
-- The first height is half of the free space. The file list keeps at least the minimum height that it has today.
+- The first height is half of the free space. The user can drag the divider up until the section fills all of it. The filter row, the divider, and the title rows stay visible, so the user can always drag back.
 - The search field filters files. The Specs title row has a small search icon that filters specs.
 - The title row shows the picked folder. The **x** returns to all specs.
 - If the section is open, **Open in Split View** is not in the folder menu. If a folder split is open and the user opens Specs, the split closes. The app keeps its folder, and shows it again when Specs is folded.
@@ -298,21 +298,28 @@ When detection ends, the app saves a summary for each folder: clear, weak, or no
 |---|---|
 | Clear specs | **Open as Specs** |
 | Weak clues only | **Open as Specs…**. The app asks for the levels. |
-| No clues | No option |
+| No clues, but Markdown files | **Set Up as Specs…**. The app asks for the levels. |
+| No Markdown files | No option |
 | Detection is running | A gray row with a small spinner: **Looking for specs…** |
 | Detection failed | **Look for Specs Again** |
 | The folder is not read yet, because Git ignores it | **Look for Specs**. A click reads the folder and shows the loading state. The right-click alone reads nothing. |
 
-- The loading row keeps its place. When detection ends, it changes to the correct option in the open menu. If the folder has no clues, it changes to a gray **No specs found**, so the menu does not jump under the pointer.
+- The loading row keeps its place. When detection ends, it changes to the correct option in the open menu. If the folder has no Markdown files, it changes to a gray **No specs found**, so the menu does not jump under the pointer.
 - The spinner has a text label for screen readers. It does not move if the user turned off animations.
 - The menu for the picked folder shows **Show All Specs**.
 
 **Clear or weak:** An item is clear if it passes the rules of phases 2 and 3. A file is weak if it has only one clue, for example a name such as `US-01-sso.md`, a singular folder such as `story/`, or a type such as `theme`. The section and the board show weak items only below the picked folder.
 
+### Specs section in a repo without specs
+
+- The section is open the first time, so that users learn that it exists. It is only as high as its content.
+- It shows **No specs found** and a **Set up specs…** button. The button opens the window for the levels, for the whole repo.
+- If the user folds the section, it stays folded in that workspace, also after a restart.
+- When the first specs appear, the section shows them. If it is folded, it stays folded.
+
 ### Loading in the Specs section
 
-- If the workspace had specs last time, show the section at once with **Looking for specs…** and a spinner.
-- If it is the first time, show the thin moving bar that the file list has today. Add the section when specs are found.
+- During the first search, show the section at once with **Looking for specs…** and a spinner.
 - During later updates, keep the old list on screen. Do not show the spinner for them.
 - If reading fails, show a short message with **Try again**. Never leave a spinner on screen.
 
@@ -406,6 +413,6 @@ One small table describes the frameworks. No framework gets its own code.
 These are my choices. Change them if you disagree.
 
 1. The menu text is **Open as Specs**.
-2. If the menu is open and no specs are found, it shows a gray **No specs found** row.
+2. If the menu is open and the folder has no Markdown files, it shows a gray **No specs found** row.
 3. A file in `features/` needs a second clue, so some current cards can go away.
 4. In a file with several stories, only the top item shows the change mark.

@@ -103,6 +103,7 @@ export interface ParsedFile {
   facts?: BodyFacts;
   outline?: Outline;
   tasks?: TaskRefs;
+  checklist?: Boxes;
 }
 
 /** Parsed files by path, so an unchanged file is not parsed again. */
@@ -547,6 +548,20 @@ function readTasks(body: string): TaskRefs {
 }
 
 export const tasksOf = (file: ParsedFile): TaskRefs => (file.tasks ??= readTasks(file.body));
+
+/** All checkboxes of a task file. A started one, `[~]` or `[-]`, counts as half. */
+function readChecklist(body: string): Boxes {
+  const count = { checked: 0, boxes: 0 };
+  for (const { raw } of bodyLines(body)) {
+    const state = TASK_RE.exec(raw)?.[1];
+    if (state === undefined) continue;
+    count.boxes++;
+    if (state !== ' ') count.checked += state === 'x' || state === 'X' ? 1 : 0.5;
+  }
+  return count;
+}
+
+export const checklistOf = (file: ParsedFile): Boxes => (file.checklist ??= readChecklist(file.body));
 
 /** AI-DLC: the rows of a table as cells, with the slug of the heading above. */
 export function tableRows(body: string): { slug: string; cells: string[] }[] {
