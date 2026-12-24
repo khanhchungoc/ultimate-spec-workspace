@@ -37,7 +37,7 @@
 
 /* What the item is about: three lines of summary, then a line with the metadata and the links. The whole box opens the full spec. */
 /* The box shows only on hover. It is wider than the page text, so its own text lines up with the title. */
-.sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: 1.6; cursor: pointer; }
+.sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: var(--leading-relaxed); cursor: pointer; }
 .sb-bp-about:not(.is-bare):hover { border-color: var(--sb-border); background: var(--sb-surface); color: var(--sb-surface-fg); }
 .sb-bp-about > .sb-bp-files { cursor: default; }
 .sb-bp-summary { max-width: 90ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
@@ -68,7 +68,7 @@
 .sb-bp-col { min-width: 0; }
 .sb-bp .sb-bp-col > h2 { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-8) 0; border-bottom: 1px solid var(--sb-border); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .sb-bp .sb-bp-col > h2 { margin-bottom: var(--space-10); }
-.sb-bp-col > h2 { position: sticky; top: var(--sb-toolbar-height); z-index: 2; background: var(--sb-bg); }
+.sb-bp-col > h2 { position: sticky; top: var(--sb-toolbar-height); z-index: var(--sb-z-local); background: var(--sb-bg); }
 .sb-bp .sb-bp-col > h2 > span:first-child { display: inline-flex; }
 .sb-bp-count { color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp-col ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }

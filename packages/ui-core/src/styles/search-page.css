@@ -127,7 +127,7 @@
   background: transparent;
   color: var(--sb-muted);
   font-size: var(--text-lg-plus);
-  line-height: 1;
+  line-height: var(--leading-none);
   cursor: pointer;
 }
 

@@ -478,7 +478,7 @@ test('selected sidebar file uses medium label without underline', () => {
 test('drill-down breadcrumb bar prevents top scroll bleed and tightens wrapped line spacing', () => {
   const css = readAppCss();
   assert.match(css, /\.sb-tree:has\(\.sb-fb-drill-bar\)\s*\{\s*padding-top:\s*0;\s*\}/);
-  assert.match(css, /\.sb-fb-drill-crumbs\s*\{[^}]*row-gap:\s*0;[^}]*line-height:\s*1\.25;/);
+  assert.match(css, /\.sb-fb-drill-crumbs\s*\{[^}]*row-gap:\s*0;[^}]*line-height:\s*var\(--leading-snug\);/);
 });
 
 test('sidebar menu shows single-line icon/check, uses end ellipsis in single-line mode, and shortens workspace labels', () => {

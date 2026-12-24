@@ -140,7 +140,7 @@
   font: inherit;
   font-family: var(--sb-font-ui);
   font-size: var(--text-sm);
-  line-height: 1.4;
+  line-height: var(--leading-normal);
   text-align: left;
   cursor: pointer;
 }

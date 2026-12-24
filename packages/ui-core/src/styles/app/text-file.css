@@ -15,7 +15,7 @@
   color: var(--sb-fg);
   font-family: var(--sb-font-mono);
   font-size: var(--sb-code-font-size);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 .sb-code-file .sb-code-file-cm.cm-focused { outline: none; }
 .sb-code-file .sb-code-file-cm .cm-scroller { font-family: inherit; line-height: inherit; overflow: auto; }

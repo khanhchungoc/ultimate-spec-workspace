@@ -231,7 +231,7 @@
   color: var(--sb-accent-fg);
   font-size: var(--text-md);
   font-weight: 600;
-  line-height: 1;
+  line-height: var(--leading-none);
   display: inline-flex;
   align-items: center;
   justify-content: center;

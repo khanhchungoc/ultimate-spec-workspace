@@ -86,7 +86,7 @@
 
 .sb-root.sb-review-mode.sb-docked.sb-docked-open::after,
 .sb-root.sb-review-mode.sb-drawer-pinned::after {
-  left: var(--sb-drawer-width, 280px);
+  left: var(--sb-drawer-width, var(--sb-drawer-width-default));
 }
 
 .sb-root.sb-file-browser-view.sb-review-mode::after {

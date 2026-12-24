@@ -26,12 +26,10 @@
   --weight-bold: 650;
 
   --leading-none: 1;
-  --leading-tight: 1.2;
   --leading-snug: 1.25;
   --leading-normal: 1.4;
   --leading-relaxed: 1.6;
 
-  --tracking-normal: 0;
   --tracking-caps: 0.04em;
 
   /* Document reading size (controlled by Settings -> Font Size) */
@@ -39,7 +37,6 @@
   --sb-code-font-size: calc(var(--sb-font-size) * 0.9);
 
   /* Spacing scale (4px base grid + 2px/6px/10px compact UI steps) */
-  --space-0: 0;
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
@@ -59,7 +56,6 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  --radius-xl: 10px;
   --radius-2xl: 12px;
   --radius-pill: 999px;
   --radius-round: 50%;
@@ -70,7 +66,6 @@
   --dur-base: 180ms;
   --dur-layout: 230ms;
   --curve-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --curve-in: cubic-bezier(0.4, 0, 1, 1);
   --curve-inout: cubic-bezier(0.4, 0, 0.2, 1);
   --curve-spring-tactile: linear(0, 0.1021, 0.3124, 0.5352, 0.7235, 0.8616, 0.9511, 1.0018, 1.0252, 1.0315, 1.0288, 1.0223, 1.0152, 1.0092, 1);
 
@@ -82,7 +77,6 @@
   --sb-z-popover: 950;
   --sb-z-menu: 1000;
   --sb-z-modal: 1100;
-  --sb-z-toast: 1200;
 }
 
 :root {

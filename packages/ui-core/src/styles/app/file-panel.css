@@ -18,7 +18,7 @@
   top: 44px;
   left: 0;
   bottom: 0;
-  width: var(--sb-drawer-width, 280px);
+  width: var(--sb-drawer-width, var(--sb-drawer-width-default));
   max-width: 75vw;
   min-width: 200px;
   background: var(--sb-surface);
@@ -39,7 +39,7 @@
 
 /* Docked file panel (browser): full-height left column; toolbar and document shrink to its right. */
 .sb-root.sb-docked.sb-docked-open {
-  padding-left: var(--sb-drawer-width, 280px);
+  padding-left: var(--sb-drawer-width, var(--sb-drawer-width-default));
   box-sizing: border-box;
 }
 
@@ -55,7 +55,7 @@
 }
 
 .sb-root.sb-docked.sb-docked-open .sb-diagram-fullscreen {
-  left: var(--sb-drawer-width, 280px);
+  left: var(--sb-drawer-width, var(--sb-drawer-width-default));
 }
 
 .sb-drawer.open {
@@ -77,7 +77,7 @@
   bottom: 0;
   width: 6px;
   cursor: ew-resize;
-  z-index: 2;
+  z-index: var(--sb-z-local);
 }
 
 .sb-drawer-resizer:hover,
@@ -87,7 +87,7 @@
 }
 
 .sb-root.sb-drawer-pinned .sb-main-layout {
-  margin-left: var(--sb-drawer-width, 280px);
+  margin-left: var(--sb-drawer-width, var(--sb-drawer-width-default));
 }
 
 .sb-root.sb-content-full .sb-doc {

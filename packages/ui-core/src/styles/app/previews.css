@@ -29,8 +29,8 @@
   background: var(--sb-accent);
   color: var(--sb-accent-fg);
   letter-spacing: 0.03em;
-  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
-              color var(--dur-base, 180ms) var(--curve-inout, ease);
+  transition: background-color var(--dur-base) var(--curve-inout, ease),
+              color var(--dur-base) var(--curve-inout, ease);
 }
 
 .sb-preview-title {
@@ -495,7 +495,7 @@
   max-width: 320px;
   padding: var(--space-4) var(--space-8);
   font-size: var(--text-sm);
-  line-height: 1.4;
+  line-height: var(--leading-normal);
   word-break: normal;
   overflow-wrap: break-word;
 }
@@ -577,7 +577,7 @@
   top: 0;
   left: 0;
   overflow: clip;
-  line-height: 1;
+  line-height: var(--leading-none);
   text-align: initial;
   text-size-adjust: none;
   forced-color-adjust: none;

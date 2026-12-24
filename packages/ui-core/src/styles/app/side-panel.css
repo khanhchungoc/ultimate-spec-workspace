@@ -20,8 +20,8 @@
 }
 
 .sb-right-panel {
-  width: var(--sb-right-panel-width, 280px);
-  flex: 0 0 var(--sb-right-panel-width, 280px);
+  width: var(--sb-right-panel-width, var(--sb-right-panel-width-default));
+  flex: 0 0 var(--sb-right-panel-width, var(--sb-right-panel-width-default));
   position: sticky;
   /* Docked: touches the toolbar, the right edge and the bottom, on the toolbar's surface. */
   top: var(--sb-toolbar-height);
@@ -47,7 +47,7 @@
   bottom: 0;
   width: 6px;
   cursor: ew-resize;
-  z-index: 2;
+  z-index: var(--sb-z-local);
 }
 
 .sb-right-panel-resizer:hover,
@@ -96,9 +96,9 @@
   align-items: center;
   gap: 5px;
   white-space: nowrap;
-  transition: background-color var(--dur-micro, 100ms) var(--curve-out, ease),
-              color var(--dur-micro, 100ms) var(--curve-out, ease),
-              border-color var(--dur-micro, 100ms) var(--curve-out, ease);
+  transition: background-color var(--dur-micro) var(--curve-out, ease),
+              color var(--dur-micro) var(--curve-out, ease),
+              border-color var(--dur-micro) var(--curve-out, ease);
 }
 
 .sb-right-panel-tab:hover {
@@ -127,7 +127,7 @@
   color: var(--sb-badge-fg);
   font-size: var(--text-xs);
   font-weight: 700;
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 .sb-right-panel-pane {
@@ -171,7 +171,7 @@
 /* The path bar ends where the docked side panel starts. */
 @media (min-width: 961px) {
   .sb-spec-path:has(+ .sb-main-layout > .sb-right-panel:not([hidden])) {
-    margin-right: var(--sb-right-panel-width, 280px);
+    margin-right: var(--sb-right-panel-width, var(--sb-right-panel-width-default));
   }
 }
 
@@ -182,7 +182,7 @@
 
 /* The page scrollbar stays at the page's visible edge, not on top of the side panel. */
 .sb-main-layout:has(> .sb-right-panel:not([hidden])) ~ .sb-main-scrollbar {
-  margin-right: min(var(--sb-right-panel-width, 280px), 85vw);
+  margin-right: min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw);
 }
 
 /* Details + File metadata: two flat collapsible sections, no card around them. */
@@ -541,7 +541,7 @@
    right edge instead of squeezing the text. The negative margin gives its width back to the page. */
 @media (max-width: 960px) {
   .sb-right-panel {
-    --sb-overlay-width: min(var(--sb-right-panel-width, 280px), 85vw);
+    --sb-overlay-width: min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw);
     width: var(--sb-overlay-width);
     flex: none;
     margin-left: calc(-1 * var(--sb-overlay-width));

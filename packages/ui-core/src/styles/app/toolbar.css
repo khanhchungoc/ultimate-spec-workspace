@@ -98,7 +98,7 @@
 }
 
 .sb-root.sb-drawer-pinned .sb-spec-path {
-  margin-left: var(--sb-drawer-width, 280px);
+  margin-left: var(--sb-drawer-width, var(--sb-drawer-width-default));
 }
 
 .sb-spec-path-inner {
@@ -202,11 +202,11 @@ span.sb-breadcrumb-item {
   gap: var(--space-6);
   white-space: nowrap;
   box-sizing: border-box;
-  transition: background-color var(--dur-micro, 100ms) var(--curve-out, ease),
-              border-color var(--dur-micro, 100ms) var(--curve-out, ease),
-              color var(--dur-micro, 100ms) var(--curve-out, ease),
-              opacity var(--dur-micro, 100ms) var(--curve-out, ease),
-              transform var(--dur-micro, 100ms) var(--curve-spring-tactile, ease);
+  transition: background-color var(--dur-micro) var(--curve-out, ease),
+              border-color var(--dur-micro) var(--curve-out, ease),
+              color var(--dur-micro) var(--curve-out, ease),
+              opacity var(--dur-micro) var(--curve-out, ease),
+              transform var(--dur-micro) var(--curve-spring-tactile, ease);
 }
 
 .sb-btn:hover:not(:disabled) {
@@ -465,8 +465,8 @@ span.sb-breadcrumb-item {
   color: var(--sb-status-saved-fg);
   font-weight: 600;
   white-space: nowrap;
-  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
-              color var(--dur-base, 180ms) var(--curve-inout, ease);
+  transition: background-color var(--dur-base) var(--curve-inout, ease),
+              color var(--dur-base) var(--curve-inout, ease);
 }
 
 .sb-save-status.dirty {
@@ -515,7 +515,7 @@ span.sb-breadcrumb-item {
   border-radius: var(--radius-pill, 999px);
   padding: var(--space-4, 4px) var(--space-12, 12px);
   max-width: 100%;
-  animation: sbToastSlideDown 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sbToastSlideDown var(--dur-base) var(--curve-out) both;
 }
 
 .sb-toast-pill[hidden],

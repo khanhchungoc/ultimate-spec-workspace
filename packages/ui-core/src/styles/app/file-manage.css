@@ -43,7 +43,7 @@
   box-sizing: border-box;
   padding: 1px var(--space-4);
   font: inherit;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--sb-input-fg);
   background: var(--sb-input-bg);
   border: 1px solid var(--sb-focus);

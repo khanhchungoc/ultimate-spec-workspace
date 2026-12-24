@@ -18,7 +18,7 @@
 
 .sb-root.sb-docked.sb-docked-open .sb-find-bar,
 .sb-root.sb-drawer-pinned .sb-find-bar {
-  max-width: calc(100% - var(--sb-drawer-width, 280px) - 2 * var(--space-16));
+  max-width: calc(100% - var(--sb-drawer-width, var(--sb-drawer-width-default)) - 2 * var(--space-16));
 }
 
 .sb-find-bar[hidden],

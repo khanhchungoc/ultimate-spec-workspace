@@ -237,7 +237,7 @@
 .sb-edit-table .freeze-col {
   position: sticky;
   left: 0;
-  z-index: 2;
+  z-index: var(--sb-z-local);
 }
 
 /* The frozen-column shadow only shows once the table has been scrolled sideways. */

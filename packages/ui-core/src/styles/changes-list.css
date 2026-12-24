@@ -319,7 +319,7 @@
 
   .sb-changes-panel {
     translate: none;
-    transition-duration: 0.1s;
+    transition-duration: var(--dur-micro);
   }
 
   @starting-style {

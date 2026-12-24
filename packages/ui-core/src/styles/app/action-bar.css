@@ -84,7 +84,7 @@
 
 .sb-actionbar .sb-actionbar-btn .sb-icon {
   color: var(--sb-fg);
-  transition: color var(--dur-micro, 100ms) var(--curve-out, ease);
+  transition: color var(--dur-micro) var(--curve-out, ease);
 }
 
 /* Heading controls step down in size. */
@@ -326,7 +326,7 @@
   border-color: transparent;
   background: transparent;
   color: var(--sb-fg);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 
 .sb-actionbar-menu-item:hover:not(:disabled),
@@ -526,7 +526,7 @@
   margin: var(--space-48, 48px) auto;
   padding: var(--space-24, 24px);
   border: 1px solid var(--sb-border);
-  border-radius: var(--radius-8, 8px);
+  border-radius: var(--radius-lg);
   background: var(--sb-surface);
   text-align: center;
 }

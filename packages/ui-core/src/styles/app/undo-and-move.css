@@ -16,7 +16,7 @@
   height: 26px;
   padding: 0;
   font-weight: 500;
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 /* Left Hover Tabs for Moving Sections & Table Rows */
@@ -135,7 +135,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--sb-muted);
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 .sb-left-tab:hover .sb-left-tab-grip,

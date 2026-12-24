@@ -105,7 +105,7 @@
 
 .sb-diagram-shield {
   position: absolute;
-  z-index: 2;
+  z-index: var(--sb-z-local);
   cursor: pointer;
   background: transparent;
 }
@@ -311,7 +311,7 @@
   padding: 0 var(--space-8);
   white-space: nowrap;
   font-size: var(--text-sm);
-  line-height: 1;
+  line-height: var(--leading-none);
   color: var(--sb-muted);
   background: var(--sb-surface);
   border: 1px solid var(--sb-border);

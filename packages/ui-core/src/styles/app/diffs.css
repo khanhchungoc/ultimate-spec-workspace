@@ -116,7 +116,7 @@ tr.sb-diff-row-modified > :first-child {
   position: absolute;
   top: -10px;
   right: 0;
-  z-index: 2;
+  z-index: var(--sb-z-local);
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -153,8 +153,8 @@ tr.sb-diff-row-modified > :first-child {
   font-weight: 600;
   background: var(--sb-status-unsaved-bg);
   color: var(--sb-status-unsaved-fg);
-  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
-              color var(--dur-base, 180ms) var(--curve-inout, ease);
+  transition: background-color var(--dur-base) var(--curve-inout, ease),
+              color var(--dur-base) var(--curve-inout, ease);
 }
 
 .sb-diff-add {
@@ -271,8 +271,8 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 .sb-root.sb-drawer-pinned:not(.sb-docked) .sb-jump-pill {
-  margin-left: calc(var(--sb-drawer-width, 280px) + var(--space-16));
-  max-width: calc(100% - var(--sb-drawer-width, 280px) - 2 * var(--space-16));
+  margin-left: calc(var(--sb-drawer-width, var(--sb-drawer-width-default)) + var(--space-16));
+  max-width: calc(100% - var(--sb-drawer-width, var(--sb-drawer-width-default)) - 2 * var(--space-16));
 }
 
 .sb-jump-pill .sb-btn:not(.primary) {

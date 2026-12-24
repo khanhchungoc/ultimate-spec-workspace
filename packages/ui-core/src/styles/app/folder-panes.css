@@ -170,7 +170,7 @@
   min-width: 0;
   flex: 1 1 auto;
   font-size: var(--text-sm);
-  line-height: 1.25;
+  line-height: var(--leading-snug);
   color: var(--sb-secondary);
 }
 
@@ -182,7 +182,7 @@
   background: transparent;
   color: color-mix(in oklab, var(--sb-fg) 80%, var(--sb-secondary));
   font: inherit;
-  line-height: 1.25;
+  line-height: var(--leading-snug);
   padding: 1px 4px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -243,7 +243,7 @@
   color: var(--sb-fg);
   opacity: 0.6;
   font-size: var(--text-sm);
-  line-height: 1;
+  line-height: var(--leading-none);
   flex: 0 0 auto;
   user-select: none;
 }

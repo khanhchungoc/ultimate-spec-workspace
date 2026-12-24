@@ -190,7 +190,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   cursor: pointer;
   white-space: normal;
   color: var(--sb-fg);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   contain: layout style;
 }
 
