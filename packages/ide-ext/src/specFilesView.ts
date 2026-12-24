@@ -1,9 +1,13 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
-import type { ConfirmDialogRequest, FileOp, FileOpResult } from '../../shared/src/adapterTypes.ts';
+import type {
+  ConfirmDialogRequest, FileOp, FileOpResult, GitWorkingChange, ReviewSyncState, UserSettings,
+} from '../../shared/src/adapterTypes.ts';
 import type { ConfirmFn } from './fileOps';
 import type { MarkdownFileRead } from './readMarkdownFiles';
 import type { SavedSpecs } from './savedSpecs';
+import { MENU_ACTIONS } from './webview/menuActions.ts';
+import type { SidebarEvent, SidebarPageMessage } from './webview/messages.ts';
 import { safePostMessage } from './webviewPost';
 import type { WatchBatch, WatchEventKind } from './workspaceWatcher';
 
@@ -18,36 +22,6 @@ const VIEW_ID = 'baSpecBrowser.files';
 /** Events kept from startup so the view shows changes made before it was first opened. */
 const LOG_LIMIT = 1000;
 const MODAL_ITEM_CAP = 15;
-const MENU_ACTIONS = [
-  'openInNewTab',
-  'openWith',
-  'newFile',
-  'newFolder',
-  'addFiles',
-  'cut',
-  'copy',
-  'paste',
-  'duplicate',
-  'copyPath',
-  'copyRelativePath',
-  'reveal',
-  'bookmark',
-  'searchFolder',
-  'splitFolder',
-  'openAsSpecs',
-  'openAsSpecsAsk',
-  'setUpAsSpecs',
-  'showAllSpecs',
-  'lookForSpecs',
-  'lookForSpecsAgain',
-  'lookingForSpecs',
-  'removeWorkspaceFolder',
-  'initGit',
-  'rename',
-  'delete',
-  'hideFromView',
-  'unhideFromView',
-] as const;
 
 /** Native VS Code modal confirmation (not clipped to sidebar bounds and trusted by VS Code). */
 export async function confirmInVsCodeModal(req: ConfirmDialogRequest): Promise<string | null> {
@@ -104,7 +78,7 @@ export interface SpecFilesViewDeps {
   onViewVisible?(): void;
   getTheme(): 'light' | 'dark';
   /** Review mode state of the spec browser panel that owns it. */
-  getReviewState(): unknown;
+  getReviewState(): ReviewSyncState;
   /** Forward a whole-file note request to the spec browser in review mode. */
   addFileNote(relPath: string, anchor?: { top: number; left: number; bottom: number; right: number }): void;
   /** Open the spec browser's address-bar search limited to a folder. */
@@ -119,15 +93,15 @@ export interface SpecFilesView {
   /** Clear the active file when its tab is closed so clicking it again re-opens it. */
   clearActiveFile(relPath: string): void;
   settingsChanged(): void;
-  expandedDirsChanged(dirs: unknown): void;
+  expandedDirsChanged(dirs: string[]): void;
   /** Files were moved, created or deleted by a file list: reload the tree. */
   treeChanged(): void;
   /** Forward a batched workspace file-activity update from the shared watcher. */
   onWatchBatch(batch: WatchBatch): void;
   /** The app itself saved these files. Without paths, a whole folder changed. */
   filesRewritten(paths?: string[]): void;
-  gitStatusChanged(changes: unknown): void;
-  reviewStateChanged(state: unknown): void;
+  gitStatusChanged(changes: GitWorkingChange[]): void;
+  reviewStateChanged(state: ReviewSyncState): void;
   /** Show or hide the non-blocking background-indexing progress bar. */
   setIndexing(active: boolean): void;
   /** Reveal and expand a folder in the sidebar file tree. */
@@ -143,13 +117,13 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   let indexing = false;
   let dirtyWhileHidden = false;
   let gitDirtyWhileHidden = false;
-  let latestGitChanges: unknown = null;
+  let latestGitChanges: GitWorkingChange[] | null = null;
   const log: { path: string; kind: FileActivityKind | 'seen'; at: number }[] = [];
   const addToLog = (path: string, kind: FileActivityKind | 'seen') => {
     log.push({ path, kind, at: Date.now() });
     if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
   };
-  const post = (msg: Record<string, unknown>) => {
+  const post = (msg: SidebarEvent) => {
     if (!view || !view.visible) return;
     safePostMessage(view, msg);
   };
@@ -202,9 +176,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
           gitDirtyWhileHidden = false;
         }
       });
-      webviewView.webview.onDidReceiveMessage(async (msg) => {
+      webviewView.webview.onDidReceiveMessage(async (msg: SidebarPageMessage) => {
         const reply = (ok: boolean, data?: unknown, error?: string) =>
-          safePostMessage(webviewView, { type: 'response', id: msg.id, ok, data, error });
+          safePostMessage(webviewView, { type: 'response', id: msg.id, ok, data, error } satisfies SidebarEvent);
         try {
           switch (msg.type) {
             case 'listTree':
@@ -290,7 +264,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             case 'open':
               await deps.openInBrowser(
                 String(msg.relativePath ?? ''),
-                msg.headingSlug ?? null,
+                typeof msg.headingSlug === 'string' ? msg.headingSlug : null,
                 msg.opts && typeof msg.opts === 'object' ? (msg.opts as { compareHead?: boolean; inBoardTab?: boolean }) : undefined
               );
               return reply(true);
@@ -341,10 +315,12 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             case 'getFileMtimes':
               return reply(true, deps.getFileMtimes ? await deps.getFileMtimes() : {});
             case 'openInNewTab':
-              await deps.openInNewTab(String(msg.relativePath ?? ''), msg.headingSlug ?? null);
+              await deps.openInNewTab(String(msg.relativePath ?? ''), typeof msg.headingSlug === 'string' ? msg.headingSlug : null);
               return reply(true);
             default:
-              return reply(false, undefined, `Unknown message type: ${msg.type}`);
+              // The compiler reports a message of `messages.ts` without a `case`.
+              msg satisfies never;
+              return reply(false, undefined, `Unknown message type: ${(msg as { type?: unknown }).type}`);
           }
         } catch (err) {
           reply(false, undefined, err instanceof Error ? err.message : String(err));
@@ -387,7 +363,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     },
     settingsChanged() {
       void Promise.resolve(deps.getSettings()).then((settings) => {
-        post({ type: 'settingsChanged', settings });
+        post({ type: 'settingsChanged', settings: settings as unknown as UserSettings });
       });
     },
     expandedDirsChanged(dirs) {
@@ -437,6 +413,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
 function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const v = String(Date.now());
   const jsUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'file-browser.js'))}?v=${v}`;
+  const pageUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'vscode-sidebar.js'))}?v=${v}`;
   const cssUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'))}?v=${v}`;
   const nonce = crypto.randomBytes(16).toString('base64');
   return `<!DOCTYPE html>
@@ -452,121 +429,9 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
   <div id="app"></div>
   <script type="module" nonce="${nonce}">
     import { mountFileBrowserView } from '${jsUri}';
+    import { startSidebarPage } from '${pageUri}';
 
-    const vscode = acquireVsCodeApi();
-    let reqId = 0;
-    const pending = new Map();
-    const listeners = {
-      fileActivity: new Set(),
-      fileActivityBatch: new Set(),
-      filesRewritten: new Set(),
-      gitStatusChanged: new Set(),
-      activeFile: new Set(),
-      themeChanged: new Set(),
-      settingsChanged: new Set(),
-      expandedDirs: new Set(),
-      reviewState: new Set(),
-      revealFolder: new Set(),
-      indexingState: new Set(),
-    };
-    const on = (name) => (cb) => {
-      listeners[name].add(cb);
-      return () => listeners[name].delete(cb);
-    };
-    const callHost = (type, payload) =>
-      new Promise((resolve, reject) => {
-        const id = ++reqId;
-        pending.set(id, { resolve, reject });
-        vscode.postMessage({ type, id, ...(payload || {}) });
-      });
-
-    let browser;
-    window.addEventListener('message', (event) => {
-      const msg = event.data;
-      if (!msg) return;
-      if (msg.type === 'response' && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        msg.ok ? resolve(msg.data) : reject(new Error(msg.error || 'Request failed'));
-      } else if (msg.type === 'fileActivity') {
-        listeners.fileActivity.forEach((cb) => cb(msg.path, msg.kind));
-      } else if (msg.type === 'fileActivityBatch') {
-        listeners.fileActivityBatch.forEach((cb) => cb(msg.events, msg.changedDirs));
-      } else if (msg.type === 'filesRewritten') {
-        listeners.filesRewritten.forEach((cb) => cb(msg.paths));
-      } else if (msg.type === 'gitStatusChanged') {
-        listeners.gitStatusChanged.forEach((cb) => cb(msg.changes));
-      } else if (msg.type === 'activeFile') {
-        listeners.activeFile.forEach((cb) => cb(msg.path, msg.shown));
-      } else if (msg.type === 'themeChanged') {
-        listeners.themeChanged.forEach((cb) => cb(msg.theme));
-      } else if (msg.type === 'settingsChanged') {
-        listeners.settingsChanged.forEach((cb) => cb(msg.settings));
-      } else if (msg.type === 'expandedDirs') {
-        listeners.expandedDirs.forEach((cb) => cb(msg.dirs));
-      } else if (msg.type === 'reviewState') {
-        listeners.reviewState.forEach((cb) => cb(msg.state));
-      } else if (msg.type === 'revealFolder') {
-        listeners.revealFolder.forEach((cb) => cb(msg.path));
-      } else if (msg.type === 'indexingState') {
-        listeners.indexingState.forEach((cb) => cb(Boolean(msg.active)));
-      } else if (msg.type === 'reload') {
-        browser?.reload();
-      } else if (msg.type === 'menuAction') {
-        browser?.runMenuAction(msg.action, msg.targetPath);
-      }
-    });
-
-    browser = mountFileBrowserView(document.getElementById('app'), {
-      listTree: () => callHost('listTree'),
-      listDir: (relativePath) => callHost('listDir', { relativePath }),
-      readMarkdownFiles: (relativePaths) => callHost('readMarkdownFiles', { relativePaths }),
-      savedSpecs: {
-        load: (setup, relativePaths) => callHost('loadSpecs', { setup, relativePaths }),
-        save: (setup, files, found) => callHost('saveSpecs', { setup, files, found }),
-      },
-      refreshFiles: () => callHost('refreshFiles'),
-      openBoard: (scope) => void callHost('openBoard', { scope }),
-      open: (relativePath, headingSlug, opts) => void callHost('open', { relativePath, headingSlug, opts }),
-      openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),
-      getGitStatus: () => callHost('gitGetStatus'),
-      getGitSetupState: () => callHost('gitGetSetupState'),
-      initGitFolders: (paths, dontAskAgain) => callHost('gitInitFolders', { paths, dontAskAgain }),
-      setGitSetupDontAsk: (value) => callHost('gitSetSetupDontAsk', { value }),
-      onGitStatusChanged: on('gitStatusChanged'),
-      suggestCommitMessage: (repoRoot) => callHost('gitSuggestCommitMessage', { repoRoot }),
-      commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
-      discardChanges: (path, repoRoot) => callHost('gitDiscardChanges', { path, repoRoot }),
-      getFileMtimes: () => callHost('getFileMtimes'),
-      openInNewTab: (relativePath, headingSlug) => callHost('openInNewTab', { relativePath, headingSlug }),
-      getSettings: () => callHost('getSettings'),
-      saveSettings: (settings) => callHost('saveSettings', { settings }),
-      getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
-      copyToClipboard: (text) => callHost('copyToClipboard', { text }),
-      showNotice: (message) => void callHost('showNotice', { message }),
-      searchInFolder: (relPath) => void callHost('searchInFolder', { relativePath: relPath }),
-      onRevealFolder: on('revealFolder'),
-      getTheme: () => callHost('getTheme'),
-      onThemeChanged: on('themeChanged'),
-      onSettingsChanged: on('settingsChanged'),
-      onFileActivity: on('fileActivity'),
-      onFileActivityBatch: on('fileActivityBatch'),
-      onFilesRewritten: on('filesRewritten'),
-      onActiveFile: on('activeFile'),
-      getActivityLog: () => callHost('getActivityLog'),
-      saveExpandedDirs: (dirs) => void callHost('saveExpandedDirs', { dirs }),
-      onExpandedDirsChanged: on('expandedDirs'),
-      getReviewState: () => callHost('getReviewState'),
-      onReviewState: on('reviewState'),
-      getIndexingState: () => callHost('getIndexingState'),
-      onIndexingState: on('indexingState'),
-      addFileNote: (relativePath, anchor) => void callHost('addFileNote', { relativePath, anchor }),
-      fileOp: (op) => callHost('fileOp', { op }),
-      addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
-      removeWorkspaceFolder: (dirPath) => callHost('removeWorkspaceFolder', dirPath ? { dirPath } : {}),
-      nativeContextMenu: true,
-    });
-    callHost('getActiveFile').then((a) => a?.path && listeners.activeFile.forEach((cb) => cb(a.path, a.shown)));
+    startSidebarPage(document.getElementById('app'), { vscode: acquireVsCodeApi(), mountFileBrowserView });
   </script>
 </body>
 </html>`;

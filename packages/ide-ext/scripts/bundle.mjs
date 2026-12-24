@@ -1,4 +1,5 @@
-// Bundles the extension into out/extension.js. Types are checked by `tsc`, not here.
+// Bundles the extension into out/extension.js, and the scripts of its two pages into media/ (after
+// copy-ui.mjs, which empties that folder). Types are checked by `tsc`, not here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,4 +23,15 @@ await build({
   sourcemap: true,
   // The map names the source files but does not hold their text.
   sourcesContent: false,
+});
+
+await build({
+  ...common,
+  entryPoints: {
+    'vscode-adapter': 'src/webview/pages/vsCodeAdapter.ts',
+    'vscode-sidebar': 'src/webview/pages/sidebarPage.ts',
+  },
+  outdir: 'media',
+  platform: 'browser',
+  format: 'esm',
 });

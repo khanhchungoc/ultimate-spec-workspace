@@ -6,10 +6,12 @@ import * as os from 'os';
 import { followMovesInAccessHistory, type AccessHistoryEntry } from '../../shared/src/accessHistory.ts';
 import type {
   FileOp, FileTreeNode, GitWorkingChange, ReviewedScanResult, ReviewSyncState, UndoHistorySnapshot, UndoHistoryWindow,
+  UserSettings,
 } from '../../shared/src/adapterTypes.ts';
 import { PREVIEWABLE_EXTENSIONS, SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
 import { makeMover } from '../../shared/src/linkRewrite.ts';
 import { BOARD_VIEW_PATH, isSpecInput } from '../../shared/src/specs.ts';
+import type { SpecEvent, SpecPageMessage } from './webview/messages.ts';
 import { workspaceName } from './workspaceName';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
@@ -962,7 +964,7 @@ function isReuseSingleTabEnabled(): boolean {
 }
 
 /** Posts to a spec browser tab, holding or dropping the message while its page is not running. */
-function postToSpec(target: vscode.Webview | vscode.WebviewPanel, message: unknown): void {
+function postToSpec(target: vscode.Webview | vscode.WebviewPanel, message: SpecEvent): void {
   let key: object | undefined;
   try {
     key = 'webview' in target ? target.webview : target;
@@ -1176,7 +1178,7 @@ async function updateReviewedScanPath(relPath: string, deleted: boolean, baselin
   }, { baselineIfMissing });
 }
 
-function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview, excludeSidebar = false) {
+function broadcastExpandedDirs(dirs: string[], except?: vscode.Webview, excludeSidebar = false) {
   for (const webview of specBrowserWebviews) {
     if (webview !== except) postToSpec(webview, { type: 'expandedDirs', dirs });
   }
@@ -1185,7 +1187,7 @@ function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview, excludeSi
 
 function broadcastSettingsChanged(settings: Record<string, unknown>, excludeWebview?: vscode.Webview) {
   for (const webview of specBrowserWebviews) {
-    if (webview !== excludeWebview) postToSpec(webview, { type: 'settingsChanged', settings });
+    if (webview !== excludeWebview) postToSpec(webview, { type: 'settingsChanged', settings: settings as unknown as UserSettings });
   }
   specFilesView?.settingsChanged();
 }
@@ -1204,7 +1206,7 @@ async function saveUserSettings(
   await settingsMigrationReady;
   const before = JSON.stringify(readSettings(context).expandedDirs ?? []);
   await saveSplitSettings(context.globalState, context.workspaceState, SETTINGS_KEY, nextSettings);
-  const dirs = nextSettings?.expandedDirs ?? [];
+  const dirs = (nextSettings?.expandedDirs ?? []) as string[];
   if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
   broadcastSettingsChanged(readSettings(context), excludeWebview);
   syncBreadcrumbs?.();
@@ -1654,10 +1656,10 @@ function bindSpecBrowserWebview(
     });
   });
 
-  const msgSub = webviewPanel.webview.onDidReceiveMessage(async (msg) => {
+  const msgSub = webviewPanel.webview.onDidReceiveMessage(async (msg: SpecPageMessage) => {
     const id = msg.id;
     const reply = (ok: boolean, data?: unknown, error?: string) => {
-      sendReliable({ type: 'response', id, ok, data, error });
+      sendReliable({ type: 'response', id, ok, data, error } satisfies SpecEvent);
     };
 
     try {
@@ -1768,7 +1770,7 @@ function bindSpecBrowserWebview(
           reply(true, await listWorkspaceDir(String(msg.relativePath ?? ''), fallbackRootDir));
           break;
         case 'readFile': {
-          const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
+          const rel = String(msg.relativePath ?? currentRelPath);
           const target = resolvePanelPath(rel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
@@ -1794,7 +1796,7 @@ function bindSpecBrowserWebview(
           await savedSpecs?.save(msg.setup, msg.files, msg.found);
           break;
         case 'readTextFile': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
@@ -1807,7 +1809,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'readBinary': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
@@ -1818,7 +1820,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'getAssetUrl': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
@@ -1829,7 +1831,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'getFileInfo': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
           const stat = target ? await statAsync(target.resolved) : undefined;
@@ -1845,7 +1847,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'openExternal': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
           const stat = target ? await statAsync(target.resolved) : undefined;
@@ -1902,7 +1904,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'saveFile': {
-          const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
+          const rel = String(msg.relativePath ?? currentRelPath);
           const target = resolvePanelPath(rel);
           if (!target || isProtectedConfigPath(target.resolved, target.rootDir)) {
             reply(false, undefined, `Blocked save to protected or outside-workspace path: ${rel}`);
@@ -1920,7 +1922,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'openFile': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const boardScope = typeof msg.boardScope === 'string' ? msg.boardScope.slice(0, 2000) : '';
           shownBoards.delete(webviewPanel);
           if (!rel) {
@@ -1988,7 +1990,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'openInNewTab': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
           if (rel === BOARD_VIEW_PATH) {
@@ -2017,7 +2019,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'openSourceFile': {
-          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))) {
@@ -2083,7 +2085,7 @@ function bindSpecBrowserWebview(
           await safeWriteFile(resolved, html);
           noteSentDiagram(resolved, html);
           vscode.window.showInformationMessage(`Saved HTML diagram: ${rel}`);
-          safePostMessage(webviewPanel, { type: 'diagramSaved', relativePath: rel });
+          safePostMessage(webviewPanel, { type: 'diagramSaved', relativePath: rel } satisfies SpecEvent);
           reply(true);
           break;
         }
@@ -2250,7 +2252,7 @@ function bindSpecBrowserWebview(
           clearTimeout(readyFallback);
           pendingInitialHeading = null;
           outbox.setReady();
-          if (!webviewPanel.visible) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false });
+          if (!webviewPanel.visible) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false } satisfies SpecEvent);
           scheduleTabUnload();
           // Asked for after the page subscribed but before it was ready: the outbox does not hold it.
           if (pendingOpenBoard !== null) {
@@ -2517,8 +2519,8 @@ function bindSpecBrowserWebview(
             }
             const hits = await searchWorkspaceText(fallbackRootDir, files, query, {
               limit,
-              scope: msg.scope,
-              withinPath: msg.withinPath,
+              scope: msg.scope === 'full' ? 'full' : 'spec',
+              withinPath: typeof msg.withinPath === 'string' ? msg.withinPath : undefined,
               signal,
             });
             // A cancelled search did not finish: never report it as "no matches".
@@ -2766,7 +2768,9 @@ function bindSpecBrowserWebview(
           settleConfirm(msg.dialogId, msg.choice, webviewPanel.webview);
           break;
         default:
-          reply(false, undefined, `Unknown message type: ${msg.type}`);
+          // The compiler reports a message of `messages.ts` without a `case`.
+          msg satisfies never;
+          reply(false, undefined, `Unknown message type: ${(msg as { type?: unknown }).type}`);
       }
     } catch (err) {
       reply(false, undefined, err instanceof Error ? err.message : String(err));
@@ -2778,7 +2782,7 @@ function bindSpecBrowserWebview(
   let unloaded = false;
   requestTabUnload.set(webviewPanel, () => {
     if (disposed || unloaded || webviewPanel.visible || !outbox.isReady()) return;
-    safePostMessage(webviewPanel, { type: 'unloadRequest' });
+    safePostMessage(webviewPanel, { type: 'unloadRequest' } satisfies SpecEvent);
   });
 
   // Switching between spec browser tabs moves the sidebar's highlight too.
@@ -2798,7 +2802,7 @@ function bindSpecBrowserWebview(
     }
     // Retried only when shown: a late "hidden" must not reach a tab the user is looking at.
     if (e.webviewPanel.visible) postToSpec(webviewPanel, { type: 'tabVisibility', visible: true });
-    else if (outbox.isReady()) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false });
+    else if (outbox.isReady()) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false } satisfies SpecEvent);
     if (unloaded && e.webviewPanel.visible) {
       unloaded = false;
       webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
@@ -2812,7 +2816,7 @@ function bindSpecBrowserWebview(
         scheduleGitStatusBroadcast(primaryRoot());
       }
       for (const stalePanel of specTabRegistry.getPanelsBeyondTopN(2)) {
-        safePostMessage(stalePanel, { type: 'trimMemory' });
+        safePostMessage(stalePanel, { type: 'trimMemory' } satisfies SpecEvent);
       }
       scheduleTabUnload();
     }
@@ -4548,6 +4552,7 @@ const UNLOADED_TAB_HTML =
 function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const v = String(Date.now());
   const jsUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'))}?v=${v}`;
+  const adapterUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'vscode-adapter.js'))}?v=${v}`;
   const cssUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'))}?v=${v}`;
   const nonce = crypto.randomBytes(16).toString('base64');
 
@@ -4566,356 +4571,9 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
   <div id="app"></div>
   <script type="module" nonce="${nonce}">
     import { mountSpecBrowser, showConfirmDialog } from '${jsUri}';
+    import { createVsCodeAdapter } from '${adapterUri}';
 
-    const vscode = acquireVsCodeApi();
-    let reqId = 0;
-    const pending = new Map();
-    const externalListeners = new Set();
-    const switchFileListeners = new Set();
-    const diagramSavedListeners = new Set();
-    const themeChangedListeners = new Set();
-    const fileActivityListeners = new Set();
-    const fileActivityBatchListeners = new Set();
-    const filesRewrittenListeners = new Set();
-    const expandedDirsListeners = new Set();
-    const addFileNoteListeners = new Set();
-    const reviewNoticeListeners = new Set();
-    const treeChangedListeners = new Set();
-    const openTabsChangedListeners = new Set();
-    const reviewedCopyListeners = new Set();
-    const settingsChangedListeners = new Set();
-    const accessHistoryChangedListeners = new Set();
-    const searchInFolderListeners = new Set();
-    const openBoardListeners = new Set();
-    const trimMemoryListeners = new Set();
-    const unloadRequestListeners = new Set();
-    const tabVisibilityListeners = new Set();
-    const gitStatusListeners = new Set();
-
-    window.addEventListener('message', (event) => {
-      const msg = event.data;
-      if (!msg) return;
-      if (msg.type === 'response' && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.ok) resolve(msg.data);
-        else reject(new Error(msg.error || 'Request failed'));
-      } else if (msg.type === 'externalChange') {
-        externalListeners.forEach((cb) => cb(msg));
-      } else if (msg.type === 'fileActivity') {
-        fileActivityListeners.forEach((cb) => cb(msg.path, msg.kind));
-      } else if (msg.type === 'fileActivityBatch') {
-        fileActivityBatchListeners.forEach((cb) => cb(msg.events, msg.changedDirs));
-      } else if (msg.type === 'filesRewritten') {
-        filesRewrittenListeners.forEach((cb) => cb(msg.paths));
-      } else if (msg.type === 'gitStatusChanged') {
-        gitStatusListeners.forEach((cb) => cb(msg.changes));
-      } else if (msg.type === 'reviewedCopyChanged') {
-        reviewedCopyListeners.forEach((cb) => cb(msg.path));
-      } else if (msg.type === 'switchFile') {
-        switchFileListeners.forEach((cb) => cb(msg.path, msg.headingSlug, msg.opts));
-      } else if (msg.type === 'diagramSaved') {
-        diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
-      } else if (msg.type === 'syntaxColors') {
-        document.getElementById('sb-syntax-theme').textContent = msg.css || '';
-      } else if (msg.type === 'themeChanged') {
-        themeChangedListeners.forEach((cb) => cb(msg.theme));
-      } else if (msg.type === 'settingsChanged') {
-        settingsChangedListeners.forEach((cb) => cb(msg.settings));
-      } else if (msg.type === 'accessHistoryChanged') {
-        accessHistoryChangedListeners.forEach((cb) => cb(msg.entries));
-      } else if (msg.type === 'searchInFolder') {
-        searchInFolderListeners.forEach((cb) => cb(msg.path));
-      } else if (msg.type === 'openBoard') {
-        openBoardListeners.forEach((cb) => cb(msg.scope));
-      } else if (msg.type === 'expandedDirs') {
-        expandedDirsListeners.forEach((cb) => cb(msg.dirs));
-      } else if (msg.type === 'addFileNote') {
-        addFileNoteListeners.forEach((cb) => cb(msg.path, msg.anchor));
-      } else if (msg.type === 'reviewNotice') {
-        reviewNoticeListeners.forEach((cb) => cb(msg.path));
-      } else if (msg.type === 'reload') {
-        treeChangedListeners.forEach((cb) => cb());
-      } else if (msg.type === 'openTabsChanged') {
-        openTabsChangedListeners.forEach((cb) => cb());
-      } else if (msg.type === 'trimMemory') {
-        trimMemoryListeners.forEach((cb) => cb());
-      } else if (msg.type === 'tabVisibility') {
-        tabVisibilityListeners.forEach((cb) => cb(msg.visible));
-      } else if (msg.type === 'unloadRequest') {
-        if (unloadRequestListeners.size && [...unloadRequestListeners].every((cb) => cb())) {
-          vscode.postMessage({ type: 'unloadReady' });
-        }
-      } else if (msg.type === 'confirmDialog') {
-        const host = document.querySelector('.sb-root') || document.body;
-        showConfirmDialog(host, msg.request).then((choice) =>
-          vscode.postMessage({ type: 'confirmDialogResult', dialogId: msg.dialogId, choice })
-        );
-      }
-    });
-
-    function callHost(type, payload) {
-      return new Promise((resolve, reject) => {
-        const id = ++reqId;
-        pending.set(id, { resolve, reject });
-        vscode.postMessage({ type, id, ...(payload || {}) });
-      });
-    }
-
-    function callBootstrap() {
-      const delays = [1000, 2000, 4000, 8000];
-      return new Promise((resolve, reject) => {
-        let settled = false;
-        let attempt = 0;
-        let timer;
-        const activeIds = new Set();
-        const cleanup = () => {
-          clearTimeout(timer);
-          document.removeEventListener('visibilitychange', onRecover);
-          window.removeEventListener('focus', onRecover);
-          for (const id of activeIds) pending.delete(id);
-          activeIds.clear();
-        };
-        const finish = (fn, value) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          fn(value);
-        };
-        const send = () => {
-          if (settled) return;
-          const id = ++reqId;
-          activeIds.add(id);
-          pending.set(id, {
-            resolve: (data) => finish(resolve, data),
-            reject: (err) => finish(reject, err),
-          });
-          vscode.postMessage({ type: 'getBootstrap', id });
-          clearTimeout(timer);
-          if (attempt < delays.length) {
-            timer = setTimeout(send, delays[attempt]);
-            attempt += 1;
-          }
-        };
-        const onRecover = () => {
-          if (!settled && document.visibilityState === 'visible') {
-            send();
-          }
-        };
-        document.addEventListener('visibilitychange', onRecover);
-        window.addEventListener('focus', onRecover);
-        send();
-      });
-    }
-
-    function decodeBase64ToBytes(b64) {
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) {
-        bytes[i] = bin.charCodeAt(i);
-      }
-      return bytes;
-    }
-
-    const adapter = {
-      capabilities: { gitHistory: true, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true, openInTextEditor: true },
-      git: {
-        getLog: (relativePath, opts) => callHost('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
-        getSelectionLog: (relativePath, opts) =>
-          callHost('gitGetSelectionLog', {
-            relativePath,
-            startLine: opts.startLine,
-            endLine: opts.endLine,
-            skip: opts.skip,
-            limit: opts.limit,
-          }),
-        getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),
-        getStatus: () => callHost('gitGetStatus'),
-        getSetupState: () => callHost('gitGetSetupState'),
-        initFolders: (paths, dontAskAgain) => callHost('gitInitFolders', { paths, dontAskAgain }),
-        setSetupDontAsk: (value) => callHost('gitSetSetupDontAsk', { value }),
-        onStatusChanged: (cb) => {
-          gitStatusListeners.add(cb);
-          return () => gitStatusListeners.delete(cb);
-        },
-        suggestCommitMessage: (repoRoot) => callHost('gitSuggestCommitMessage', { repoRoot }),
-        commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
-        discardChanges: (path, repoRoot) => callHost('gitDiscardChanges', { path, repoRoot }),
-      },
-      gitComments: {
-        getOrigin: (relativePath, commentId) => callHost('gitGetCommentOrigin', { relativePath, commentId }),
-      },
-      getReviewedCopy: (relativePath) => callHost('getReviewedCopy', { relativePath }),
-      saveReviewedCopy: (relativePath, text) => callHost('saveReviewedCopy', { relativePath, text }),
-      deleteReviewedCopy: (relativePath) => callHost('deleteReviewedCopy', { relativePath }),
-      scanReviewedCopies: () => callHost('scanReviewedCopies'),
-      onReviewedCopyChanged: (cb) => {
-        reviewedCopyListeners.add(cb);
-        return () => reviewedCopyListeners.delete(cb);
-      },
-      getBootstrap: () => callBootstrap(),
-      getActivePath: () => callHost('getActivePath'),
-      listTree: (rootPath) => callHost('listTree', { rootPath }),
-      listDir: (relativePath) => callHost('listDir', { relativePath }),
-      readFile: (relativePath) => callHost('readFile', { relativePath }),
-      readMarkdownFiles: (relativePaths) => callHost('readMarkdownFiles', { relativePaths }),
-      savedSpecs: {
-        load: (setup, relativePaths) => callHost('loadSpecs', { setup, relativePaths }),
-        save: (setup, files, found) => callHost('saveSpecs', { setup, files, found }),
-      },
-      refreshFiles: () => callHost('refreshFiles'),
-      readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
-      readBinary: (relativePath, docRelativePath) =>
-        callHost('readBinary', { relativePath, docRelativePath }).then(decodeBase64ToBytes),
-      getAssetUrl: (relativePath, docRelativePath) => callHost('getAssetUrl', { relativePath, docRelativePath }),
-      getFileInfo: (relativePath, docRelativePath) => callHost('getFileInfo', { relativePath, docRelativePath }),
-      openExternal: (relativePath, docRelativePath) => callHost('openExternal', { relativePath, docRelativePath }),
-      saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
-      openFile: (relativePath, opts) => callHost('openFile', { relativePath, headingSlug: opts?.headingSlug, boardScope: opts?.boardScope }),
-      openInNewTab: (relativePath, headingSlug, docRelativePath) =>
-        callHost('openInNewTab', { relativePath, headingSlug, docRelativePath }),
-      consumeInitialHeading: (relativePath) => callHost('consumeInitialHeading', { relativePath }),
-      openSourceFile: (relativePath, docRelativePath) => callHost('openSourceFile', { relativePath, docRelativePath }),
-      readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
-      saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
-      exportHtmlFile: (suggestedFileName, html) => callHost('exportHtmlFile', { suggestedFileName, html }),
-      pickHtmlFile: () => callHost('pickHtmlFile', {}),
-      copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
-      saveExportedFile: (filename, dataUrl) => callHost('saveExportedFile', { filename, dataUrl }),
-      sendToChat: (payload) => callHost('sendToChat', payload),
-      openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
-      openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),
-      getFileMtimes: () => callHost('getFileMtimes'),
-      getSettings: () => callHost('getSettings'),
-      saveSettings: (settings) => callHost('saveSettings', { settings }),
-      getAccessHistory: () => callHost('getAccessHistory'),
-      saveAccessHistory: (entries) => callHost('saveAccessHistory', { entries }),
-      getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
-      // An AbortSignal cannot be posted: it stays here and a cancel message carries the request's id.
-      searchText: (query, opts) => {
-        const signal = opts?.signal;
-        const cancelled = () => new DOMException('Search cancelled', 'AbortError');
-        if (signal?.aborted) return Promise.reject(cancelled());
-        const result = callHost('searchText', {
-          query,
-          limit: opts?.limit,
-          scope: opts?.scope,
-          withinPath: opts?.withinPath,
-        });
-        if (!signal) return result;
-        const requestId = reqId;
-        const onAbort = () => {
-          vscode.postMessage({ type: 'cancelSearch', requestId });
-          pending.get(requestId)?.reject(cancelled());
-          pending.delete(requestId);
-        };
-        signal.addEventListener('abort', onAbort, { once: true });
-        return result.finally(() => signal.removeEventListener('abort', onAbort));
-      },
-      revealFolder: (relativePath) => callHost('revealFolder', { relativePath }),
-      onSettingsChanged: (cb) => {
-        settingsChangedListeners.add(cb);
-        return () => settingsChangedListeners.delete(cb);
-      },
-      onAccessHistoryChanged: (cb) => {
-        accessHistoryChangedListeners.add(cb);
-        return () => accessHistoryChangedListeners.delete(cb);
-      },
-      onSearchInFolder: (cb) => {
-        searchInFolderListeners.add(cb);
-        callHost('takePendingSearchFolder').then((folder) => { if (folder) cb(folder); }, () => {});
-        return () => searchInFolderListeners.delete(cb);
-      },
-      onOpenBoard: (cb) => {
-        openBoardListeners.add(cb);
-        callHost('takePendingOpenBoard').then((scope) => { if (typeof scope === 'string') cb(scope); }, () => {});
-        return () => openBoardListeners.delete(cb);
-      },
-      onTrimMemory: (cb) => {
-        trimMemoryListeners.add(cb);
-        return () => trimMemoryListeners.delete(cb);
-      },
-      onTabVisibility: (cb) => {
-        tabVisibilityListeners.add(cb);
-        return () => tabVisibilityListeners.delete(cb);
-      },
-      onUnloadRequest: (cb) => {
-        unloadRequestListeners.add(cb);
-        return () => unloadRequestListeners.delete(cb);
-      },
-      getTheme: () => callHost('getTheme'),
-      onExternalChange: (cb) => {
-        externalListeners.add(cb);
-        return () => externalListeners.delete(cb);
-      },
-      onFileActivity: (cb) => {
-        fileActivityListeners.add(cb);
-        return () => fileActivityListeners.delete(cb);
-      },
-      onFileActivityBatch: (cb) => {
-        fileActivityBatchListeners.add(cb);
-        return () => fileActivityBatchListeners.delete(cb);
-      },
-      onSwitchFile: (cb) => {
-        switchFileListeners.add(cb);
-        return () => switchFileListeners.delete(cb);
-      },
-      onDiagramSaved: (cb) => {
-        diagramSavedListeners.add(cb);
-        return () => diagramSavedListeners.delete(cb);
-      },
-      onThemeChanged: (cb) => {
-        themeChangedListeners.add(cb);
-        return () => themeChangedListeners.delete(cb);
-      },
-      onExpandedDirsChanged: (cb) => {
-        expandedDirsListeners.add(cb);
-        return () => expandedDirsListeners.delete(cb);
-      },
-      reviewStateChanged: (state) => void callHost('reviewStateChanged', { state }),
-      // VS Code unloads hidden tabs: the tab's state is kept here and the host is told when the page is ready again.
-      getViewState: () => (vscode.getState() || {}).view,
-      saveViewState: (view) => vscode.setState({ ...(vscode.getState() || {}), view }),
-      loadUndoHistory: (relativePath) => callHost('loadUndoHistory', { relativePath }),
-      saveUndoHistory: (relativePath, snapshot) => callHost('saveUndoHistory', { relativePath, snapshot }),
-      loadUndoWindow: (relativePath, opts) => callHost('loadUndoWindow', { relativePath, opts }),
-      saveUndoWindow: (relativePath, window) => callHost('saveUndoWindow', { relativePath, window }),
-      openExternalUrl: (url) => callHost('openExternalUrl', { url }),
-      clearAllLocalData: () => callHost('clearAllLocalData'),
-      dirtyStateChanged: (state) => vscode.postMessage({ type: 'dirtyStateChanged', ...state }),
-      viewReady: () => vscode.postMessage({ type: 'viewReady' }),
-      saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
-      savePastedAsset: (docRelativePath, fileName, base64) =>
-        callHost('savePastedAsset', { docRelativePath, fileName, base64 }),
-      clearReviewSnips: () => callHost('clearReviewSnips'),
-      onAddFileNoteRequest: (cb) => {
-        addFileNoteListeners.add(cb);
-        return () => addFileNoteListeners.delete(cb);
-      },
-      onReviewNotice: (cb) => {
-        reviewNoticeListeners.add(cb);
-        return () => reviewNoticeListeners.delete(cb);
-      },
-      fileOp: (op) => callHost('fileOp', { op }),
-      getOpenTabs: () => callHost('getOpenTabs'),
-      switchToTab: (tabId) => callHost('switchToTab', { tabId }),
-      closeTab: (tabId) => callHost('closeTab', { tabId }),
-      addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
-      removeWorkspaceFolder: (dirPath) => callHost('removeWorkspaceFolder', dirPath ? { dirPath } : {}),
-      onFilesRewritten: (cb) => {
-        filesRewrittenListeners.add(cb);
-        return () => filesRewrittenListeners.delete(cb);
-      },
-      onTreeChanged: (cb) => {
-        treeChangedListeners.add(cb);
-        return () => treeChangedListeners.delete(cb);
-      },
-      onOpenTabsChanged: (cb) => {
-        openTabsChangedListeners.add(cb);
-        return () => openTabsChangedListeners.delete(cb);
-      }
-    };
-
+    const adapter = createVsCodeAdapter({ vscode: acquireVsCodeApi(), showConfirmDialog });
     mountSpecBrowser(document.getElementById('app'), adapter);
   </script>
 </body>

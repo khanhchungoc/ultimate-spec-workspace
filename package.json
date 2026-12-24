@@ -18,7 +18,7 @@
     "test:e2e": "npm run test:e2e:demo && npm run test:e2e:web",
     "test:e2e:demo": "playwright test --config=e2e/playwright.config.ts",
     "test:e2e:web": "playwright test --config=e2e/web.config.ts",
-    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p packages/ui-core && tsc --noEmit -p packages/ide-ext && tsc --noEmit -p packages/web",
+    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p packages/ui-core && tsc --noEmit -p packages/ide-ext && tsc --noEmit -p packages/ide-ext/tsconfig.webview.json && tsc --noEmit -p packages/web",
     "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext && npm run build --workspace=packages/web",
     "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py",
     "demo:record": "node scripts/demo-video/record-demo.mjs",
