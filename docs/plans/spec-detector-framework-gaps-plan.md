@@ -1,6 +1,6 @@
 # Spec detector: framework gaps and demo refresh plan
 
-Status: proposed
+Status: Phases 0 to 4 implemented. Not done: GSD Pi `.gsd/`, `.ralph/` and `prd-*` with `tasks-*` pairs, custom Superpowers and Conductor folders, Spec Kit bug reports, and BMAD `after` dependencies.
 Research date: 2026-12-24
 
 ## Goal
