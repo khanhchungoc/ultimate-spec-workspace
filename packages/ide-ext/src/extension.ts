@@ -138,7 +138,7 @@ function getCanSendToChat(): Promise<boolean> {
   return cachedCanSendToChatPromise;
 }
 
-const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml']);
+const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.markdown', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml', '.jsonl', '.ndjson', '.jsonc', '.toml', '.ini', '.feature', '.sql']);
 const PREVIEWABLE_EXTENSIONS = new Set([
   '.md',
   '.markdown',
@@ -152,6 +152,13 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.yaml',
   '.yml',
   '.xml',
+  '.jsonl',
+  '.ndjson',
+  '.jsonc',
+  '.toml',
+  '.ini',
+  '.feature',
+  '.sql',
   '.png',
   '.jpg',
   '.jpeg',

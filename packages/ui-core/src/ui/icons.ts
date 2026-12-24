@@ -48,6 +48,11 @@ export type IconName =
   | 'folder-open'
   | 'file'
   | 'file-code'
+  | 'file-json'
+  | 'file-config'
+  | 'file-log'
+  | 'file-feature'
+  | 'database'
   | 'file-pdf'
   | 'file-word'
   | 'file-ppt'
@@ -187,6 +192,13 @@ const ICON_PATHS: Record<IconName, string> = {
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   'file-code':
     '<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/>',
+  'file-json':
+    '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>',
+  'file-config':
+    '<path d="M3 7h9"/><path d="M18 7h3"/><circle cx="15" cy="7" r="3"/><path d="M3 17h3"/><path d="M12 17h9"/><circle cx="9" cy="17" r="3"/>',
+  'file-log': '<path d="m4 7 3 3-3 3"/><path d="M11 7h9"/><path d="M11 12h9"/><path d="M4 17h16"/>',
+  'file-feature': '<path d="m3 6 2 2 3-4"/><path d="m3 16 2 2 3-4"/><path d="M12 6h9"/><path d="M12 16h9"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   'file-pdf':
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 17v-5h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 12v5"/><path d="M14 12h2.5"/><path d="M14 14.5h2"/>',
   'file-word':
@@ -273,6 +285,8 @@ const FILE_TYPE_ICONS: Record<string, IconName> = {
   markdown: 'files',
   mdx: 'files',
   txt: 'files',
+  text: 'files',
+  log: 'file-log',
   png: 'image',
   jpg: 'image',
   jpeg: 'image',
@@ -306,10 +320,15 @@ const FILE_TYPE_ICONS: Record<string, IconName> = {
   excalidraw: 'diagram',
   eml: 'mail',
   msg: 'mail',
-  json: 'file-code',
-  yaml: 'file-code',
-  yml: 'file-code',
-  toml: 'file-code',
+  json: 'file-json',
+  jsonl: 'file-json',
+  ndjson: 'file-json',
+  jsonc: 'file-json',
+  yaml: 'file-config',
+  yml: 'file-config',
+  toml: 'file-config',
+  ini: 'file-config',
+  feature: 'file-feature',
   xml: 'file-code',
   ts: 'file-code',
   tsx: 'file-code',
@@ -319,7 +338,7 @@ const FILE_TYPE_ICONS: Record<string, IconName> = {
   css: 'file-code',
   html: 'file-code',
   sh: 'file-code',
-  sql: 'file-code',
+  sql: 'database',
 };
 
 /**
@@ -336,15 +355,16 @@ export function getFileTreeIconName(filePath: string): IconName {
 export type FileTreeIconTone = 'doc' | 'data' | 'diagram' | 'code' | 'image' | 'pdf' | 'ppt' | 'other';
 
 const FILE_TREE_TONES: Record<string, FileTreeIconTone> = {
-  md: 'doc', markdown: 'doc', mdx: 'doc', txt: 'doc', eml: 'doc', msg: 'doc',
+  md: 'doc', markdown: 'doc', mdx: 'doc', txt: 'doc', text: 'doc', log: 'doc', feature: 'doc', eml: 'doc', msg: 'doc',
   doc: 'doc', docx: 'doc', odt: 'doc', rtf: 'doc',
   pdf: 'pdf',
   ppt: 'ppt', pptx: 'ppt', odp: 'ppt',
   csv: 'data', tsv: 'data', xlsx: 'data', xls: 'data', xlsm: 'data', xlsb: 'data', ods: 'data', json: 'data', yaml: 'data', yml: 'data',
+  jsonl: 'data', ndjson: 'data', jsonc: 'data', toml: 'data', ini: 'data', sql: 'data',
   bpmn: 'diagram', dmn: 'diagram', drawio: 'diagram', mmd: 'diagram', mermaid: 'diagram',
   puml: 'diagram', excalidraw: 'diagram',
   html: 'code', proto: 'code', ts: 'code', tsx: 'code', js: 'code', jsx: 'code', py: 'code',
-  css: 'code', sh: 'code', sql: 'code', xml: 'code', toml: 'code',
+  css: 'code', sh: 'code', xml: 'code',
   png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', svg: 'image',
   avif: 'image', bmp: 'image', ico: 'image',
 };
