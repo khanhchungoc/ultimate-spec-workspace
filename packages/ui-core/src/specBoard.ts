@@ -134,8 +134,28 @@ class Fields {
 
 interface ParsedFile {
   path: string;
+  text: string;
   fields: Fields;
   body: string;
+  /** Filled when first needed. They depend only on the path and the text. */
+  links?: BodyLink[];
+  about?: ReturnType<typeof describe>;
+}
+
+/** Parsed files by path, so an unchanged file is not parsed again. */
+export type SpecCache = Map<string, ParsedFile>;
+
+/** Parses the Markdown files. A file in the cache with the same text is reused. */
+export function parseSpecs(files: readonly SpecFile[], cache: SpecCache = new Map()): ParsedFile[] {
+  return files
+    .filter((file) => MARKDOWN_RE.test(file.path))
+    .map(({ path, text }) => {
+      let parsed = cache.get(path);
+      if (parsed?.text !== text) {
+        cache.set(path, (parsed = { path, text, fields: new Fields(text), body: readFrontmatter(text).body }));
+      }
+      return parsed;
+    });
 }
 
 interface BodyLink {
@@ -226,6 +246,15 @@ function findLevels(files: readonly ParsedFile[], setup: SpecFolderSetup): Map<s
 
 /** Folders that act as an item without having a main file, such as `features/ft-01/`. */
 function findFolderItems(levels: ReadonlyMap<string, SpecLevel>, setup: SpecFolderSetup): Map<string, SpecLevel> {
+  // The highest level (lowest rank) inside each folder.
+  const highest = new Map<string, number>();
+  for (const [path, level] of levels) {
+    for (const folder of foldersUp(parentDir(path))) {
+      // The folders above already have a level at least this high.
+      if ((highest.get(folder) ?? Infinity) <= rank(level)) break;
+      highest.set(folder, rank(level));
+    }
+  }
   const found = new Map<string, SpecLevel>();
   for (const path of levels.keys()) {
     for (const folder of foldersUp(parentDir(path))) {
@@ -234,9 +263,7 @@ function findFolderItems(levels: ReadonlyMap<string, SpecLevel>, setup: SpecFold
       const set = own(setup.levels, group);
       const level = set ?? (folderLevel(group) === 'feature' ? 'feature' : undefined);
       if (!level || level === 'ignore' || level === 'story') continue;
-      const inside = [...levels].filter(([other]) => isUnder(other, folder));
-      const hasOwnItem = inside.some(([, other]) => rank(other) <= rank(level));
-      if (!hasOwnItem) found.set(folder, level);
+      if (highest.get(folder)! > rank(level)) found.set(folder, level);
     }
   }
   return found;
@@ -278,34 +305,67 @@ function readStages(body: string): DeliveryStage[] {
   });
 }
 
-/** Items that share an ID are told apart by the folder they are nearest to. A tie gives no answer. */
-function nearest(candidates: readonly SpecItem[], from: string): SpecItem | null {
-  const mine = parentDir(from).split('/');
-  const shared = (key: string): number => {
-    const other = parentDir(key).split('/');
-    let n = 0;
-    while (n < mine.length && n < other.length && mine[n] === other[n]) n++;
-    return n;
-  };
-  const best = Math.max(...candidates.map((item) => shared(item.key)));
-  const top = candidates.filter((item) => shared(item.key) === best);
-  return top.length === 1 ? top[0] : null;
+/** Items that share an ID, by level, then by every folder above them. */
+type SameId = Map<SpecLevel, Map<string, SpecItem[]>>;
+
+/** The folders to search, nearest first. '/' holds only root files, which are nearest to each other. */
+const searchFolders = (folder: string): string[] => (folder ? foldersUp(folder) : ['/', '']);
+
+function addById(same: SameId, item: SpecItem): void {
+  let folders = same.get(item.level);
+  if (!folders) same.set(item.level, (folders = new Map()));
+  for (const folder of searchFolders(parentDir(item.key))) {
+    const list = folders.get(folder);
+    // Three are enough: the searching item itself, and two others that make a tie.
+    if (!list) folders.set(folder, [item]);
+    else if (list.length < 3) list.push(item);
+  }
 }
 
+/** Items that share an ID are told apart by the folder they are nearest to. A tie gives no answer. */
+function nearest(same: SameId, from: SpecItem, levels: readonly SpecLevel[]): SpecItem | null {
+  for (const folder of searchFolders(parentDir(from.key))) {
+    let found: SpecItem | null = null;
+    for (const level of levels) {
+      for (const item of same.get(level)?.get(folder) ?? []) {
+        if (item === from) continue;
+        if (found) return null;
+        found = item;
+      }
+    }
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Items handled between two places where detection can pause. */
+const STEP = 100;
+
 /** Finds the initiatives, epics, features and stories in a set of files, with their parents. */
-export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup = {}): SpecItem[] {
-  const parsed = files
-    .filter((file) => MARKDOWN_RE.test(file.path))
-    .map((file): ParsedFile => {
-      return { path: file.path, fields: new Fields(file.text), body: readFrontmatter(file.text).body };
-    });
+export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup = {}, cache?: SpecCache): SpecItem[] {
+  const steps = detectSpecsInSteps(files, setup, cache);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same, but it stops now and then, so a large repo does not freeze the page. */
+export function* detectSpecsInSteps(
+  files: readonly SpecFile[],
+  setup: SpecFolderSetup = {},
+  cache?: SpecCache
+): Generator<void, SpecItem[]> {
+  const parsed = parseSpecs(files, cache);
   const levels = findLevels(parsed, setup);
+  yield;
   const sources = new Map(parsed.map((file) => [file.path, file]));
 
   const items = new Map<string, SpecItem>();
   const blank = { parent: null, parentReason: null, conflict: null, stages: null };
   for (const [path, level] of levels) {
-    items.set(path, { key: path, path, level, ...describe(sources.get(path)!), ...blank, dependsOn: [] });
+    const file = sources.get(path)!;
+    items.set(path, { key: path, path, level, ...(file.about ??= describe(file)), ...blank, dependsOn: [] });
+    if (items.size % STEP === 0) yield;
   }
   for (const [folder, level] of findFolderItems(levels, setup)) {
     items.set(folder, {
@@ -313,7 +373,9 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     });
   }
 
-  const byId = new Map<string, SpecItem[]>();
+  const byId = new Map<string, SameId>();
+  /** Null: more than one epic has this title, so it names none. */
+  const epicByTitle = new Map<string, SpecItem | null>();
   const byFolder = new Map<string, SpecItem[]>();
   const push = (map: Map<string, SpecItem[]>, key: string, item: SpecItem): void => {
     const list = map.get(key);
@@ -321,24 +383,33 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     else map.set(key, [item]);
   };
   for (const item of items.values()) {
-    if (item.id) push(byId, item.id.toLowerCase(), item);
+    if (item.id) {
+      const id = item.id.toLowerCase();
+      let same = byId.get(id);
+      if (!same) byId.set(id, (same = new Map()));
+      addById(same, item);
+    }
+    if (item.level === 'epic') {
+      const name = words(item.title);
+      epicByTitle.set(name, epicByTitle.has(name) ? null : item);
+    }
     // A main file stands for its folder. A folder item stands for itself.
     push(byFolder, item.path === null ? item.key : parentDir(item.key), item);
   }
 
   /** The item a field value names: a path, a Markdown link, or an ID. */
-  const lookUp = (value: string, from: SpecItem, accepts: (item: SpecItem) => boolean): SpecItem | null => {
+  const lookUp = (value: string, from: SpecItem, levels: readonly SpecLevel[]): SpecItem | null => {
     const link = [...value.matchAll(LINK_RE)][0];
     const text = link ? (link[1] ?? link[2]) : value;
     if (link || text.includes('/') || MARKDOWN_RE.test(text)) {
       for (const path of frontmatterCandidatePaths(text, from.key)) {
         const item = items.get(path);
-        if (item && item !== from && accepts(item)) return item;
+        if (item && item !== from && levels.includes(item.level)) return item;
       }
       return null;
     }
-    const same = (byId.get(text.toLowerCase()) ?? []).filter((item) => item !== from && accepts(item));
-    return same.length > 0 ? nearest(same, from.key) : null;
+    const same = byId.get(text.toLowerCase());
+    return same ? nearest(same, from, levels) : null;
   };
 
   const chainOf = (item: SpecItem): SpecItem[] => {
@@ -354,11 +425,19 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
   /** A feature and its epic are one answer: the feature. */
   const single = (found: readonly (SpecItem | null)[]): SpecItem | null => {
     const unique = [...new Set(found.filter((item) => item !== null))];
+    // Two items at the most detailed level cannot be told apart, so do not compare them all.
+    const deepest = unique.reduce((most, item) => Math.max(most, rank(item.level)), 0);
+    if (unique.filter((item) => rank(item.level) === deepest).length > 1) return null;
     const lowest = unique.filter((a) => !unique.some((b) => b !== a && (isAbove(a, b) || isOpenTo(a, b))));
     return lowest.length === 1 ? lowest[0] : null;
   };
 
-  const linksOf = new Map([...levels.keys()].map((path) => [path, readLinks(sources.get(path)!)]));
+  const linksOf = new Map<string, BodyLink[]>();
+  for (const path of levels.keys()) {
+    const file = sources.get(path)!;
+    linksOf.set(path, (file.links ??= readLinks(file)));
+    if (linksOf.size % STEP === 0) yield;
+  }
   const listedBy = new Map<string, SpecItem[]>();
   for (const [path, links] of linksOf) {
     for (const { target, section } of links) {
@@ -368,6 +447,8 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     }
   }
 
+  /** The folder clue is the same for every item of one level, and higher items are settled by then. */
+  const folderAnswers = new Map<string, SpecItem | null>();
   const answers = (item: SpecItem): [ParentReason, SpecItem | null][] => {
     const higher = (other: SpecItem): boolean => rank(other.level) < rank(item.level);
     const folder = item.path === null ? parentDir(item.key) : parentDir(item.path);
@@ -381,9 +462,9 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
 
     const named = fields
       ? [
-          ...fields.list('parent').map((value) => lookUp(value, item, higher)),
+          ...fields.list('parent').map((value) => lookUp(value, item, SPEC_LEVELS.slice(0, rank(item.level)))),
           ...SPEC_LEVELS.filter((level) => rank(level) < rank(item.level)).flatMap((level) =>
-            fields.list(`${level}-id`).map((value) => lookUp(value, item, (other) => other.level === level))
+            fields.list(`${level}-id`).map((value) => lookUp(value, item, [level]))
           ),
         ]
       : [];
@@ -398,14 +479,15 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
 
     let inFolder: SpecItem | null = null;
     for (const dir of foldersUp(folder)) {
-      inFolder = single((byFolder.get(dir) ?? []).filter(higher));
+      const clue = `${item.level}:${dir}`;
+      let answer = folderAnswers.get(clue);
+      if (answer === undefined) folderAnswers.set(clue, (answer = single((byFolder.get(dir) ?? []).filter(higher))));
+      inFolder = answer;
       if (inFolder) break;
     }
 
     const epicName = words(fields?.text('epic') ?? '');
-    const epics = epicName && rank('epic') < rank(item.level)
-      ? [...items.values()].filter((other) => other.level === 'epic' && words(other.title) === epicName)
-      : [];
+    const titled = epicName && rank('epic') < rank(item.level) ? (epicByTitle.get(epicName) ?? null) : null;
 
     return [
       ['setup', set && set !== item && higher(set) ? set : null],
@@ -413,13 +495,15 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
       ['label', single(labelled)],
       ['link', single(linked)],
       ['folder', inFolder],
-      ['title', single(epics)],
+      ['title', titled],
     ];
   };
 
   // Higher levels first: a story needs to know which epic its feature belongs to.
   const ordered = [...items.values()].sort((a, b) => rank(a.level) - rank(b.level) || a.key.localeCompare(b.key));
+  let linked = 0;
   for (const item of ordered) {
+    if (++linked % STEP === 0) yield;
     let parent: SpecItem | null = null;
     let reason: ParentReason | null = null;
     const others: [ParentReason, SpecItem][] = [];
@@ -438,7 +522,7 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
 
     if (item.path === null) continue;
     const { fields } = sources.get(item.path)!;
-    const needed = [...fields.list('depends-on'), ...fields.list('blocked-by')].map((value) => lookUp(value, item, () => true));
+    const needed = [...fields.list('depends-on'), ...fields.list('blocked-by')].map((value) => lookUp(value, item, SPEC_LEVELS));
     item.dependsOn = [...new Set(needed.flatMap((other) => (other ? [other.key] : [])))];
   }
 
@@ -450,14 +534,26 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
     if (story) story.stages = readStages(file.body);
   }
 
-  const roots = setup.roots ?? [];
-  if (roots.length === 0) return ordered;
-  const shown = ordered.filter((item) => [item, ...chainOf(item)].some((one) => roots.some((root) => isUnder(one.key, root))));
+  return underRoots(ordered, setup.roots);
+}
+
+/**
+ * The items in the picked folders, and their children elsewhere. No folders means all items.
+ * The given items are not changed.
+ */
+export function underRoots(items: SpecItem[], roots: readonly string[] = []): SpecItem[] {
+  if (roots.length === 0) return items;
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const inRoots = (item: SpecItem): boolean => {
+    for (let one: SpecItem | undefined = item; one; one = byKey.get(one.parent ?? '')) {
+      const { key } = one;
+      if (roots.some((root) => isUnder(key, root))) return true;
+    }
+    return false;
+  };
+  const shown = items.filter(inRoots);
   const keys = new Set(shown.map((item) => item.key));
-  for (const item of shown) {
-    if (item.parent && !keys.has(item.parent)) Object.assign(item, { parent: null, parentReason: null });
-  }
-  return shown;
+  return shown.map((item) => (item.parent && !keys.has(item.parent) ? { ...item, parent: null, parentReason: null } : item));
 }
 
 /** The deepest folder that holds every item ('' is the workspace root). */
