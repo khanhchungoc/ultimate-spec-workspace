@@ -48,7 +48,7 @@ import {
 } from './fileActivity.ts';
 import { underRoots, type SpecFolderSetup, type SpecItem, type StatusSetup } from '../specBoard.ts';
 import { foldersOfFiles, isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
-import { findClues, levelRows, mergeLevels, type LevelChoices, type WeakFile } from '../specClues.ts';
+import { levelRows, mergeLevels, type LevelChoices, type WeakFile } from '../specClues.ts';
 import { showSpecLevels, type LevelsMode } from './specLevels.ts';
 import { createSpecSection, type SpecStatus } from './specSection.ts';
 import { attachPaneResize, PANE_MIN_HEIGHT } from './paneResize.ts';
@@ -107,6 +107,8 @@ export interface FileOpenOptions {
 
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
+  /** Reads everything again and reports it to all pages, this one too. */
+  refreshFiles?(): Promise<void>;
   /** One level of a `lazy` folder (dependency / build folder), read when it is opened. */
   listDir?(path: string): Promise<FileTreeNode[]>;
   /** Open a file, optionally at a heading. */
@@ -638,6 +640,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   refreshBtnEl?.addEventListener('click', () => {
     moreMenuEl.hidden = true;
     moreBtnEl.setAttribute('aria-expanded', 'false');
+    if (host.refreshFiles) {
+      void host.refreshFiles().catch(() => reload());
+      return;
+    }
     host.specs?.source.drop();
     void reload();
   });
@@ -2715,7 +2721,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (items !== allSpecs) {
       allSpecs = items;
       const files = host.specs.source.files();
-      weakFiles = findClues(files, items, specState.specFolders ?? {});
+      weakFiles = host.specs.source.clues();
       markdownFolders = foldersOfFiles(files);
       hasMarkdown = files.length > 0;
       folderSummary = summarizeFolders(items, weakFiles);

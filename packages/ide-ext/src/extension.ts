@@ -12,6 +12,7 @@ import { createSourceControlRedirectTracker, isGitUriScheme, resolveGitUriTarget
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry, isFocusableTabInput, selectReusablePanel } from './tabRegistry';
 import {
+  createInsideCheck,
   createLimiter,
   createWriteApprovals,
   diagramSaveProblem,
@@ -87,6 +88,7 @@ import {
 } from './workspaceTreeIndex';
 import { createRequestAborts, searchWorkspaceText } from './searchText';
 import { readMarkdownFiles } from './readMarkdownFiles';
+import { createSavedSpecs, type SavedSpecs } from './savedSpecs';
 import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
 import {
@@ -265,9 +267,10 @@ function workspaceRootPaths(fallbackRootDir: string): string[] {
 
 /** Spec board reads: workspace files only, so a link that leads out of the workspace is left out. */
 function readWorkspaceMarkdown(relPaths: unknown, fallbackRootDir: string) {
+  const isInside = createInsideCheck(workspaceRootPaths(fallbackRootDir));
   return readMarkdownFiles(relPaths, (rel) => {
     const target = resolveWorkspacePath(rel, fallbackRootDir);
-    return target && isReallyInside(target.resolved, workspaceRootPaths(fallbackRootDir)) ? target.resolved : null;
+    return target && isInside(target.resolved) ? target.resolved : null;
   });
 }
 
@@ -308,6 +311,7 @@ function sanitizePastedAssetFileName(rawName: string): string {
 const workspaceTreeCache = createTreeCache<FileTreeNode[]>();
 let extensionContextRef: vscode.ExtensionContext | undefined;
 let workspaceIndexPath = '';
+let savedSpecs: SavedSpecs | undefined;
 let coldDiskCacheConsumed = false;
 let fullTreeLoaded = false;
 let fullTreePromise: Promise<FileTreeNode[]> | null = null;
@@ -320,6 +324,22 @@ function invalidateWorkspaceTree(): void {
   fullTreePromise = null;
   workspaceTreeCache.invalidate();
   specFilesView?.setIndexing(false);
+}
+
+/** Without paths, a whole folder changed. */
+function postFilesRewritten(paths?: string[]): void {
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'filesRewritten', paths });
+  specFilesView?.filesRewritten(paths);
+}
+
+/** Reload and Refresh: scans the folders and reads the files again, for all tabs, whatever was kept. */
+async function refreshFiles(): Promise<void> {
+  void savedSpecs?.clear();
+  invalidateWorkspaceTree();
+  await ensureFullWorkspaceTree(primaryRoot());
+  postFilesRewritten();
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+  specFilesView?.treeChanged();
 }
 
 function pushSyntaxColors() {
@@ -1787,6 +1807,17 @@ function bindSpecBrowserWebview(
         case 'readMarkdownFiles':
           reply(true, await readWorkspaceMarkdown(msg.relativePaths, fallbackRootDir));
           break;
+        case 'refreshFiles':
+          await refreshFiles();
+          reply(true);
+          break;
+        case 'loadSpecs':
+          reply(true, await savedSpecs?.load(msg.setup, msg.relativePaths));
+          break;
+        case 'saveSpecs':
+          reply(true);
+          await savedSpecs?.save(msg.setup, msg.files, msg.found);
+          break;
         case 'readTextFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
@@ -3037,6 +3068,7 @@ async function clearAllLocalData(context: vscode.ExtensionContext): Promise<void
     undoHistoryStore?.clearAll().catch(() => undefined),
     localHistoryStore?.clearAll().catch(() => undefined),
     clearPersistedWorkspaceIndex(workspaceIndexPath),
+    savedSpecs?.clear(),
   ]);
   invalidateWorkspaceTree();
   reviewedScanCache.invalidate();
@@ -3964,6 +3996,17 @@ export function activate(context: vscode.ExtensionContext) {
   void reviewSnipStore.pruneExpired().catch(() => undefined);
   if (context.storageUri) {
     workspaceIndexPath = path.join(context.storageUri.fsPath, 'workspace-tree-cache.json');
+    const locate = (rel: string) => resolveWorkspacePath(rel, primaryRoot())?.resolved ?? null;
+    savedSpecs = createSavedSpecs(path.join(context.storageUri.fsPath, 'found-specs.json'), {
+      // This small file names the page code by its hash, so it changes with the code that finds specs.
+      build: fs.promises.readFile(path.join(context.extensionUri.fsPath, 'media', 'ui-core.js'), 'utf8').catch(() => ''),
+      locate,
+      resolve: (rel) => {
+        const file = locate(rel);
+        return file && isReallyInside(file, workspaceRootPaths(primaryRoot())) ? file : null;
+      },
+      onStale: postFilesRewritten,
+    });
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
     undoHistoryStore = createUndoHistoryStore(path.join(context.storageUri.fsPath, 'undo-history'));
     localHistoryStore = createLocalHistoryStore(path.join(context.storageUri.fsPath, 'local-history'));
@@ -4066,12 +4109,6 @@ export function activate(context: vscode.ExtensionContext) {
       for (const listener of watchBatchListeners) listener(batch);
     },
   });
-
-  /** Without paths, a whole folder changed. */
-  const postFilesRewritten = (paths?: string[]) => {
-    for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'filesRewritten', paths });
-    specFilesView?.filesRewritten(paths);
-  };
 
   const handleWorkspaceWatchEvent = async (uri: vscode.Uri, kind: WatchEventKind) => {
     if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible() && !reviewedScanCache.has()) {
@@ -4414,6 +4451,8 @@ export function activate(context: vscode.ExtensionContext) {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
     readMarkdownFiles: (relPaths) => readWorkspaceMarkdown(relPaths, sidebarRoot()),
+    savedSpecs: () => savedSpecs,
+    refreshFiles,
     openBoard,
     fileOp: runFileOp,
     addWorkspaceFolder: async () => {
@@ -4769,6 +4808,11 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
       readMarkdownFiles: (relativePaths) => callHost('readMarkdownFiles', { relativePaths }),
+      savedSpecs: {
+        load: (setup, relativePaths) => callHost('loadSpecs', { setup, relativePaths }),
+        save: (setup, files, found) => callHost('saveSpecs', { setup, files, found }),
+      },
+      refreshFiles: () => callHost('refreshFiles'),
       readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
       readBinary: (relativePath, docRelativePath) =>
         callHost('readBinary', { relativePath, docRelativePath }).then(decodeBase64ToBytes),

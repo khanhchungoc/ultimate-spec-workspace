@@ -31,13 +31,24 @@ function realTarget(p: string, depth = 0): string {
   return parent === p ? p : path.join(realTarget(parent, depth), path.basename(p));
 }
 
+/** `isReallyInside` for many files at once: the root folders are looked up only once. */
+export function createInsideCheck(roots: readonly string[]): (target: string) => boolean {
+  const realKey = (p: string) => {
+    const real = realTarget(path.resolve(p));
+    return process.platform === 'win32' ? real.toLowerCase() : real;
+  };
+  const realRoots = roots.map(realKey);
+  return (target) => {
+    const real = realKey(target);
+    return realRoots.some((root) => {
+      const rel = path.relative(root, real);
+      return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+    });
+  };
+}
+
 export function isReallyInside(target: string, roots: readonly string[]): boolean {
-  const key = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
-  const real = key(realTarget(path.resolve(target)));
-  return roots.some((root) => {
-    const rel = path.relative(key(realTarget(path.resolve(root))), real);
-    return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-  });
+  return createInsideCheck(roots)(target);
 }
 
 /** Where a write would really land when a symbolic link leads out of the workspace, else null. */

@@ -1,6 +1,8 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
 import type { ConfirmDialogRequest, ConfirmFn, FileOp, FileOpResult } from './fileOps';
+import type { MarkdownFileRead } from './readMarkdownFiles';
+import type { SavedSpecs } from './savedSpecs';
 import { safePostMessage } from './webviewPost';
 import type { WatchBatch, WatchEventKind } from './workspaceWatcher';
 
@@ -71,7 +73,11 @@ export interface SpecFilesViewDeps {
   /** One level of a lazy (dependency / build) folder. */
   listDir(relPath: string): Promise<unknown>;
   /** Several Markdown files for the spec board; the paths are validated there. */
-  readMarkdownFiles(relPaths: unknown): Promise<{ path: string; text: string }[]>;
+  readMarkdownFiles(relPaths: unknown): Promise<MarkdownFileRead[]>;
+  /** The specs found before, shared with the spec browser pages. */
+  savedSpecs(): SavedSpecs | undefined;
+  /** Scans the folders and reads the files again, for all tabs. */
+  refreshFiles(): Promise<void>;
   /** Show the board of an item in the spec browser. `scope` is an opaque id, not a path to use. */
   openBoard(scope: string): void;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
@@ -206,6 +212,15 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return reply(true, await deps.listDir(String(msg.relativePath ?? '')));
             case 'readMarkdownFiles':
               return reply(true, await deps.readMarkdownFiles(msg.relativePaths));
+            case 'refreshFiles':
+              await deps.refreshFiles();
+              return reply(true);
+            case 'loadSpecs':
+              return reply(true, await deps.savedSpecs()?.load(msg.setup, msg.relativePaths));
+            case 'saveSpecs':
+              reply(true);
+              await deps.savedSpecs()?.save(msg.setup, msg.files, msg.found);
+              return;
             case 'openBoard':
               deps.openBoard(String(msg.scope ?? '').slice(0, 2000));
               return reply(true);
@@ -505,6 +520,11 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       listTree: () => callHost('listTree'),
       listDir: (relativePath) => callHost('listDir', { relativePath }),
       readMarkdownFiles: (relativePaths) => callHost('readMarkdownFiles', { relativePaths }),
+      savedSpecs: {
+        load: (setup, relativePaths) => callHost('loadSpecs', { setup, relativePaths }),
+        save: (setup, files, found) => callHost('saveSpecs', { setup, files, found }),
+      },
+      refreshFiles: () => callHost('refreshFiles'),
       openBoard: (scope) => void callHost('openBoard', { scope }),
       open: (relativePath, headingSlug, opts) => void callHost('open', { relativePath, headingSlug, opts }),
       openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),
