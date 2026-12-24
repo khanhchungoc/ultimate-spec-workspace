@@ -49,6 +49,8 @@ interface ItemRule {
   content?: (body: string) => boolean;
   /** Fields that name the parent task and the milestone. An item with sub-items is a feature. */
   tree?: boolean;
+  /** An item in a closed folder only counts if its own status closes it. */
+  onlyClosed?: boolean;
   /** Only shown if the folder has another item. */
   secondary?: boolean;
 }
@@ -89,6 +91,26 @@ const OPENSPEC_TASK_RE = /^\s*(?:[-*+]|\d{1,9}[.)])\s*\[(?:\s*([^\]\s]?)\s*\](?!
 const change = (file: string, stand?: 1 | 2): ItemRule => ({
   path: new RegExp(`${CHANGE}${file}\\.md$`, 'i'), strip: DATE_RE, taskLine: OPENSPEC_TASK_RE, closed: 'Archived', stand,
 });
+
+const BACKLOG: Framework = {
+  // Backlog.md
+  root: 'backlog',
+  silentIfFound: /^(archive|drafts|docs|decisions|milestones)\//i,
+  rules: [
+    {
+      path: /^(?:tasks|(?<closed>completed))\/(?<name>[^/]+)\.md$/i,
+      id: /^[a-z]+-\d+(\.\d+)*$/i, strip: /^[a-z]+-[\d.]+ - /i, closed: 'Done', tree: true,
+    },
+    {
+      // Version 1 kept finished tasks here, next to cancelled ones.
+      path: /^(?<closed>archive\/tasks)\/(?<name>[^/]+)\.md$/i,
+      id: /^[a-z]+-\d+(\.\d+)*$/i, strip: /^[a-z]+-[\d.]+ - /i, closed: 'Done', tree: true, onlyClosed: true,
+    },
+    { path: /^milestones\/(?<name>[^/]+)\.md$/i, level: 'epic', id: /^m-\d+$/i, strip: /^m-\d+ - /i, secondary: true },
+  ],
+};
+
+const AIDLC_SILENT = /(^|\/)(archive\/|memory\.md$)/i;
 
 export const FRAMEWORKS: readonly Framework[] = [
   {
@@ -162,18 +184,11 @@ export const FRAMEWORKS: readonly Framework[] = [
       },
     ],
   },
-  {
-    // Backlog.md
-    root: 'backlog',
-    silentIfFound: /^(archive|drafts|docs|decisions|milestones)\//i,
-    rules: [
-      {
-        path: /^(?:tasks|(?<closed>completed))\/(?<name>[^/]+)\.md$/i,
-        id: /^[a-z]+-\d+(\.\d+)*$/i, strip: /^[a-z]+-[\d.]+ - /i, closed: 'Done', tree: true,
-      },
-      { path: /^milestones\/(?<name>[^/]+)\.md$/i, level: 'epic', id: /^m-\d+$/i, strip: /^m-\d+ - /i, secondary: true },
-    ],
-  },
+  BACKLOG,
+  { ...BACKLOG, root: '.backlog' },
+  // AI-DLC: its diaries, and copies that were put aside, are not work.
+  { root: 'aidlc-docs', silent: AIDLC_SILENT, rules: [] },
+  { root: 'aidlc/spaces', silent: AIDLC_SILENT, rules: [] },
 ];
 
 const ROOT_RE = new RegExp(`(^|/)(${FRAMEWORKS.map(({ root }) => root.replace(/\./g, '\\.')).join('|')})/`, 'i');
@@ -491,18 +506,28 @@ function buildTrees(made: readonly { hit: Hit; item: FrameworkItem }[]): void {
 /** Items handled between two places where detection can pause. */
 const STEP = 100;
 
-export function* readFrameworks(files: readonly ParsedFile[], column: Column): Generator<void, FrameworkResult> {
+export function* readFrameworks(
+  files: readonly ParsedFile[],
+  column: Column,
+  /** Backlog.md folders with another name, from its config. */
+  backlogDirs: readonly string[] = []
+): Generator<void, FrameworkResult> {
   const claimed = new Set<string>();
   const result: FrameworkResult = { claimed, items: [] };
   const inside: { file: ParsedFile; framework: Framework; root: string; rest: string }[] = [];
   for (const file of files) {
-    if (!ROOT_RE.test(file.path)) continue;
+    if (!ROOT_RE.test(file.path) && backlogDirs.length === 0) continue;
     const slashed = `/${file.path}`.toLowerCase();
     // The innermost framework folder wins.
     let best: { framework: Framework; at: number; end: number } | null = null;
     for (const framework of FRAMEWORKS) {
       const at = slashed.lastIndexOf(`/${framework.root}/`);
       if (at >= 0 && (!best || at > best.at)) best = { framework, at, end: at + framework.root.length };
+    }
+    for (const dir of backlogDirs) {
+      if (!slashed.startsWith(`/${dir.toLowerCase()}/`)) continue;
+      const at = dir.lastIndexOf('/') + 1;
+      if (!best || at >= best.at) best = { framework: BACKLOG, at, end: dir.length };
     }
     if (best) inside.push({ file, framework: best.framework, root: file.path.slice(0, best.end), rest: file.path.slice(best.end + 1) });
   }
@@ -522,6 +547,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
     for (const rule of framework.rules) {
       const match = rule.path.exec(rest);
       if (!match || (rule.id && !rule.id.test(file.fields.text('id'))) || (rule.content && !rule.content(file.body))) continue;
+      if (rule.onlyClosed && column(labelOf(file)) !== 'closed') continue;
       hits.push({ file, rule, root, groups: match.groups ?? {}, plans: [] });
       if (!rule.secondary) found.add(root);
       // A nested plan also owns the files of its phase folder.

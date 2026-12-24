@@ -9,6 +9,7 @@ import {
   own, parseSpecs, realValue, stemOf, tableRows, tasksOf, words,
 } from './specFile.ts';
 import { readFrameworks } from './specFrameworks.ts';
+import { backlogDirs, closedIntents, isSpecSidecar, passedStories, type PassedStory } from './specSidecars.ts';
 import { statusKey, statusText } from './specStatus.ts';
 import type { FrameworkItem } from './specFrameworks.ts';
 import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
@@ -746,6 +747,44 @@ function addUnits(
   }
 }
 
+/** An intent without stories, such as a bug fix, is still an epic. */
+function addEmptyIntents(files: readonly ParsedFile[], items: Map<string, SpecItem>): void {
+  for (const { path } of files) {
+    const intent = stemOf(path).toLowerCase() === 'aidlc-state' ? INTENT_RE.exec(path) : null;
+    if (!intent || baseName(path).toLowerCase() !== 'aidlc-state.md' || parentDir(path) !== intent[1]) continue;
+    const [, at, name] = intent;
+    if (items.has(at) || [...items.values()].some((item) => isUnder(item.path ?? item.key, at))) continue;
+    items.set(at, {
+      key: at, path: null, heading: null, level: 'epic', kind: null, id: '', title: intentTitle(name), status: '', priority: '',
+      parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null,
+    });
+  }
+}
+
+/** A finished intent closes each of its items that is not closed by its own status. */
+function closeIntents(intents: ReadonlyMap<string, string>, items: ReadonlyMap<string, SpecItem>): void {
+  if (intents.size === 0) return;
+  for (const item of items.values()) {
+    const path = item.path ?? item.key;
+    const status = intents.get(INTENT_RE.exec(`${path}/`)?.[1] ?? '');
+    if (status && !(item.status && columnOf(item.status) === 'closed')) item.status = status;
+  }
+}
+
+/** Ralph marks finished stories in `prd.json`, not in the PRD. */
+function markPassed(passed: readonly PassedStory[], items: ReadonlyMap<string, SpecItem>): void {
+  if (passed.length === 0) return;
+  const stories = [...items.values()].filter(
+    (item) => item.level === 'story' && item.id && /(^|\/)prd([-_ ][^/]*)?\.md$/i.test(item.path ?? '')
+  );
+  for (const { folder, id, title } of passed) {
+    const same = stories.filter((item) => sameId(item.id) === sameId(id) && isUnder(item.path!, folder));
+    // Each PRD starts again at US-001. With several, the title must tell which one is meant.
+    const fits = same.length > 1 ? same.filter((item) => words(item.title) === words(title)) : same;
+    if (fits.length === 1) fits[0].status = 'Done';
+  }
+}
+
 /** `US-01` and `US-1` are one ID, also `1.1` and `01.1`. */
 const sameId = (id: string): string => id.toLowerCase().replace(/^([a-z]+)-(?=\d)/, '$1').replace(/\d+/g, (n) => String(Number(n)));
 
@@ -822,7 +861,8 @@ export function* detectSpecsInSteps(
   const parsed = parseSpecs(files, cache);
   // A level that the user chose for a folder wins over the framework rules. One for the top-level files does not.
   const free = parsed.filter(({ path }) => isKeptFolder(path, setup) && !foldersUp(parentDir(path)).some((dir) => dir !== '' && own(setup.levels, dir)));
-  const framework = yield* readFrameworks(free, (status) => (status.trim() ? columnOf(status) : null));
+  const sidecars = files.filter(({ path }) => isSpecSidecar(path) && isKeptFolder(path, setup));
+  const framework = yield* readFrameworks(free, (status) => (status.trim() ? columnOf(status) : null), backlogDirs(sidecars));
   const others = framework.claimed.size === 0 ? parsed : parsed.filter(({ path }) => !framework.claimed.has(path));
   const { levels, byName, mains } = yield* findLevels(others, setup);
   yield;
@@ -926,6 +966,7 @@ export function* detectSpecsInSteps(
     const stories = [...items.values()].filter((item) => item.parent === path && item.level === 'story');
     feature.status = specKitStatus(feature, stories, byName.get(nameKey(parentDir(path), 'tasks')));
   }
+  addEmptyIntents(others.filter(({ path }) => isKept(path, setup)), items);
 
   const byId = new Map<string, SameId>();
   /** Null: more than one epic has this title, so it names none. */
@@ -1140,8 +1181,10 @@ export function* detectSpecsInSteps(
     if (story) story.stages = readStages(file.body);
   }
 
-  addUnits(parsed, intentEpics, items, intentStories);
+  addUnits(others, intentEpics, items, intentStories);
   mergeTwice(items);
+  closeIntents(closedIntents(sidecars), items);
+  markPassed(passedStories(sidecars), items);
   const all = [...items.values()].sort((a, b) => rank(a.level) - rank(b.level) || a.key.localeCompare(b.key));
   return underRoots(all, setup.roots);
 }

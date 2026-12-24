@@ -221,6 +221,7 @@ import { mergeStatuses, statusRows, type SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
 import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
 import { createSpecSource } from '../specSource.ts';
+import { isSpecInput } from '../specSidecars.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders, specFiles, type SpecFiles } from './specTree.ts';
 import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
@@ -1511,11 +1512,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** The Markdown files of the workspace, plus those of a picked folder that is not read yet. */
   async function boardPaths(): Promise<string[]> {
-    const paths = knownFiles.filter(isMarkdownFile);
+    const paths = knownFiles.filter(isSpecInput);
     const root = settings.specFolders?.roots?.[0];
     if (root && adapter.listDir && isInLazy(root, new Set(knownLazyDirs))) {
       const inside = await readFolderTree((dir) => adapter.listDir!(dir), root);
-      for (const path of collectTreeFilePaths(inside)) if (isMarkdownFile(path)) paths.push(path);
+      for (const path of collectTreeFilePaths(inside)) if (isSpecInput(path)) paths.push(path);
     }
     return [...new Set(paths)].sort();
   }
@@ -1587,7 +1588,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** New and deleted files also change the file list, which refreshes the specs by itself. */
   function noteSpecChanges(paths: readonly string[]) {
-    const changed = paths.filter(isMarkdownFile);
+    const changed = paths.filter(isSpecInput);
     if (!specSource || changed.length === 0) return;
     specSource.drop(changed);
     if (boardTimer) clearTimeout(boardTimer);
@@ -1978,7 +1979,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!inFile) {
       const from = activeLoadSeq;
       const items = await specSource
-        .load(knownFiles.filter(isMarkdownFile).sort(), settings.specFolders)
+        .load(knownFiles.filter(isSpecInput).sort(), settings.specFolders)
         .catch((): SpecItem[] => []);
       // The user opened something else in the meantime.
       if (from !== activeLoadSeq) return true;
