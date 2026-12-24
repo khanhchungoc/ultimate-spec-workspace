@@ -282,9 +282,20 @@ export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort, t
   ];
 }
 
+/** Items directly below a node that have no stories yet, also those in its groups. The board shows them as cards. */
+export function itemsWithoutStories(node: SpecNode): SpecItem[] {
+  return node.children.flatMap((child) =>
+    !child.item ? itemsWithoutStories(child) : child.item.level !== 'story' && child.stories.length === 0 ? [child.item] : []);
+}
+
+const NO_STORIES = ':no-stories';
+/** The board row with the cards of `itemsWithoutStories`. */
+export const isNoStoriesRow = (row: SpecNode): boolean => row.key.endsWith(NO_STORIES);
+const LEVEL_NAMES: Readonly<Record<SpecLevel, string>> = { initiative: 'Initiatives', epic: 'Epics', feature: 'Features', story: 'Stories' };
+
 /**
- * The rows of the board: what is directly below a node and holds stories. Finished items come after
- * the others, and stories without a parent at this level come last. Empty: the board needs no rows.
+ * The rows of the board: what is directly below a node and holds stories, then one row for the items without stories.
+ * Finished items come after the others, and stories without a parent at this level come last. Empty: the board needs no rows.
  */
 export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, times?: SpecTimes): SpecNode[] {
   const level = SPEC_LEVELS.find((l) => l !== 'story' && node.children.some((child) => child.item?.level === l));
@@ -292,7 +303,15 @@ export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, time
   const below = sortChildren(model, node, sort, times).filter((child) => child.stories.length > 0);
   const done = (row: SpecNode): boolean => row.closed === row.stories.length;
   const items = below.filter((row) => row.item);
-  const rows = [...items.filter((row) => !done(row)), ...items.filter(done), ...below.filter((row) => !row.item)];
+  const empty = itemsWithoutStories(node);
+  const levels = new Set(empty.map((item) => item.level));
+  const waiting: SpecNode[] = empty.length === 0 ? [] : [{
+    key: `${node.key}${NO_STORIES}`, item: null, title: `${levels.size === 1 ? LEVEL_NAMES[empty[0].level] : 'Items'} without stories`,
+    parent: node.key, children: [], stories: empty, closed: columnCounts(model, empty).closed,
+  }];
+  // Only such items: their cards need no row around them.
+  if (node.stories.length === 0) return [];
+  const rows = [...items.filter((row) => !done(row)), ...waiting, ...items.filter(done), ...below.filter((row) => !row.item)];
   const stories = node.children.flatMap((child) => (child.item?.level === 'story' ? child.item : []));
   if (stories.length > 0) {
     const closed = columnCounts(model, stories).closed;
@@ -305,7 +324,7 @@ export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, time
 export type StoryState = BoardColumn | 'other';
 export const STORY_STATES: readonly StoryState[] = ['closed', 'progress', 'open', 'other'];
 export const storyState = (model: SpecModel, story: SpecItem): StoryState =>
-  columnOf(story.status, model.statuses) ?? 'other';
+  (story.status.trim() ? columnOf(story.status, model.statuses) : null) ?? 'other';
 
 export interface StoryMapRow {
   /** Null for a group. */

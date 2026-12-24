@@ -231,6 +231,22 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#app .sb-tree [data-open-path="user-stories/us-1.us.md"]')).toBeVisible();
   });
 
+  test('an epic without stories is a card, and its items open inside it', async ({ page }) => {
+    await openFolder(page, {
+      ...SPECS,
+      'epics/parking/parking.epic.md': '---\nid: EP-3\ntitle: Parking\nstatus: Draft\n---\n# Parking\n\nText of parking.\n',
+      'epics/parking/notes.md': '# Notes\n',
+    });
+    await allSpecs(page).click();
+    const row = page.locator('.sb-bp-row', { hasText: 'Epics without stories' });
+    const card = row.locator('[data-bp-col="open"] .sb-bp-card');
+    await expect(card).toHaveCount(1);
+    await card.getByRole('button', { name: /1 item/ }).click();
+    await expect(card.locator('.sb-bp-file')).toHaveText('notes.md');
+    await card.locator('.sb-bp-cover').click();
+    await expect(page.locator('#sb-doc')).toContainText('Text of parking.');
+  });
+
   test('rows per epic, and a background edit moves a card without losing the place', async ({ page }) => {
     await openFolder(page, SPECS);
     await allSpecs(page).click();

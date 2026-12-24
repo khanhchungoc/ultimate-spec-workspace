@@ -293,12 +293,13 @@ test('commonFolder returns the deepest folder that holds every item', () => {
   assert.equal(folder(), '');
 });
 
-test('statuses go to three columns, and unknown or empty ones are uncategorized', () => {
+test('statuses go to three columns, an empty one is open, and unknown ones are uncategorized', () => {
   assert.equal(columnOf('To Do'), 'open');
   assert.equal(columnOf('signed_off'), 'open');
   assert.equal(columnOf('IN-PROGRESS'), 'progress');
   assert.equal(columnOf('Won’t do'), 'closed');
-  assert.deepEqual([columnOf('Parked'), columnOf(''), columnOf('constructor')], [null, null, null]);
+  assert.deepEqual([columnOf(''), columnOf(' ')], ['open', 'open']);
+  assert.deepEqual([columnOf('Parked'), columnOf('constructor')], [null, null]);
 });
 
 test('a saved grouping moves only the statuses that the user moved', () => {

@@ -38,6 +38,13 @@ test('columns: Uncategorized only when the scope needs it, and it is last', () =
   assert.ok(render(data([item('a.md'), item('b.md', { status: 'Shelved' })]), { query: 'a.md' }).includes('data-bp-col="none"'));
 });
 
+test('a card without a status is in Open, for stories and epics', () => {
+  const html = render(data([epic, item('a.md', { status: '', parent: epic.key }), item('bare.md', { level: 'epic', title: 'Bare', status: '' })]));
+  assert.equal(html.includes('data-bp-col="none"'), false);
+  const open = html.split('data-bp-col="open"').slice(1).map((part) => part.split('</section>')[0]).join('');
+  assert.ok(open.includes('Title a.md') && open.includes('>Bare</button>'));
+});
+
 test('a column shows 15 cards and names the next batch', () => {
   const d = data(Array.from({ length: 34 }, (_, i) => item(`s${i}.md`)));
   const html = render(d);
@@ -133,7 +140,7 @@ test('empty, loading and unknown-scope states', () => {
   assert.equal(render(data([story]), { query: 'zzz' }).includes('Search all specs'), false);
   assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id', view: 'board' }).includes('Reading specs…'));
   assert.ok(render(data([])).includes('No specs found'));
-  assert.ok(render(data([epic], epic.key)).includes('No stories yet'));
+  assert.ok(render(data([epic], epic.key)).includes('No stories yet'), 'its own board has no cards');
   assert.ok(render(data([story], 'gone.md')).includes('<span>All specs</span>'));
 });
 
@@ -146,7 +153,7 @@ test('board rows: one per parent, open if work is in progress, with a link to th
     item('c.md', { parent: events.key }), item('loose.md'),
   ]);
   const html = render(d);
-  assert.equal(count(html, 'class="sb-bp-row"'), 3, 'an epic without stories has no row');
+  assert.equal(count(html, 'class="sb-bp-row"'), 4, 'the epics without stories share one row');
   assert.ok(html.includes('Title a.md') && html.includes('Title b.md'));
   assert.equal(html.includes('Title c.md'), false);
   assert.ok(html.includes(`data-bp-scope="${events.key}"`));
@@ -186,7 +193,43 @@ test('list: closed at first, opens in place, and a search opens the way to its s
   const initiative = item('i.md', { level: 'initiative', title: 'Grow' });
   const noStories = data([initiative, { ...empty, parent: 'i.md' }], 'i.md');
   assert.ok(render({ ...noStories, view: 'list' }).includes('Later'));
-  assert.ok(render(noStories).includes('No stories yet'));
+  const cards = render(noStories);
+  assert.ok(cards.includes('Later') && !cards.includes('sb-bp-row') && !cards.includes('No stories yet'), 'the board shows it as a card');
+});
+
+test('board: an epic without stories is a card in the column of its own status', () => {
+  const planned = item('plan/plan.epic.md', { level: 'epic', id: 'EP-7', title: 'Planned', status: 'Drafted' });
+  const retired = item('old.epic.md', { level: 'epic', id: 'EP-8', title: 'Retired', status: 'deprecated' });
+  const feature = item('f.md', { level: 'feature', id: 'FT-1', title: 'Calendar <b>', parent: planned.key });
+  const d = {
+    ...data([epic, planned, retired, feature, item('a.md', { parent: epic.key, status: 'Done' })]),
+    files: new Map([[planned.key, { folder: 'plan', files: ['plan/notes.md'] }]]),
+  };
+  const html = render(d);
+  const row = html.split('Epics without stories</span>')[1].split('class="sb-bp-row"')[0];
+  const cell = (column: string) => row.split(`data-bp-col="${column}"`)[1].split('</section>')[0];
+  assert.ok(cell('open').includes('>Planned</button>') && cell('closed').includes('>Retired</button>'));
+  assert.ok(cell('open').includes(`class="sb-bp-cover" data-bp-open="${planned.key}"`), 'the card opens the file');
+  assert.ok(cell('open').includes('data-spec-tone="epic"'), 'the icon tells it from a story');
+  assert.ok(html.indexOf('Epics without stories') < html.indexOf('Book loans'), 'finished epics come later');
+  assert.equal(count(html, '>Book loans</button>'), 1, 'an epic with stories is only a row');
+  assert.ok(html.includes('0 of 1 closed') === false && html.includes('1 of 1 closed'), 'the progress counts stories only');
+  // The count holds the items below it and the files of its folder.
+  assert.ok(row.includes('2 items'));
+  assert.equal(row.includes('notes.md'), false);
+  const open = render(d, { expanded: [`files ${planned.key}`] });
+  assert.ok(open.includes('data-bp-scope="f.md"') && open.includes('Calendar &lt;b&gt;') && open.includes('data-bp-file="plan/notes.md"'));
+  // An epic that is only a folder has no file, so its card opens its board.
+  assert.ok(render(data([{ ...planned, path: null }])).includes(`class="sb-bp-cover" data-bp-scope="${planned.key}"`));
+  assert.ok(render(d, { query: 'retired' }).includes('1 item found'));
+  assert.equal(render(d, { rows: { ':all:no-stories': false } }).includes('>Planned</button>'), false, 'the row can close');
+});
+
+test('board: epics without stories in the "No initiative" group also show', () => {
+  const initiative = item('i.md', { level: 'initiative', title: 'Grow' });
+  const loose = item('late.md', { level: 'epic', title: 'Later' });
+  const html = render(data([initiative, { ...epic, parent: 'i.md' }, item('a.md', { parent: epic.key }), loose]));
+  assert.ok(html.includes('class="sb-bp-cover" data-bp-open="late.md"'));
 });
 
 test('list: the status icon of a story is in the status column, and the arrow and progress columns need content', () => {

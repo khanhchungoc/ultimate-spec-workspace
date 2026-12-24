@@ -18,7 +18,7 @@ This is sample content in the AWS AI-DLC v2 layout. It is an example, not an off
 | `aidlc/spaces/default/memory/` | Rules of the organization, team and project |
 | `aidlc/spaces/default/intents/<date>-<name>/` | One piece of work: state, inception and construction documents |
 
-AI-DLC records progress for stages, not for each story. For this reason the stories show under **Uncategorized**.
+AI-DLC records progress for stages, not for each story. For this reason the stories show under **Open**.
 
 ## Learn more and use your own files
 

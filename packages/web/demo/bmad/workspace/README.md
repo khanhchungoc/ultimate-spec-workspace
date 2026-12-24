@@ -18,7 +18,7 @@ This is sample content in the BMAD Method layout. It is an example, not an offic
 | `_bmad-output/planning-artifacts/` | Brief, PRD, architecture and epics |
 | `_bmad-output/implementation-artifacts/` | One file for each story that is in work, and `sprint-status.yaml` |
 
-The app does not read `sprint-status.yaml` yet. It reads the `Status:` line of each story file. A story without a file has no status, so it shows under **Uncategorized**.
+The app does not read `sprint-status.yaml` yet. It reads the `Status:` line of each story file. A story without a file has no status, so it shows under **Open**.
 
 ## Learn more and use your own files
 
