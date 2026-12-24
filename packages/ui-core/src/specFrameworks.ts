@@ -3,6 +3,7 @@
  * items are. One engine reads every row. Only paths below a framework folder are affected.
  */
 import { readFrontmatter } from './markdown/frontmatter.ts';
+import { slugifyHeading } from './markdown/linkSlicer.ts';
 import { WORK_KINDS, checklistOf, factsOf, realValue, stemOf, words } from './specFile.ts';
 import type { Boxes, ParsedFile, SpecLevel } from './specFile.ts';
 import { parentDir } from './ui/fileManage.ts';
@@ -21,7 +22,7 @@ interface ItemRule {
   closed?: string;
   /** A file in the same folder whose checkboxes give the status. */
   tasks?: string;
-  /** `<name>-<done>.md` in the same folder means Done. Without it, the item is `open`. */
+  /** A plan with its summary file (`-PLAN` is `-<done>`) is Done. Without it, the item is `open`. */
   done?: string;
   open?: string;
   /** The `group` folder is an item of this level, and the parent of its items. */
@@ -50,6 +51,8 @@ interface Framework {
   silentIfFound?: RegExp;
   /** The other files next to an item file belong to the item. */
   ownFolder?: boolean;
+  /** A file that lists phases. A phase without items is a card of its own. */
+  roadmap?: RegExp;
 }
 
 const DATE_RE = /^\d{4}-\d\d-\d\d(-\d{4})?-/;
@@ -88,11 +91,15 @@ export const FRAMEWORKS: readonly Framework[] = [
   {
     // GSD
     root: '.planning',
-    silent: /^quick\//i,
+    silent: /^(?:(?!phases\/)[^/]+\/|(?:[^/]+\/)?workstreams\/[^/]+\/)?quick\//i,
     ownFolder: true,
+    // Also below a project and a workstream folder.
+    roadmap: /^(?:(?!(?:milestones|phases|quick)\/)[^/]+\/)?(?:workstreams\/[^/]+\/)?ROADMAP\.md$/i,
     rules: [
       {
-        path: /^(?:phases|milestones\/(?<closed>[^/]+)-phases)\/(?<group>\d[^/]*)\/(?<name>\d[\w.-]*?)-PLAN\.md$/,
+        // The plan names of GSD Core's `plan-scan.cts`, at the top of a phase folder or in its `plans/` folder.
+        path: /^(?:(?!(?:milestones|phases|quick)\/)[^/]+\/)?(?:workstreams\/[^/]+\/)?(?:phases|milestones\/(?<closed>[^/]+-phases|ws-[^/]+\/phases))\/(?<group>[^/]+)\/(?![^/]*(?:-OUTLINE|-PLAN-REVIEW|-SUMMARY|\.pre-bounce)\.md$)(?:plans\/(?=(?:[^/]*-)?PLAN-\d)(?![^/]*-PLAN-REVIEW))?(?<name>(?:[^/]*-)?PLAN(?:-\d+[^/]*)?)\.md$/i,
+        strip: /-PLAN$|^(?:.*-)?PLAN-(?=\d)/i,
         done: 'SUMMARY', open: 'To Do', closed: 'Archived', groupLevel: 'feature', tag: 'objective', numbered: 'Plan',
       },
     ],
@@ -117,6 +124,8 @@ export interface FrameworkItem {
   key: string;
   /** Null for the folder of a group. */
   path: string | null;
+  /** The section of an item inside its file. */
+  heading?: string;
   level: SpecLevel;
   kind: string | null;
   id: string;
@@ -200,13 +209,29 @@ function titleOf({ file, rule }: Hit, name: string): string {
 
 const labelOf = (file: ParsedFile): string => file.fields.text('status') || factsOf(file).labels.status || '';
 
+/** The summary of a plan, by the names that GSD Core accepts. */
+function summaryOf(path: string, done: string, byPath: ReadonlyMap<string, ParsedFile>): ParsedFile | undefined {
+  const folder = parentDir(path);
+  const stem = stemOf(path);
+  const numbers = /^(\d+[A-Z]?(?:\.\d+)*-\d+)(?=-)/i.exec(stem)?.[1] ?? /^(\d+)-PLAN-(\d+)/i.exec(stem)?.slice(1).join('-');
+  for (const name of [stem.replace(/PLAN/i, done), `${stem}-${done}`, numbers && `${numbers}-${done}`]) {
+    const found = name && name !== stem ? byPath.get(`${folder}/${name}.md`.toLowerCase()) : undefined;
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** A summary with one of these records a stop, not finished work. */
+const STOPPED_RE = /^(halted|blocked|failed)(\s+#.*)?$/i;
+
 function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Column): string {
   const { file, rule, groups, plans } = hit;
   let label = labelOf(file) || plans.map(labelOf).find(Boolean) || '';
   if (rule.firstWord) label = FIRST_WORD_RE.exec(label)?.[1] ?? label;
   const group = column(label);
   const folder = parentDir(file.path);
-  if (rule.done && byPath.has(`${folder}/${groups.name}-${rule.done}.md`.toLowerCase())) return group === 'closed' ? label : 'Done';
+  const summary = rule.done ? summaryOf(file.path, rule.done, byPath) : undefined;
+  if (summary) return group === 'closed' ? label : STOPPED_RE.test(labelOf(summary).trim()) ? 'Blocked' : 'Done';
   if (groups.closed && rule.closed) return group === 'closed' ? label : rule.closed;
   if (group === 'progress' || group === 'closed') return label;
   const lists = rule.joins ? [file] : plans;
@@ -220,6 +245,58 @@ function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Col
   // Checked work says more than "Approved". Without any, the written status stays.
   if (count.checked > 0) return CHECKBOXES[count.checked === count.boxes ? 'all' : 'some'];
   return label || (count.boxes > 0 ? CHECKBOXES.none : (rule.open ?? ''));
+}
+
+/** The number and title of a phase folder: `01-base`, `CK-01-base`, `GSD.02-05-base` or `AUTH-LOGIN-login`. */
+function phaseName(folder: string): { id: string; title: string } {
+  const number = /^(?:[A-Z][A-Z0-9_]*\.\d+-|[A-Z][A-Z0-9_]*-(?=\d))?(\d+[A-Za-z]?(?:\.\d+)*(?:-\d\d(?!\d))*)-?/.exec(folder);
+  const found = number ?? /^([A-Z][A-Z0-9_]*(?:-[A-Z0-9_]+)*)-(?=[a-z])/.exec(folder);
+  const title = folder.slice(found?.[0].length ?? 0);
+  return { id: found?.[1] ?? '', title: title ? readable(title) : folder };
+}
+
+/** `- [ ] **Phase 2: Name**` or `### Phase 2: Name`. */
+const PHASE_LINE_RE = /^\s*(?:[-*]\s+\[([ xX])\]\s*|#{2,4}\s+)(?:\*\*)?Phase\s+([\w.-]+)(?:\s*\([^)]*\))?\s*:\s*(.+)$/;
+/** `CK-01` and `1` are one phase. */
+const phaseNumber = (id: string): string => id.toLowerCase().replace(/^[a-z][a-z0-9_]*-(?=\d)/, '').replace(/\d+/g, (n) => String(Number(n)));
+
+/** The phases of a roadmap that no folder with plans stands for. */
+function roadmapCards(file: ParsedFile, groups: ReadonlyMap<string, FrameworkItem>): FrameworkItem[] {
+  const scope = parentDir(file.path);
+  const phases = new Map<string, { id: string; title: string; mark: string; slug: string }>();
+  let fenced = false;
+  let section = '';
+  for (const line of file.body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    const heading = /^#{1,6}\s+(.*)$/.exec(line)?.[1];
+    if (heading) section = slugifyHeading(heading.trim());
+    const match = PHASE_LINE_RE.exec(line);
+    if (!match) continue;
+    const [, mark = '', id, rest] = match;
+    const title = rest.split('**')[0].replace(/\(INSERTED\)/i, '').trim();
+    if (!realValue(title)) continue;
+    const number = phaseNumber(id);
+    const phase = phases.get(number);
+    if (!phase) phases.set(number, { id, title, mark, slug: section });
+    else {
+      phase.mark ||= mark;
+      if (heading) phase.slug = section;
+    }
+  }
+  const folders = [...groups.values()].flatMap((group) => {
+    const at = /^(.*)\/(phases|milestones\/v[^/]+-phases)\/[^/]+$/i.exec(group.key);
+    return at && at[1] === scope ? [{ group, archived: at[2] !== 'phases' }] : [];
+  });
+  return [...phases]
+    .filter(([number, { id, mark }]) =>
+      !folders.some(({ group, archived }) =>
+        // An open phase can use the number of an archived one again.
+        !(archived && mark === ' ') && (phaseNumber(group.id) === number || group.name.toLowerCase().includes(`${id.toLowerCase()}-`))))
+    .map(([number, { id, title, mark, slug }]) => ({
+      key: `${file.path}#phase:${number}`, path: file.path, heading: slug, level: 'feature', kind: null, id, title,
+      status: mark === ' ' ? 'To Do' : mark ? 'Done' : '', priority: '', name: `phase ${number}`, parent: null, parentReason: null, fixed: true,
+    }));
 }
 
 const dayOf = (name: string): number => Date.parse(name.slice(0, 10)) / 86_400_000;
@@ -313,6 +390,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
     if (best) inside.push({ file, framework: best.framework, root: file.path.slice(0, best.end), rest: file.path.slice(best.end + 1) });
   }
   if (inside.length === 0) return result;
+  const roadmaps = inside.filter(({ framework, rest }) => framework.roadmap?.test(rest));
 
   const byPath = new Map(inside.map(({ file }) => [file.path.toLowerCase(), file]));
   let hits: Hit[] = [];
@@ -328,7 +406,8 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       if (!match || (rule.id && !rule.id.test(file.fields.text('id')))) continue;
       hits.push({ file, rule, root, groups: match.groups ?? {}, plans: [] });
       if (!rule.secondary) found.add(root);
-      if (framework.ownFolder) owned.add(parentDir(file.path));
+      // A nested plan also owns the files of its phase folder.
+      if (framework.ownFolder) owned.add(parentDir(file.path).replace(/\/plans$/i, ''));
       break;
     }
   }
@@ -357,7 +436,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       path: file.path,
       level: rule.level ?? 'story',
       kind: rule.level ? null : WORK_KINDS.has(type) ? type : null,
-      id: rule.id ? file.fields.text('id') : rule.numbered ? raw : '',
+      id: rule.id ? file.fields.text('id') : rule.numbered && /\d/.test(name) ? name : '',
       title: titleOf(hit, name),
       status: statusOf(hit, byPath, column),
       priority: file.fields.text('priority') || factsOf(file).labels.priority || '',
@@ -367,13 +446,11 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       fixed: rule.tree === true || rule.level !== undefined,
     };
     if (rule.groupLevel) {
-      const folder = parentDir(file.path);
+      const folder = parentDir(file.path).replace(/\/plans$/i, '');
       let group = groups.get(folder);
       if (!group) {
-        const number = /^(\d+[A-Za-z]?(\.\d+)*)-?/.exec(named.group!);
-        const title = named.group!.slice(number?.[0].length ?? 0);
         group = {
-          key: folder, path: null, level: rule.groupLevel, kind: null, id: number?.[1] ?? '', title: title ? readable(title) : named.group!,
+          key: folder, path: null, level: rule.groupLevel, kind: null, ...phaseName(named.group!),
           status: '', priority: '', name: named.group!, parent: null, parentReason: null, fixed: false,
         };
         groups.set(folder, group);
@@ -385,5 +462,10 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
     made.push({ hit, item });
   }
   buildTrees(made);
+  for (const { file } of roadmaps) {
+    const cards = roadmapCards(file, groups);
+    if (cards.length > 0) claimed.add(file.path);
+    result.items.push(...cards);
+  }
   return result;
 }
