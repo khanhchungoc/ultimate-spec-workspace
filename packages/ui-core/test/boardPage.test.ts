@@ -96,12 +96,12 @@ test('new and changed files have the mark of the file list, and parents have a d
   assert.equal(own.includes('data-kind="folder"'), false);
 });
 
-test('visuals: a count with the names, and the mark of a changed wireframe', () => {
+test('visuals: the names in the hint, and the mark of a changed wireframe', () => {
   const visual = (name: string, path: string | null) => ({ name, path, line: 1, shown: !path, source: '' });
   const d = { ...data([epic, item('a.md', { parent: epic.key }), item('b.md')]), visuals: new Map([['a.md', [visual('Booking <b>', 'w.html'), visual('Flow', null)]]]) };
   const html = render(d, { rows: { [epic.key]: true } });
   assert.equal(count(html, 'data-bp-visuals='), 1);
-  assert.ok(html.includes('title="Show 2 visuals: Booking &lt;b&gt;, Flow"'));
+  assert.ok(html.includes('title="Show visuals: Booking &lt;b&gt;, Flow"'));
   const changed = render({ ...d, changes: new Map([['w.html', { kind: 'changed', updating: false }]]) }, { rows: { [epic.key]: true } });
   assert.equal(count(changed, 'title="Updated"'), 1);
   assert.equal(changed.includes('class="sb-bp-card" data-kind'), false, 'the story file did not change');
@@ -215,8 +215,8 @@ test('board: an epic without stories is a card in the column of its own status',
   assert.ok(html.indexOf('Epics without stories') < html.indexOf('Book loans'), 'finished epics come later');
   assert.equal(count(html, '>Book loans</button>'), 1, 'an epic with stories is only a row');
   assert.ok(html.includes('0 of 1 closed') === false && html.includes('1 of 1 closed'), 'the progress counts stories only');
-  // The count holds the items below it and the files of its folder.
-  assert.ok(row.includes('2 items'));
+  // The button holds the items below it and the files of its folder.
+  assert.ok(/<\/svg>Items</.test(row));
   assert.equal(row.includes('notes.md'), false);
   const open = render(d, { expanded: [`files ${planned.key}`] });
   assert.ok(open.includes('data-bp-scope="f.md"') && open.includes('Calendar &lt;b&gt;') && open.includes('data-bp-file="plan/notes.md"'));
@@ -531,7 +531,7 @@ test('a story that is a folder shows its files on the card and as rows in the li
   const d: BoardPageData = { ...data([item('s/s.md'), item('b.md')]), files };
   const closed = render(d);
   assert.equal(count(closed, 'data-bp-file='), 0);
-  assert.ok(closed.includes('2 items<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
+  assert.ok(closed.includes('Files<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
   const open = render(d, { expanded: ['s/s.md'] });
   assert.ok(open.includes('data-bp-file="s/plan.md"'));
   assert.ok(open.includes('<span class="sb-bp-dir">&lt;b&gt;/</span>x.md'));

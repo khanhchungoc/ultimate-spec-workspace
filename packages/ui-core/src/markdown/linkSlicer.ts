@@ -7,6 +7,15 @@ export interface ParsedLocalLink {
   isMarkdown: boolean;
   /** Show this Markdown, with links relative to `targetPath`, in place of the whole file. */
   excerpt?: string;
+  /** The excerpt collects the visuals of a spec, each below its own H3. */
+  visuals?: {
+    /** Title of the sheet. */
+    title: string;
+    /** Level of the spec, such as "story". */
+    level: string;
+    /** What each visual opens: a linked file, or the section of the spec that holds it. */
+    parts: readonly { path: string | null; heading?: string }[];
+  };
 }
 
 export interface SlicedMarkdownResult {

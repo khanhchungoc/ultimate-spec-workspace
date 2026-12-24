@@ -5239,6 +5239,30 @@ th:focus-within .sb-col-handle-btn,
   margin: 0;
 }
 
+/* The name of a visual, where it is from, and the button that opens it. */
+.sb-visual-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin: var(--space-24) 0 var(--space-8);
+}
+
+.sb-visual-head:first-child {
+  margin-top: 0;
+}
+
+.sb-link-modal-body .sb-visual-head > h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-visual-from {
+  color: var(--sb-muted);
+  font-size: var(--text-sm);
+}
+
 .sb-link-modal-body .spec-task-check {
   pointer-events: none;
 }

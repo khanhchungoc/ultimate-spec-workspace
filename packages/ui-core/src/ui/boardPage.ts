@@ -125,10 +125,9 @@ const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
 function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
-  const count = `${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}`;
-  const label = `Show ${count}: ${visuals.map((v) => v.name).join(', ')}`;
+  const names = visuals.map((v) => v.name).join(', ');
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('diagram', 14)}<span aria-hidden="true">${count}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(`Show visuals: ${names}`)}">${iconSvg('diagram', 14)}Visuals${hidden(`: ${names}`)}${change.html}</button>`;
 }
 
 const filesOf = (marks: BoardPageMarks, item: SpecItem | null): readonly string[] => (item && marks.files?.get(item.key)?.files) || [];
@@ -138,11 +137,10 @@ const filesKey = (item: SpecItem): string => (item.level === 'story' ? item.key 
 
 /** `below` are the items below a card, which stand before its files. */
 function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: BoardPageState, below: readonly SpecNode[] = []): string {
-  const count = below.length + filesOf(marks, item).length;
-  if (count === 0) return '';
+  if (below.length + filesOf(marks, item).length === 0) return '';
   const key = filesKey(item!);
-  const text = `${count} ${count === 1 ? 'item' : 'items'}`;
-  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="Items in ${below.length ? '' : 'the folder of '}this ${item!.level}">${iconSvg('folder', 14)}${text}${hidden(` in ${below.length ? '' : 'the folder of '}${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
+  const text = below.length ? 'Items' : 'Files';
+  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="${text} in ${below.length ? '' : 'the folder of '}this ${item!.level}">${iconSvg('folder', 14)}${text}${hidden(` in ${below.length ? '' : 'the folder of '}${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
 }
 
 /** The files of an item, without those that belong to its stories. */

@@ -145,7 +145,7 @@ test.describe('@web spec board', () => {
     // The files are no stories.
     await expect(allSpecs(page)).toHaveAttribute('title', /of 41 closed/);
     const card = page.locator('.sb-bp-card', { hasText: 'US-50' });
-    await card.getByRole('button', { name: /^2 items/ }).click();
+    await card.getByRole('button', { name: /^Files/ }).click();
     await expect(card.locator('.sb-bp-file')).toHaveText(['plan.md', 'research/notes.md']);
     // A file opens over the board, and the board stays as it is.
     const sheet = page.locator('.sb-link-modal');
@@ -156,7 +156,7 @@ test.describe('@web spec board', () => {
     await expect(card.locator('.sb-bp-file', { hasText: 'plan.md' })).toBeFocused();
     // A parent has its files too.
     const row = page.locator('.sb-bp-row', { hasText: 'Reports and exports' });
-    await row.getByRole('button', { name: /^12 items/ }).click();
+    await row.getByRole('button', { name: /^Files in the folder of Reports/ }).click();
     const own = row.locator('> .sb-bp-files .sb-bp-file');
     await expect(own).toHaveCount(12);
     await page.getByRole('button', { name: 'List', exact: true }).click();
@@ -241,7 +241,7 @@ test.describe('@web spec board', () => {
     const row = page.locator('.sb-bp-row', { hasText: 'Epics without stories' });
     const card = row.locator('[data-bp-col="open"] .sb-bp-card');
     await expect(card).toHaveCount(1);
-    await card.getByRole('button', { name: /1 item/ }).click();
+    await card.getByRole('button', { name: /^Files/ }).click();
     await expect(card.locator('.sb-bp-file')).toHaveText('notes.md');
     await card.locator('.sb-bp-full').click();
     await expect(page.locator('#sb-doc')).toContainText('Text of parking.');
@@ -360,14 +360,28 @@ test.describe('@web spec board', () => {
     await allSpecs(page).click();
     await page.getByLabel('Sort by').selectOption('id');
     const card = (title: string) => page.locator('.sb-bp-card', { hasText: title });
-    await card('Cancel a booking 2').first().getByRole('button', { name: 'Show 3 visuals' }).click();
+    await card('Cancel a booking 2').first().getByRole('button', { name: /^Visuals/ }).click();
     const sheet = page.getByRole('dialog');
     await expect(sheet.locator('h3')).toHaveText(['Booking screen', 'Month page', 'wf-day.md']);
+    // Each visual says where it is from, and opens exactly that.
+    await expect(sheet).toHaveAccessibleName('Visuals in Cancel a booking 2');
+    await expect(sheet.locator('.sb-visual-from')).toHaveText(['In this story', 'Linked file', 'Linked file']);
+    await expect(sheet.locator('.sb-visual-head .sb-btn')).toHaveText(['Go to section', 'Open file', 'Open file']);
     await expect(sheet.locator('.sb-wireframe-preview svg')).toHaveCount(2);
     await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
     // A page without its own colors has dark text, so it needs a white background, also in the dark theme.
     await expect(sheet.locator('iframe')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    const visuals = card('Cancel a booking 2').first().getByRole('button', { name: /^Visuals/ });
+    const doc = page.locator('#sb-doc');
+    for (const [button, opens] of [['Go to section: Booking screen', 'Month page'], ['Open file: wf-day.md', 'Day view'], ['Open story', 'Month page']]) {
+      await sheet.getByRole('button', { name: button, exact: true }).click();
+      await expect(doc).toContainText(opens);
+      await expect(sheet).toHaveCount(0);
+      await page.keyboard.press('Alt+ArrowLeft');
+      await visuals.click();
+    }
     await page.keyboard.press('Escape');
+    await expect(visuals).toBeFocused();
     await expect(page.locator('.sb-bp')).toBeVisible();
 
     await page.evaluate(
