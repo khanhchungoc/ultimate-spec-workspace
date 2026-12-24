@@ -38,22 +38,15 @@ section{margin-top:32px}
 /* Story map */
 .map{border-block:1px solid var(--border)}
 .epic{display:grid;grid-template-columns:240px 1fr 64px;gap:8px 24px;padding:12px 0}
-.epic.top:not(:first-child){border-top:1px solid var(--border)}
-.epic:not(.top){padding:6px 0}
-.epic:has(+ .epic:not(.top)){padding-bottom:6px}
-.label{display:flex;align-items:start;gap:4px;padding-left:calc(var(--d)*20px)}
-.twist{flex:none;width:20px;height:20px;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
-button.twist:hover{background:var(--hover)}
-.twist svg{width:14px;height:14px}.twist[aria-expanded=true] svg{rotate:90deg}
-.cluster{display:contents}.cluster:not(:last-child)::after{content:"";width:calc(var(--g) + 6px)}
-.when{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
-.order{color:var(--muted);font-weight:400;font-size:12px;margin-left:8px}
+.epic:not(:first-child){border-top:1px solid var(--border)}
 .blank{color:var(--muted);font-size:12px}
 .note{margin-top:12px;color:var(--muted);font-size:12px}
+.when{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
+.order{color:var(--muted);font-weight:400;font-size:12px;margin-left:8px}
 .name{display:block;width:100%;align-self:start}
 .name b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .name:hover b{color:var(--link)}
-.name span{color:var(--muted);font-size:12px}
+.name span{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheets{display:flex;flex-wrap:wrap;gap:var(--g)}
 .L{--w:39px;--h:51px;--g:8px}.M{--w:26px;--h:34px;--g:6px}.S{--w:13px;--h:17px;--g:3px}
 .sheet{width:var(--w);height:var(--h);transition:transform 140ms cubic-bezier(.22,1,.36,1)}
@@ -92,7 +85,7 @@ button.twist:hover{background:var(--hover)}
 #tip{position:fixed;z-index:9;max-width:280px;padding:8px 12px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:12px;pointer-events:none}
 #tip b{display:block;font-size:13px;font-weight:500}
 #toast{position:fixed;left:50%;bottom:24px;translate:-50%;padding:8px 16px;border-radius:6px;background:var(--fg);color:var(--bg)}
-@media (max-width:640px){main{padding:24px 16px 48px}.epic{grid-template-columns:1fr auto}.sheets{grid-column:1/-1;grid-row:2;padding-left:calc(var(--d)*20px)}.two{grid-template-columns:1fr}h1{font-size:24px}}
+@media (max-width:640px){main{padding:24px 16px 48px}.epic{grid-template-columns:1fr auto}.sheets{grid-column:1/-1;grid-row:2}.two{grid-template-columns:1fr}h1{font-size:24px}}
 </style>
 </head>
 <body>
@@ -126,7 +119,7 @@ function stories(count, reach) {
 const REACH = [0.55, 0.3, 0.75, 0, 1, 0.4, 0.2, 0.6, 0, 0.35, 0.1, 1, 0, 0.5];
 const feature = (t, n, r) => ({ l: 'feature', t, k: stories(n, r) });
 const MADE = {
-  'Four levels (invented)': [
+  'Four levels, by epic (invented)': [
     { l: 'initiative', t: 'Better office days', k: [
       { l: 'epic', t: 'Room booking', k: [feature('Find a room', 6, 0.8), feature('Book a room', 5, 0.4), feature('Change a booking', 4, 0)] },
       { l: 'epic', t: 'Desk sharing', k: [feature('Reserve a desk', 5, 0.2), feature('Team areas', 3, 0)] }] },
@@ -137,9 +130,10 @@ const MADE = {
   '400 stories, three levels (invented)': [46, 38, 41, 29, 33, 27, 24, 31, 22, 28, 26, 19, 21, 15].map((n, i) => ({ l: 'epic', t: EPICS[i], k: [feature('Basics', Math.ceil(n / 2), Math.min(1, REACH[i] * 1.6)), feature('Rules', Math.ceil(n / 4), REACH[i] / 2), feature('Settings', n - Math.ceil(n / 2) - Math.ceil(n / 4), 0)] })),
   'No specs': [],
 };
+MADE['Four levels, by feature (invented)'] = MADE['Four levels, by epic (invented)'];
 const PROJECTS = { ...DEMOS, ...MADE };
-const TITLE = { 'Four levels (invented)': 'Office of the future', '400 stories (invented)': 'Workplace platform', '400 stories, three levels (invented)': 'Workplace platform', 'No specs': 'Meeting notes' };
-let picked = 'AI-DLC', all = false, openRows = new Map();
+const TITLE = { 'Four levels, by epic (invented)': 'Office of the future', 'Four levels, by feature (invented)': 'Office of the future', '400 stories (invented)': 'Workplace platform', '400 stories, three levels (invented)': 'Workplace platform', 'No specs': 'Meeting notes' };
+let picked = 'Four levels, by epic (invented)', all = false;
 
 const isStory = (n) => !n.k;
 const below = (n) => (isStory(n) ? [n] : n.k.flatMap(below));
@@ -164,8 +158,22 @@ function sheet(kind, changed, small, cls = '') {
 }
 const docIcon = '<svg class="i doc" aria-hidden="true"><path d="M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8z M9 1.5v4h4 M5.5 9h5 M5.5 11.5h5"/></svg>';
 const boardIcon = '<svg class="i" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5"/><path d="M5.5 5v5M8 5v3M10.5 5v6"/></svg>';
-const chevron = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 const row = (icon, text, meta) => `<li><button type="button" class="row" data-go="${text}">${icon}<span class="t">${text}</span><span class="m">${meta}</span></button></li>`;
+
+/**
+ * One row for each item of one level, at any depth. Stories that are not below that level share a last row.
+ * `parent` is the name of the item above the row.
+ */
+function rowsOf(tree, level) {
+  const rows = [], loose = [];
+  const visit = (n, parent) => {
+    if (n.l === level) rows.push({ ...n, parent });
+    else if (isStory(n)) loose.push(n);
+    else n.k.forEach((c) => visit(c, n.l === 'group' ? '' : n.t));
+  };
+  tree.forEach((n) => visit(n, ''));
+  return [...newestFirst(rows), ...(loose.length ? [{ l: 'group', t: `No ${level}`, k: loose }] : [])];
+}
 
 function render() {
   document.getElementById('pick').innerHTML = Object.keys(PROJECTS).map((name) => `<option${name === picked ? ' selected' : ''}>${name}</option>`).join('');
@@ -187,35 +195,29 @@ function render() {
 
   // Without epics or features, the rows are the statuses. Without those too, there is one row.
   const flat = tree.every(isStory);
-  const top = !flat ? newestFirst(tree) : noStatus ? [{ l: 'group', t: 'All stories', k: tree }] : ['progress', 'open', 'unknown', 'missing', 'closed'].filter(count).map((k) => ({ l: 'status', t: NAMES[k], k: tree.filter((s) => kindOf(s) === k) }));
-  const hasLevels = (n) => n.k.some((c) => !isStory(c));
-  const total = (nodes) => nodes.reduce((sum, n) => sum + (isStory(n) ? 0 : 1 + total(n.k)), 0);
-  const openFirst = total(top) <= 16;
+  // Epics are the rows wherever there are epics, so a row means the same in every project.
+  const level = picked.includes('by feature') ? 'feature' : ['epic', 'feature', 'initiative'].find((l) => levels[l]);
+  const top = !flat ? rowsOf(tree, level) : noStatus ? [{ l: 'group', t: 'All stories', k: tree }] : ['progress', 'open', 'unknown', 'missing', 'closed'].filter(count).map((k) => ({ l: 'status', t: NAMES[k], k: tree.filter((s) => kindOf(s) === k) }));
   let n = 0;
   const step = Math.min(12, 400 / list.length);
   const sheets = (stories) => sorted(stories).map((s) => {
     const kind = kindOf(s), status = s.s || 'No status', id = s.id ? `${s.id}, ` : '';
     return `<button type="button" class="sheet" style="--n:${Math.round(n++ * step)}" tabindex="${n === 1 ? 0 : -1}" data-title="${s.t}" data-more="${id}${status}${kind === 'unknown' ? ' (unknown status)' : ''}" ${s.changed ? 'data-changed' : ''} aria-label="${id}${s.t}, ${status}${s.changed ? ', changed' : ''}">${sheet(kind, s.changed, scale === 'S')}</button>`;
   }).join('');
-  const rowHtml = (node, depth, path) => {
-    const inside = below(node), deep = hasLevels(node), isOpen = deep && (openRows.get(path) ?? openFirst);
-    const closed = inside.filter((s) => s.c === 'closed').length;
-    const facts = !inside.length ? '' : noStatus || node.l === 'status' || inside.every((s) => kindOf(s) === 'missing') ? plural(inside.length, 'story') : `${closed} of ${inside.length} closed`;
-    const twist = deep ? `<button type="button" class="twist" data-twist="${path}" aria-expanded="${isOpen}" aria-label="Levels inside ${node.t}">${chevron}</button>` : total(top) > top.length ? '<span class="twist"></span>' : '';
-    // A closed row still shows its groups: a wider gap stands between them.
-    const direct = node.k.filter(isStory), groups = newestFirst(node.k.filter((c) => !isStory(c)));
-    const body = isOpen ? sheets(direct) : [...groups.map(below), direct].filter((g) => g.length).map((g) => `<span class="cluster">${sheets(g)}</span>`).join('');
-    const level = node.l === 'group' || node.l === 'status' || (depth === 0 && total(top) === top.length) ? '' : `${node.l[0].toUpperCase()}${node.l.slice(1)}${facts ? ', ' : ''}`;
-    return `<li class="epic${depth ? '' : ' top'}" style="--d:${depth}"><div class="label">${twist}<button type="button" class="name" data-go="Board of ${node.t}" title="${node.t}"><b>${node.t}</b><span>${level}${facts}</span></button></div>
-      <div class="sheets" role="group" aria-label="Stories of ${node.t}">${body || (inside.length ? '' : '<span class="blank">No stories yet</span>')}</div><span class="when">${ago(age(node))}</span></li>${isOpen ? groups.map((c, i) => rowHtml(c, depth + 1, `${path}.${i}`)).join('') : ''}`;
+  const rowHtml = (node) => {
+    const inside = below(node), closed = inside.filter((s) => s.c === 'closed').length;
+    const facts = !inside.length ? '' : node.l === 'status' || inside.every((s) => kindOf(s) === 'missing') ? plural(inside.length, 'story') : `${closed} of ${inside.length} closed`;
+    const detail = [facts, node.parent && `in ${node.parent}`].filter(Boolean).join(', ');
+    return `<li class="epic"><button type="button" class="name" data-go="Board of ${node.t}" title="${node.t}${node.parent ? `, in ${node.parent}` : ''}"><b>${node.t}</b><span>${detail}</span></button>
+      <div class="sheets" role="group" aria-label="Stories of ${node.t}">${sheets(inside) || '<span class="blank">No stories yet</span>'}</div><span class="when">${ago(age(node))}</span></li>`;
   };
   const shown = all ? top : top.slice(0, 8);
   const facts = [...['initiative', 'epic', 'feature'].filter((l) => levels[l]).map((l) => plural(levels[l], l)), plural(list.length, 'story'), ...(noStatus ? [] : [`${count('closed')} closed`])].join(', ');
   const legend = noStatus ? '' : ORDER.filter(count).map((k) => `<li>${sheet(k, false, true)}${NAMES[k]} ${count(k)}${k === 'unknown' ? ' <button type="button" class="link" data-go="Columns window">Choose its column</button>' : ''}</li>`).join('');
   main.innerHTML = `<h1>${title}</h1><p class="facts">${facts}</p>
     <section aria-label="Story map"><div class="head"><h2>Story map${flat ? '' : '<span class="order">Latest change first</span>'}</h2><button type="button" class="btn" data-go="Spec board">${boardIcon}Open board</button></div>
-      <ul class="map ${scale} in">${shown.map((node, i) => rowHtml(node, 0, String(i))).join('')}</ul>
-      ${top.length > 8 ? `<button type="button" class="link more" id="more">${all ? 'Show fewer epics' : `Show all ${top.length} epics`}</button>` : ''}
+      <ul class="map ${scale} in">${shown.map(rowHtml).join('')}</ul>
+      ${top.length > 8 ? `<button type="button" class="link more" id="more">${all ? `Show fewer ${level}s` : `Show all ${top.length} ${level}s`}</button>` : ''}
       <ul class="legend">${legend}${changed.length ? `<li>${sheet(noStatus ? 'missing' : 'open', true, true)}Changed ${changed.length}</li>` : ''}</ul>
       ${noStatus ? '<p class="note">These stories have no status in their files, so the map shows only what exists and what changed.</p>' : ''}
     </section>
@@ -241,12 +243,11 @@ function showTip(el) {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.twist) { openRows.set(b.dataset.twist, b.getAttribute('aria-expanded') !== 'true'); render(); document.querySelector('.map').classList.remove('in'); document.querySelector(`[data-twist="${b.dataset.twist}"]`).focus(); }
-  else if (b.id === 'more') { all = !all; render(); document.getElementById('more').focus(); }
+  if (b.id === 'more') { all = !all; render(); document.getElementById('more').focus(); }
   else if (b.dataset.title) say(b.dataset.title);
   else if (b.dataset.go) say(b.dataset.go);
 });
-document.getElementById('pick').onchange = (e) => { picked = e.target.value; all = false; openRows = new Map(); render(); };
+document.getElementById('pick').onchange = (e) => { picked = e.target.value; all = false; render(); };
 main.addEventListener('mouseover', (e) => showTip(e.target.closest('.sheet')));
 main.addEventListener('mouseleave', () => showTip(null));
 main.addEventListener('focusin', (e) => showTip(e.target.closest('.sheet:focus-visible')));
