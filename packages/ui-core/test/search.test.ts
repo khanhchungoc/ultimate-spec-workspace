@@ -37,6 +37,7 @@ test('isExcludedCodeFile excludes code files and allows spec/doc/data files', ()
     'config/app.json',
     'openapi.yaml',
     'openapi.yml',
+    'schema.sql',
     'diagram.drawio',
     'flow.bpmn',
     'rules.dmn',
@@ -193,7 +194,7 @@ test('extractHeadingsFromMarkdown ignores fenced code blocks and matches slugify
 });
 
 test('isSpecSearchFile allows spec and data files (including csv) and rejects code, binaries and bare names', () => {
-  for (const f of ['a.md', 'docs/b.MMD', 'data.csv', 'rows.tsv', 'conf.yaml', 'mail.eml', 'page.html']) {
+  for (const f of ['a.md', 'docs/b.MMD', 'data.csv', 'rows.tsv', 'conf.yaml', 'mail.eml', 'page.html', 'log.jsonl', 'login.feature', 'schema.sql']) {
     assert.equal(isSpecSearchFile(f), true, f);
   }
   for (const f of ['a.ts', 'img.png', 'LICENSE', '.gitignore', 'scripts/run.py']) {

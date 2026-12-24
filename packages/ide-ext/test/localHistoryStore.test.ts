@@ -15,6 +15,7 @@ test('isLocalHistorySpecFile allows markdown and spec text files and skips code 
   assert.equal(isLocalHistorySpecFile('specs/flow.mmd'), true);
   assert.equal(isLocalHistorySpecFile('specs/data.yaml'), true);
   assert.equal(isLocalHistorySpecFile('specs/schema.json'), true);
+  assert.equal(isLocalHistorySpecFile('specs/login.feature'), true);
   assert.equal(isLocalHistorySpecFile('src/index.ts'), false);
   assert.equal(isLocalHistorySpecFile('src/app.py'), false);
   assert.equal(isLocalHistorySpecFile('styles/main.css'), false);

@@ -5138,8 +5138,9 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-link-modal {
+  box-sizing: border-box;
   width: min(1100px, calc(100vw - 32px));
-  height: min(90vh, 900px);
+  height: 90vh;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
@@ -5150,7 +5151,13 @@ th:focus-within .sb-col-handle-btn,
   border-end-end-radius: 0;
   overflow: hidden;
   transform: translateY(100%);
-  transition: transform var(--dur-layout) var(--curve-out);
+  transition: transform var(--dur-layout) var(--curve-out), height var(--dur-layout) var(--curve-out), max-height var(--dur-layout) var(--curve-out);
+}
+
+/* After the first scroll the sheet grows, so the gap above it matches the 16px gap at its sides. */
+.sb-link-modal.is-tall {
+  height: calc(100vh - 16px);
+  max-height: calc(100vh - 16px);
 }
 
 .sb-link-modal-backdrop.is-open .sb-link-modal {

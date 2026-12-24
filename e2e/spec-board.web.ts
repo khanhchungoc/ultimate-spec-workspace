@@ -593,7 +593,7 @@ test.describe('@web spec board', () => {
       return Math.round(barBox.x - (railBox.x + railBox.width));
     };
     await expect(page.locator('#sb-right-panel')).toBeVisible();
-    await expect.poll(besideScrollbar).toBe(2);
+    await expect.poll(besideScrollbar).toBe(8);
     // The side panel can be made narrow, and the rail follows its edge.
     const handle = (await page.locator('.sb-right-panel-resizer').boundingBox())!;
     await page.mouse.move(handle.x + 2, 400);
@@ -601,7 +601,7 @@ test.describe('@web spec board', () => {
     await page.mouse.move(1270, 400, { steps: 5 });
     await page.mouse.up();
     expect((await page.locator('#sb-right-panel').boundingBox())!.width).toBe(180);
-    await expect.poll(besideScrollbar).toBe(2);
+    await expect.poll(besideScrollbar).toBe(8);
     // In a narrow window the panel covers the page, so the dots hide while it is open.
     const size = page.viewportSize()!;
     await page.setViewportSize({ width: 800, height: size.height });
@@ -612,7 +612,7 @@ test.describe('@web spec board', () => {
     await expect(rail).toBeVisible();
     await page.locator('#sb-right-panel-btn').click();
     await expect(page.locator('#sb-right-panel')).toBeHidden();
-    await expect.poll(besideScrollbar).toBe(2);
+    await expect.poll(besideScrollbar).toBe(8);
     before = (await text.boundingBox())!.x;
     await rail.hover();
     await expect(rail).toHaveAttribute('aria-expanded', 'true');
@@ -1089,5 +1089,20 @@ test.describe('@web spec board', () => {
     const inside = specs.locator('[data-spec-path="docs/backlog.md"][data-spec-story]', { hasText: 'See free rooms' });
     const [tab] = await Promise.all([context.waitForEvent('page'), inside.click({ button: 'middle' })]);
     expect(tab.url()).toContain('see-free-rooms');
+  });
+
+  test('the link preview sheet grows on the first scroll, up to the same gap as its sides', async ({ page }) => {
+    await page.setViewportSize({ width: 920, height: 1060 });
+    const body = 'Sample text for the preview.\n\n'.repeat(80);
+    await openFolder(page, { 'README.md': '# Main\n\n[the other spec](other.md)\n', 'other.md': `# Other spec\n\n${body}` });
+    await page.locator('.sb-tree-item', { hasText: 'README' }).first().click();
+    await page.locator('#sb-doc a', { hasText: 'the other spec' }).click();
+    const sheet = page.locator('.sb-link-modal');
+    const top = async () => Math.round((await sheet.boundingBox())!.y);
+    await expect.poll(top).toBe(106);
+    await sheet.locator('.sb-link-modal-body').hover();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(top).toBe(16);
+    expect(Math.round((await sheet.boundingBox())!.x)).toBe(16);
   });
 });

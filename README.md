@@ -169,9 +169,12 @@ Alongside specs, Ultimate Spec Explorer shows:
 - Mermaid files (`.mmd`, `.mermaid`) and HTML pages;
 - pictures and PDFs;
 - Word files (`.docx`), page by page, as in Word;
+- PowerPoint slides (`.pptx`);
 - Excel sheets (`.xlsx`) and CSV / TSV files;
 - emails (`.eml`, `.msg`);
-- text, JSON, YAML and XML files.
+- text, log, JSON, YAML, TOML, INI and XML files;
+- JSON Lines (`.jsonl`, `.ndjson`) and JSON with comments (`.jsonc`);
+- Gherkin tests (`.feature`) and SQL files.
 
 Anything else opens in your editor's usual viewer.
 
