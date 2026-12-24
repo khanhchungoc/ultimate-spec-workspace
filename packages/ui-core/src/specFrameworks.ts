@@ -361,6 +361,10 @@ const PHASE_LINE_RE = /^\s*(?:[-*]\s+\[([ xX])\]\s*|#{2,4}\s+)(?:\*\*)?Phase\s+(
 /** `CK-01` and `1` are one phase. */
 const phaseNumber = (id: string): string => id.toLowerCase().replace(/^[a-z][a-z0-9_]*-(?=\d)/, '').replace(/\d+/g, (n) => String(Number(n)));
 
+/** True when the folder name starts with the phase ID, also after a project code: `1-name` is not in `11-name`. */
+const namesPhase = (folder: string, id: string): boolean =>
+  new RegExp(`^(?:[a-z][a-z0-9_]*(?:\\.\\d+)?-)?${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i').test(folder);
+
 /** The phases of a roadmap that no folder with plans stands for. */
 function roadmapCards(file: ParsedFile, groups: ReadonlyMap<string, FrameworkItem>): FrameworkItem[] {
   const scope = parentDir(file.path);
@@ -393,7 +397,7 @@ function roadmapCards(file: ParsedFile, groups: ReadonlyMap<string, FrameworkIte
     .filter(([number, { id, mark }]) =>
       !folders.some(({ group, archived }) =>
         // An open phase can use the number of an archived one again.
-        !(archived && mark === ' ') && (phaseNumber(group.id) === number || group.name.toLowerCase().includes(`${id.toLowerCase()}-`))))
+        !(archived && mark === ' ') && (phaseNumber(group.id) === number || namesPhase(group.name, id))))
     .map(([number, { id, title, mark, slug }]) => ({
       key: `${file.path}#phase:${number}`, path: file.path, heading: slug, level: 'feature', kind: null, id, title,
       status: mark === ' ' ? 'To Do' : mark ? 'Done' : '', priority: '', name: `phase ${number}`, parent: null, parentReason: null, fixed: true,
@@ -403,8 +407,14 @@ function roadmapCards(file: ParsedFile, groups: ReadonlyMap<string, FrameworkIte
 const dayOf = (name: string): number => Date.parse(name.slice(0, 10)) / 86_400_000;
 
 /** The file name in the `**Spec:**` line of a plan. */
-const namedSpec = (file: ParsedFile): string =>
-  /^\*\*Spec:?\*\*:?.*?([^\s/\\`'"()<>[\]]+\.md)\b/im.exec(file.body)?.[1].toLowerCase() ?? '';
+const namedSpec = (file: ParsedFile): string => {
+  // The search takes quadratic time, so a very long line is skipped.
+  for (const [line] of file.body.matchAll(/^\*\*Spec:?\*\*.{0,1000}$/gim)) {
+    const name = /^\*\*Spec:?\*\*:?.*?([^\s/\\`'"()<>[\]]+\.md)\b/i.exec(line)?.[1];
+    if (name) return name.toLowerCase();
+  }
+  return '';
+};
 
 /** Gives each plan to the spec that it names, else to the one with the same date and topic. A topic that only one spec has also counts, close in date. */
 function joinPlans(hits: Hit[]): Hit[] {
