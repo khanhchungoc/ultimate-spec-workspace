@@ -39,7 +39,10 @@ export interface LinkActionController {
   showLinkToolbar: (anchor: HTMLAnchorElement, opts?: { hover?: boolean }) => void;
   /** Opens the sheet for a file, or for some Markdown of it. */
   preview: (path: string, excerpt?: string) => void;
-  closeAll: () => void;
+  /** Opens the sheet for a Markdown file, or for the section of one heading. */
+  previewSection: (path: string, headingSlug: string | null) => void;
+  /** `restoreFocus` is for a close by the user: the focus goes back to what opened the sheet. */
+  closeAll: (restoreFocus?: boolean) => void;
 }
 
 function formatLinkTargetLabel(parsed: ParsedLocalLink): string {
@@ -281,10 +284,10 @@ export function createLinkActionController(
     }
   }
 
-  function closeAll(): void {
-    closePopover(false);
-    modalPrevFocus = null;
-    closeModal(false, true);
+  function closeAll(restoreFocus = false): void {
+    closePopover(restoreFocus);
+    if (!restoreFocus) modalPrevFocus = null;
+    closeModal(restoreFocus, true);
     docEl.querySelectorAll('.sb-link-accordion').forEach((el) => removeAccordion(el as HTMLElement));
   }
 
@@ -751,6 +754,8 @@ export function createLinkActionController(
     showLinkToolbar,
     preview: (path, excerpt) =>
       void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined, excerpt }),
+    previewSection: (path, headingSlug) =>
+      void openModal({ rawHref: path, targetPath: path, headingSlug, isSameFile: false, isExternal: false, isMarkdown: true }),
     closeAll,
   };
 }

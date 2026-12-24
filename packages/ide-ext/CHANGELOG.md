@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
+- Spec board: the board of an initiative, epic or feature now shows its priority and a short summary from its file. A click on the summary shows the whole text in a sheet over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.
 - Specs sidebar: a click on an item now also goes into its folder in the file list above.
 - Spec board: the picture icon on a card now also counts links to Markdown files with ASCII wireframes. A click shows those wireframes in the preview sheet.

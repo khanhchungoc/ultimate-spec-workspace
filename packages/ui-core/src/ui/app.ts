@@ -218,6 +218,7 @@ import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading 
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
+import { specSummary } from '../specSummary.ts';
 import { createSpecSource } from '../specSource.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
@@ -1246,6 +1247,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return boardChanges;
   }
 
+  /** The summary of the item on the board. Null for a group, a folder, a table row, or an item without text. */
+  function boardAbout(): { summary: string } | null {
+    const item = boardModel?.items.get(boardScope);
+    if (!item?.path || item.row || boardDeleted.includes(item)) return null;
+    const text = specSource?.textOf(item.path) ?? '';
+    const own = item.heading === null ? text : headingSections(text).get(item.heading) ?? '';
+    // A heading alone says nothing more than the title.
+    if (!own.replace(/^\s*#.*/, '').trim()) return null;
+    const inside = new Set<string>();
+    for (const other of boardModel!.items.values()) {
+      if (other.path === item.path && other !== item && other.heading !== null && !other.row) inside.add(other.heading);
+    }
+    return { summary: specSummary(own, inside) };
+  }
+
   function renderBoardView() {
     addressBar.setBookmarked(false, false);
     addressBar.setPath('');
@@ -1257,7 +1273,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, about: boardAbout() };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1273,6 +1289,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             if (!visuals || !path) return;
             linkController.preview(path, visualsMarkdown(visuals));
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
+          },
+          openPreview: (key) => {
+            const item = boardModel?.items.get(key);
+            if (item?.path) linkController.previewSection(item.path, item.heading);
           },
           openScope: openBoardView,
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
@@ -5866,7 +5886,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             return false;
           }
           if (dlg?.querySelector('.sb-link-modal-backdrop')) {
-            linkController.closeAll();
+            linkController.closeAll(true);
             return false;
           }
           const openPopover = dlg?.querySelector('.sb-link-popover') as HTMLElement | null;
@@ -14109,7 +14129,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       if (rootEl.querySelector('.sb-link-modal-backdrop, .sb-link-action-popover')) {
-        linkController.closeAll();
+        linkController.closeAll(true);
         e.preventDefault();
         e.stopPropagation();
         return;

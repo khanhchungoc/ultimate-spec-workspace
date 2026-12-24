@@ -65,6 +65,8 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 ### Main area
 
 - It shows the path to the selected item, its title, status, and progress. The title has the color of a heading. A click on it opens the file, and a small icon next to it shows that. **All specs** and the groups have no file, so their titles are plain text.
+- **Summary:** Below the title of an initiative, epic, or feature, up to two lines say what it is about. This is always text of the author. Use the first that exists: the `description` or `summary` field, the first paragraph of a section or label such as Overview, Introduction, or Goal, or the first paragraph before the first story in the file. Labels, template notes, tables, lists, and the text of stories do not count. If nothing fits, show no summary.
+- **Whole text:** A click on the summary shows the whole text with its fields in the preview sheet, over the board. A small eye icon at the end of the summary shows that. If there is no summary, only the icon shows, next to the progress. For an item inside a file, it shows only the section of that item. A folder, a table row, and a group have no text, so they have neither.
 - Each level has the tabs **Overview**, **Board**, and **List**. The content of each tab has the same design at each level.
 - If the user selects another item, the same tab stays open. The first tab is **Overview**.
 - **First open:** Select the last item that the user viewed. If there is none, select **All specs**.

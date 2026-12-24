@@ -22,7 +22,8 @@ export interface SpecVisual {
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*([^\s`]*)/;
 const LINK_RE = /(!?)\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)[^)\n]*\)/g;
 
-const plain = (text: string): string =>
+/** The text without links, tags and emphasis marks. */
+export const plainText = (text: string): string =>
   text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').replace(/[*`[\]]/g, '').trim();
 
 /**
@@ -63,7 +64,7 @@ export function findSpecVisuals(markdown: string, specPath: string, linkedWirefr
       continue;
     }
     const title = /^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
-    if (title) heading = plain(title[1]);
+    if (title) heading = plainText(title[1]);
     for (const [, embed, label, rawTarget] of line.replace(/(`+)(?!`).*?\1/g, '').matchAll(LINK_RE)) {
       const target = rawTarget.replace(/^<|>$/g, '');
       const { targetPath: path, isExternal, isMarkdown, isSameFile } = parseLocalMarkdownLink(target.split('?')[0], specPath);
@@ -72,13 +73,13 @@ export function findSpecVisuals(markdown: string, specPath: string, linkedWirefr
         const source = isSameFile ? '' : linkedWireframes?.(path);
         if (!source) continue;
         paths.add(path);
-        add({ name: plain(label) || getFileBasename(path), line: i + 1, path, shown: false, source });
+        add({ name: plainText(label) || getFileBasename(path), line: i + 1, path, shown: false, source });
         continue;
       }
       const isImage = classifyPreviewFile(path) === 'image';
       if (!isImage && !classifyDiagramEmbed(`![](${path.replace(/[()]/g, '')})`)) continue;
       paths.add(path);
-      const name = plain(label) || getFileBasename(path);
+      const name = plainText(label) || getFileBasename(path);
       const shown = embed !== '' && (isImage || classifyDiagramEmbed(line) !== null);
       add({ name, line: i + 1, path, shown, source: `![${name}](${rawTarget})` });
     }

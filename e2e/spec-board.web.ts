@@ -271,6 +271,33 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
   });
 
+  test('the summary of an epic, and its whole text in the preview sheet', async ({ page }) => {
+    await openFolder(page, {
+      ...SPECS,
+      'docs/backlog.md': '# Backlog\n\n## Epic 7: Parking\n\nDrivers find a free space.\n\n### Story 7.1: See spaces\n\nText of the story.\n\n## Epic 8: Lunch\n\nOrder food.\n\n### Story 8.1: Menu\n\nMore.\n',
+    });
+    const about = page.locator('.sb-bp-about');
+    await page.locator('[data-spec-key="epics/room-booking/room-booking.epic.md"]').click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    // Only a heading below the fields, so there is an icon but no summary.
+    await expect(about.locator('.sb-bp-summary')).toHaveCount(0);
+    await expect(about).toHaveCount(1);
+
+    await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
+    await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
+    const button = page.getByRole('button', { name: 'Show the text of Parking' });
+    await button.click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toContainText('Text of the story.');
+    await expect(sheet).not.toContainText('Order food.');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await allSpecs(page).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await expect(about).toHaveCount(0);
+  });
+
   test('a click on a spec goes into its folder in the file list', async ({ page }) => {
     await openFolder(page, SPECS);
     const files = page.locator('.sb-tree').first();
