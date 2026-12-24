@@ -2,7 +2,7 @@
  * Keeps bookmarks pointing at files and folders after they are moved or renamed in a file list.
  * Pure (no VS Code API), so it is unit tested on its own.
  */
-import type { Mover } from './linkRewrite';
+import type { Mover } from '../../shared/src/linkRewrite.ts';
 
 /**
  * The stored bookmark list with every bookmark on a moved file or folder (or inside a moved

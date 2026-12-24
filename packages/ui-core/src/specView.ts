@@ -4,15 +4,10 @@
  */
 import { SPEC_LEVELS, columnOf, openDependencies } from './specBoard.ts';
 import type { BoardColumn, SpecItem, SpecLevel, StatusSetup } from './specBoard.ts';
+import type { SpecSort } from '../../shared/src/specs.ts';
 
-/** Virtual path of the board page, next to the Search and History pages. */
-export const BOARD_VIEW_PATH = '__sb_board__';
-
-export const SPEC_SORTS = ['priority', 'id', 'title', 'updated', 'blocked'] as const;
-export type SpecSort = (typeof SPEC_SORTS)[number];
-
-export const SPEC_VIEWS = ['board', 'list'] as const;
-export type SpecView = (typeof SPEC_VIEWS)[number];
+export { BOARD_VIEW_PATH, SPEC_SORTS, SPEC_VIEWS } from '../../shared/src/specs.ts';
+export type { SpecSort, SpecView } from '../../shared/src/specs.ts';
 
 /** Scopes that are not items. File paths never start with `:`. */
 export const ALL_SPECS = ':all';

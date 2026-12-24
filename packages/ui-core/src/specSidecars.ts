@@ -3,16 +3,11 @@
  * them to the detector with the Markdown files. They are never cards, clues or search results.
  * The files come from the workspace, so a broken or strange one is skipped.
  */
-import { MARKDOWN_RE, type SpecFile } from './specFile.ts';
+import { SPEC_SIDECAR_RE } from '../../shared/src/specs.ts';
+import type { SpecFile } from './specFile.ts';
 import { parentDir } from './ui/fileManage.ts';
 
-/** The one list of these files. `ide-ext/src/readMarkdownFiles.ts` mirrors it (parity checked in tests). */
-export const SPEC_SIDECAR_RE = /(^|\/)(intents\/intents\.json|backlog\.config\.yml|prd\.json|tickets\.toml|sprint-status\.yaml)$/i;
-
-export const isSpecSidecar = (path: string): boolean => SPEC_SIDECAR_RE.test(path);
-
-/** True for each file that the detector wants to read. */
-export const isSpecInput = (path: string): boolean => MARKDOWN_RE.test(path) || isSpecSidecar(path);
+export { isSpecInput, isSpecSidecar, SPEC_SIDECAR_RE } from '../../shared/src/specs.ts';
 
 const named = (files: readonly SpecFile[], name: string): SpecFile[] =>
   files.filter(({ path }) => path.slice(path.lastIndexOf('/') + 1).toLowerCase() === name);

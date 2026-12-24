@@ -1,13 +1,10 @@
 /** Batch reads of Markdown and sidecar files for the spec board (plain Node, no `vscode` import). */
+import { isSpecInput } from '../../shared/src/specs.ts';
 import { readStamped } from './fileStamp.ts';
 
 export const MAX_MARKDOWN_BYTES = 1024 * 1024;
 export const MAX_MARKDOWN_PATHS = 1000;
 const CONCURRENCY = 16;
-
-/** Mirrors `isSpecInput` in `packages/ui-core/src/specSidecars.ts` (parity checked in tests). */
-export const isSpecInput = (path: string): boolean =>
-  /\.(md|markdown)$|(^|\/)(intents\/intents\.json|backlog\.config\.yml|prd\.json|tickets\.toml|sprint-status\.yaml)$/i.test(path);
 
 /** `text` is null for a file that is too large. The stamp tells later whether the file changed. */
 export interface MarkdownFileRead {

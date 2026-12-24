@@ -25,7 +25,7 @@ const UI_CORE_TAG_RULES = [
 export function planScopedTests(changedFiles, { all = false } = {}) {
   if (all) {
     return {
-      unitWorkspaces: ['packages/ui-core', 'packages/ide-ext', 'packages/web'],
+      unitWorkspaces: ['packages/shared', 'packages/ui-core', 'packages/ide-ext', 'packages/web'],
       e2eGrep: E2E_ALL,
       webE2e: true,
       reason: 'Full suite requested (--all).',
@@ -47,6 +47,7 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
 
   for (const file of normalized) {
     if (file === 'package.json' || file === 'package-lock.json') {
+      unitWorkspaces.add('packages/shared');
       unitWorkspaces.add('packages/ui-core');
       unitWorkspaces.add('packages/ide-ext');
       unitWorkspaces.add('packages/web');
@@ -55,6 +56,17 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
     }
 
     if (file.startsWith('e2e/') || file.startsWith('scripts/demo-video/')) {
+      runAllE2e = true;
+      continue;
+    }
+
+    // Both the page and the hosts use this code.
+    if (file.startsWith('packages/shared/')) {
+      unitWorkspaces.add('packages/shared');
+      if (file.startsWith('packages/shared/test/')) continue;
+      unitWorkspaces.add('packages/ui-core');
+      unitWorkspaces.add('packages/ide-ext');
+      unitWorkspaces.add('packages/web');
       runAllE2e = true;
       continue;
     }
@@ -75,7 +87,7 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
       if (file.startsWith('packages/ui-core/test/')) {
         continue;
       }
-      // web imports this source and ide-ext has parity tests against it.
+      // web imports this source and ide-ext uses its types and test helpers.
       if (file === 'packages/ui-core/package.json' || file.startsWith('packages/ui-core/src/')) {
         unitWorkspaces.add('packages/web');
         unitWorkspaces.add('packages/ide-ext');

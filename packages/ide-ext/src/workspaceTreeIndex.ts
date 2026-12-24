@@ -5,7 +5,7 @@
  */
 import { promises as fsp } from 'fs';
 import * as path from 'path';
-import type { FileTreeNode } from './specTree';
+import type { FileTreeNode } from '../../shared/src/adapterTypes.ts';
 
 export interface WorkspaceRootDescriptor {
   rootPath: string;

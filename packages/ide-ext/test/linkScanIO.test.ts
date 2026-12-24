@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { isBinaryExtension, looksBinary } from '../src/linkScan.ts';
+import { isBinaryExtension, looksBinary } from '../../shared/src/linkScan.ts';
 import {
   collectLinkingFiles,
   decodeUtf8Exact,

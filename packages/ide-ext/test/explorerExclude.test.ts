@@ -13,7 +13,8 @@ import {
   makeLazyDirMatcher,
   parseIgnoredDirs,
 } from '../src/explorerExclude.ts';
-import { walkSpecTree, type FileTreeNode } from '../src/specTree.ts';
+import type { FileTreeNode } from '../../shared/src/adapterTypes.ts';
+import { walkSpecTree } from '../src/specTree.ts';
 
 test('VS Code default files.exclude hides .git and OS junk, nothing else', () => {
   const isExcluded = makeExcludeMatcher({

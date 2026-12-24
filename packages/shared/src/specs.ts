@@ -1,0 +1,39 @@
+/** Names and settings of the spec board that both hosts need. */
+
+/** Highest first. An item's parent is always from an earlier level. */
+export const SPEC_LEVELS = ['initiative', 'epic', 'feature', 'story'] as const;
+export type SpecLevel = (typeof SPEC_LEVELS)[number];
+
+export const MARKDOWN_RE = /\.(md|markdown)$/i;
+
+/** The one list of these files. */
+export const SPEC_SIDECAR_RE = /(^|\/)(intents\/intents\.json|backlog\.config\.yml|prd\.json|tickets\.toml|sprint-status\.yaml)$/i;
+
+export const isSpecSidecar = (path: string): boolean => SPEC_SIDECAR_RE.test(path);
+
+/** True for each file that the detector wants to read. */
+export const isSpecInput = (path: string): boolean => MARKDOWN_RE.test(path) || isSpecSidecar(path);
+
+/** The user's own corrections. Every key is a folder path. */
+export interface SpecFolderSetup {
+  /** Folders the board shows. Empty or missing means everything. */
+  roots?: readonly string[];
+  levels?: Readonly<Record<string, SpecLevel | 'ignore'>>;
+  /** Folder to the key of the parent item. */
+  parents?: Readonly<Record<string, string>>;
+}
+
+export const BOARD_COLUMNS = ['open', 'progress', 'closed'] as const;
+export type BoardColumn = (typeof BOARD_COLUMNS)[number];
+
+/** The user's own grouping: status key to column, or null for Uncategorized. */
+export type StatusSetup = Readonly<Record<string, BoardColumn | null>>;
+
+/** Virtual path of the board page, next to the Search and History pages. */
+export const BOARD_VIEW_PATH = '__sb_board__';
+
+export const SPEC_SORTS = ['priority', 'id', 'title', 'updated', 'blocked'] as const;
+export type SpecSort = (typeof SPEC_SORTS)[number];
+
+export const SPEC_VIEWS = ['board', 'list'] as const;
+export type SpecView = (typeof SPEC_VIEWS)[number];

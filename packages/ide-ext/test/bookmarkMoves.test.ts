@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { followMovesInBookmarks } from '../src/bookmarkMoves.ts';
-import { makeMover } from '../src/linkRewrite.ts';
+import { makeMover } from '../../shared/src/linkRewrite.ts';
 
 const bm = (id: string, absPath: string, extra: Record<string, unknown> = {}) => ({ id, absPath, kind: 'file', label: id, createdAt: 1, ...extra });
 

@@ -7,14 +7,8 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-
-export type LocalSnapshotSource = 'save' | 'external';
-
-export interface LocalSnapshotInfo {
-  id: string;
-  savedAt: string;
-  source: LocalSnapshotSource;
-}
+import type { LocalSnapshotInfo, LocalSnapshotSource } from '../../shared/src/adapterTypes.ts';
+import { SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
 
 export interface LocalSnapshotEntry extends LocalSnapshotInfo {
   content: string;
@@ -58,27 +52,7 @@ const SNAPSHOT_ID_PREFIX = 'local:';
  * Spec and Markdown text extensions eligible for uncommitted local history.
  * Excludes source code files and binary assets.
  */
-export const LOCAL_HISTORY_SPEC_EXTENSIONS = new Set([
-  '.md',
-  '.markdown',
-  '.mmd',
-  '.mermaid',
-  '.html',
-  '.txt',
-  '.text',
-  '.log',
-  '.json',
-  '.yaml',
-  '.yml',
-  '.xml',
-  '.jsonl',
-  '.ndjson',
-  '.jsonc',
-  '.toml',
-  '.ini',
-  '.feature',
-  '.sql',
-]);
+const LOCAL_HISTORY_SPEC_EXTENSIONS: ReadonlySet<string> = new Set(SPEC_TEXT_EXTENSIONS);
 
 export function isLocalHistorySpecFile(relativePath: string): boolean {
   const ext = path.extname(relativePath).toLowerCase();

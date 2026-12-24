@@ -98,7 +98,7 @@ jobs:
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           # Keep these paths the same as the allowed paths in commit-bump.
-          git add -A -- package.json package-lock.json packages/ide-ext/package.json packages/ui-core/package.json packages/web/package.json packages/ui-core/src/diagrams/ultimateDiagram
+          git add -A -- package.json package-lock.json packages/ide-ext/package.json packages/shared/package.json packages/ui-core/package.json packages/web/package.json packages/ui-core/src/diagrams/ultimateDiagram
           git diff --cached --binary --no-renames > "$RUNNER_TEMP/version-bump.patch"
 
       - name: Upload version bump patch
@@ -163,7 +163,7 @@ jobs:
           while IFS=$'\t' read -r INFO FILE; do
             case "$FILE" in
               package.json | package-lock.json) ;;
-              packages/ide-ext/package.json | packages/ui-core/package.json | packages/web/package.json) ;;
+              packages/ide-ext/package.json | packages/shared/package.json | packages/ui-core/package.json | packages/web/package.json) ;;
               packages/ui-core/src/diagrams/ultimateDiagram/*) ;;
               *)
                 echo "::error::The version bump must not change '$FILE'"

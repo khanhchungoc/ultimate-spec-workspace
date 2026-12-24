@@ -17,14 +17,14 @@ import {
 } from '../../ui-core/src/previews/previewTypes.ts';
 import { slugifyHeading } from '../../ui-core/src/markdown/linkSlicer.ts';
 import { BOARD_VIEW_PATH } from '../../ui-core/src/specView.ts';
-import { makeMover, rewriteLinks, type Move } from '../../ui-core/src/markdown/linkRewrite.ts';
+import { makeMover, rewriteLinks, type Move } from '../../shared/src/linkRewrite.ts';
 import {
   createLinkScanner,
   isBinaryExtension as isLinkBinaryExtension,
   looksBinary,
   MAX_SCAN_BYTES,
   type ScanFile,
-} from '../../ui-core/src/markdown/linkScan.ts';
+} from '../../shared/src/linkScan.ts';
 import {
   isSpecSearchFile,
   MAX_SEARCH_FILE_BYTES,

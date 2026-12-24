@@ -1,22 +1,8 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { FileTreeNode } from '../../shared/src/adapterTypes.ts';
 import type { LazyDirMatcher } from './explorerExclude';
-
-export interface FileTreeNode {
-  name: string;
-  path: string;
-  kind: 'file' | 'dir';
-  children?: FileTreeNode[];
-  /** Folder not read yet (dependency / build folder): the list asks for it with `listDir` when opened. */
-  lazy?: boolean;
-  /** True when marked hidden by the OS (e.g. Windows Hidden attribute / macOS hidden flag). */
-  hidden?: boolean;
-  /** True when the entry is a symbolic link. */
-  symlink?: boolean;
-  /** True for a top-level folder of a multi-root workspace (never for an ordinary folder). */
-  workspaceRoot?: boolean;
-}
 
 function listOsHiddenNames(dirPath: string): Promise<Set<string>> {
   if (process.platform === 'win32') {

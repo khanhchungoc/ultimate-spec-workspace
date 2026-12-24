@@ -1,3 +1,5 @@
+import type { SendToChatOutcome } from '../../shared/src/adapterTypes.ts';
+
 export const CHAT_OPEN_COMMAND = 'workbench.action.chat.open';
 export const CHAT_ATTACH_FILE_COMMAND = 'workbench.action.chat.attachFile';
 
@@ -28,8 +30,6 @@ export interface SendToChatRequest {
   filePaths?: readonly string[];
   preserveFocus?: boolean;
 }
-
-export type SendToChatOutcome = 'prefilled' | 'clipboard';
 
 /**
  * Copies citations to the clipboard and, on supported hosts (VS Code native chat),

@@ -1,3 +1,4 @@
+import { COMMENT_ID_RE } from '../../../shared/src/comments.ts';
 import {
   deleteBlockLines,
   getSectionLineRange,
@@ -52,8 +53,6 @@ export interface SpecCommentItem extends ParsedComment {
   /** True when the anchor block is gone or the quoted text is no longer in it. */
   orphaned: boolean;
 }
-
-const COMMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,79}$/;
 
 export function createCommentId(): string {
   const cryptoApi = globalThis.crypto as Crypto | undefined;

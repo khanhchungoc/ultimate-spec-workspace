@@ -1,83 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
-
-export interface TextHit {
-  path: string;
-  line: number;
-  snippet: string;
-  headingSlug?: string;
-  headingTrail?: string[];
-}
-
-/** Known binary extensions skipped before any disk read (mirrors `linkScan.ts`). */
-const BINARY_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.webp', '.avif', '.tif', '.tiff', '.psd',
-  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.odp',
-  '.zip', '.gz', '.tgz', '.tar', '.7z', '.rar', '.bz2', '.xz', '.jar', '.vsix',
-  '.woff', '.woff2', '.ttf', '.otf', '.eot',
-  '.exe', '.dll', '.so', '.dylib', '.bin', '.class', '.o', '.a', '.wasm',
-  '.mp3', '.mp4', '.mov', '.avi', '.mkv', '.wav', '.ogg', '.webm', '.flac',
-  '.sqlite', '.db', '.lock', '.msg',
-]);
-
-function isBinaryExtension(file: string): boolean {
-  const dot = file.lastIndexOf('.');
-  return dot !== -1 && BINARY_EXTENSIONS.has(file.slice(dot).toLowerCase());
-}
-
-/** Mirrors `slugifyHeading` in `packages/ui-core/src/markdown/linkSlicer.ts`. */
-function slugifyHeading(text: string): string {
-  return text
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<\/?u>/gi, '')
-    .replace(/\*\*|\*|`/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9_-]/g, '')
-    .replace(/^-+|-+$/g, '');
-}
-
-/** Strip simple inline Markdown formatting for readable heading trails. */
-function stripSimpleMarkdown(text: string): string {
-  return text
-    .replace(/!?\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<\/?u>/gi, '')
-    .replace(/~~([^~]+)~~/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/(^|\W)__([^_]+)__(?=$|\W)/g, '$1$2')
-    .replace(/(^|\W)_([^_]+)_(?=$|\W)/g, '$1$2')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+import { isBinaryExtension } from '../../shared/src/linkScan.ts';
+import { slugifyHeading, stripSimpleMarkdown } from '../../shared/src/markdownText.ts';
+import { isSpecSearchFile, MAX_SEARCH_FILE_BYTES, MAX_SEARCH_FILES, type TextHit } from '../../shared/src/search.ts';
 
 const DEFAULT_LIMIT = 50;
-/** Mirrors `MAX_SEARCH_FILES` in `ui-core/src/search.ts` (parity checked in tests). */
-export const MAX_SEARCH_FILES = 10_000;
-/** Mirrors `MAX_SEARCH_FILE_BYTES` in `ui-core/src/search.ts` (parity checked in tests). */
-export const MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024;
 const NUL_CHECK_BYTES = 4096;
 const MAX_SNIPPET_CHARS = 160;
-
-/** Mirrors `SPEC_SEARCH_EXTENSIONS` in `ui-core/src/search.ts` (parity checked in tests). */
-export const SPEC_SEARCH_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.md', '.markdown', '.mmd', '.mermaid', '.puml', '.plantuml',
-  '.html', '.htm',
-  '.txt', '.text', '.log', '.rst', '.adoc',
-  '.json', '.jsonl', '.ndjson', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.xml',
-  '.feature', '.sql',
-  '.csv', '.tsv',
-  '.eml',
-]);
-
-function isSpecSearchFile(filePath: string): boolean {
-  const normalized = normalizeSlashes(filePath);
-  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
-  const dot = base.lastIndexOf('.');
-  return dot > 0 && SPEC_SEARCH_EXTENSIONS.has(base.slice(dot).toLowerCase());
-}
 
 export interface SearchWorkspaceTextOptions {
   limit?: number;

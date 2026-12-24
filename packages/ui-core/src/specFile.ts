@@ -6,10 +6,10 @@ import { extractAtxHeadings } from './markdown/headings.ts';
 import { parseFrontmatterLineMeta, readFrontmatter, splitInlineList, unquoteYamlScalar } from './markdown/frontmatter.ts';
 import { parseLocalMarkdownLink, slugifyHeading } from './markdown/linkSlicer.ts';
 import { baseName } from './ui/fileManage.ts';
+import { MARKDOWN_RE, SPEC_LEVELS, type SpecLevel } from '../../shared/src/specs.ts';
 
-/** Highest first. An item's parent is always from an earlier level. */
-export const SPEC_LEVELS = ['initiative', 'epic', 'feature', 'story'] as const;
-export type SpecLevel = (typeof SPEC_LEVELS)[number];
+export { MARKDOWN_RE, SPEC_LEVELS };
+export type { SpecLevel };
 
 export interface SpecFile {
   /** Workspace-relative path with forward slashes. */
@@ -23,7 +23,6 @@ const LEVEL_BY_WORD: Readonly<Record<string, SpecLevel>> = {
   feature: 'feature', features: 'feature',
   story: 'story', stories: 'story', 'user story': 'story', 'user stories': 'story',
 };
-export const MARKDOWN_RE = /\.(md|markdown)$/i;
 export const SUFFIX_RE = /\.(initiative|epic|feature|us)$/i;
 // The length limit keeps a long line with many `[` fast.
 export const LINK_RE = /\[[^\]\n]{0,500}\]\(\s*(?:<([^>\n]+)>|([^)\s]+))[^)\n]*\)/g;
