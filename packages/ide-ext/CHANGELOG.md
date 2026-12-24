@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Spec board: new and changed specs now have the same marks as in the file list, on cards, rows, and in the List view. A dot on an epic shows that something below it changed, so you also see it when the row is closed.
 - Spec board: stories are now in one row for each parent, and cards no longer repeat the epic name. The rows are the level below the item you opened. Rows with work in progress start open, and a click on a row title opens its board. The "same ID" icon now shows only for stories in the same epic.
 - Spec board: the board now also updates after an edit that you save in the app, and after a whole folder is replaced, for example by a Git branch switch. A background update keeps your place.
 - Spec board: a new **List** view next to **Board** shows epics, features and stories as rows that open in place, with status, priority, progress and dependencies. Your last view is saved for each workspace. Cards no longer run over the next column, and the epic icon has softer shapes.

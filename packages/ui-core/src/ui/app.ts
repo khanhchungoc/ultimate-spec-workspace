@@ -26,6 +26,8 @@ import type {
   GitSelectionCommitInfo,
   StorageAdapter,
   UserSettings,
+  GitSetupState,
+  GitWorkingChange,
 } from '../adapter.ts';
 import {
   addBookmark,
@@ -259,7 +261,7 @@ import {
 } from '../markdown/tableWidthKeys.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
 import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
-import { relativePath as relativeFilePath } from './fileManage.ts';
+import { parentDir, relativePath as relativeFilePath } from './fileManage.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
@@ -301,6 +303,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
+import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
@@ -1174,6 +1177,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let boardItems: SpecItem[] | null = null;
   let boardStatuses = '';
   let boardFailed = false;
+  /** The same change marks as in the file list, by path. A new map only if a mark changed. */
+  let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
   let boardSeq = 0;
   let boardTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1212,6 +1217,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveSpecSetting({ specScope: '' });
   }
 
+  function readBoardChanges(): typeof boardChanges {
+    const next = new Map<string, FileChangeState>();
+    for (const { path } of boardItems ?? []) {
+      const change = path ? fileBrowser.changeOf(path) : null;
+      if (change) next.set(path!, change);
+    }
+    if (JSON.stringify([...next]) !== JSON.stringify([...boardChanges])) boardChanges = next;
+    return boardChanges;
+  }
+
   function renderBoardView() {
     addressBar.setBookmarked(false, false);
     addressBar.setPath('');
@@ -1223,7 +1238,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board' };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges() };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1878,6 +1893,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       );
     };
     const noop = () => {};
+    // The host's sidebar has its own copy. This one is for the marks on the board.
+    let gitChanges = new Map<string, GitWorkingChange>();
+    let gitSetup: GitSetupState | null = null;
+    const applyGitChanges = (changes: readonly GitWorkingChange[]) => {
+      gitChanges = new Map(changes.map((c) => [c.path, c]));
+      updateFileActivityUi();
+    };
+    let gitAsked = false;
+    const askGit = () => {
+      if (gitAsked) return;
+      gitAsked = true;
+      adapter.git?.onStatusChanged?.(applyGitChanges);
+      void adapter.git?.getSetupState?.().then((state) => {
+        gitSetup = state;
+        updateFileActivityUi();
+      }).catch(noop);
+      void adapter.git?.getStatus?.().then(applyGitChanges).catch(noop);
+    };
     fileBrowser = {
       async reload() {
         if (document.visibilityState === 'hidden') {
@@ -1918,6 +1951,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (events.length > 0) updateFileActivityUi();
       },
       isUpdating: (path) => activity.isUpdating(path),
+      changeOf(path) {
+        askGit(); // Only the board asks, so other pages do not run Git.
+        return fileChangeState(activity.stateOf(path), gitChanges.get(path), isInGitRepo(parentDir(path), gitSetup));
+      },
       setReviewState: noop,
     };
   } else {
@@ -2229,6 +2266,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Header "Updating" badge for the open file (markers live in the file browser). */
   function updateFileActivityUi() {
     fileActivityEl.hidden = !activePath || !fileBrowser.isUpdating(activePath);
+    if (activeBoardPage && activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
   }
 
   function setFilepath(path: string) {

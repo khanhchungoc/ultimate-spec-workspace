@@ -72,6 +72,23 @@ test('stage word is the current stage; without stages the exact status shows', (
   assert.ok(render(data([item('a.md', { status: 'Doing' })])).includes('<span>Doing</span>'));
 });
 
+test('new and changed files have the mark of the file list, and parents have a dot', () => {
+  const d = data([epic, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md')]);
+  assert.equal(render(d).includes('sb-tree-change'), false);
+  const changes = new Map([['a.md', { kind: 'created', updating: true }], ['b.md', { kind: 'changed', updating: false }]] as const);
+  const html = render({ ...d, changes }, { rows: { [epic.key]: true } });
+  assert.equal(count(html, 'class="sb-bp-card" data-kind='), 2);
+  assert.ok(html.includes('title="New file, updating now"'));
+  assert.ok(html.includes('title="Updated"'));
+  assert.equal(count(html, 'data-kind="folder"'), 1, 'only the row with the changed stories');
+  // A closed row still shows that something in it changed.
+  assert.equal(count(render({ ...d, changes }, { rows: { [epic.key]: false } }), 'data-kind="folder"'), 1);
+  // The epic file itself changed.
+  const own = render({ ...d, view: 'list', changes: new Map([[epic.key, { kind: 'changed', updating: false }]]) });
+  assert.ok(own.includes('title="Updated"'));
+  assert.equal(own.includes('data-kind="folder"'), false);
+});
+
 test('Check parent names both clues; a scope with only stories has no rows', () => {
   const other = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
   const story = item('a.md', {

@@ -1,4 +1,4 @@
-/* Spec board page. No animations, so reduced motion needs no rule. */
+/* Spec board page. The only animation is the shared change mark, in spec-browser.css. */
 
 .sb-bp {
   --sb-bp-n: 3; /* columns; set again on the page */
@@ -70,6 +70,11 @@
 .sb-bp-cover::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-md); }
 .sb-bp .sb-bp-cover:focus-visible { outline: 0; }
 .sb-bp .sb-bp-cover:focus-visible::after { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
+/* New or changed file: the mark of the file list, in the corner of the card. */
+.sb-bp-change { display: inline-flex; flex: none; cursor: pointer; }
+.sb-bp-card[data-kind] { border-color: color-mix(in srgb, var(--sb-change-color) 55%, var(--sb-border)); }
+.sb-bp .sb-bp-card[data-kind] > .sb-bp-cover { padding-right: var(--space-20); }
+.sb-bp-card > .sb-bp-change { position: absolute; top: var(--space-10); right: var(--space-6); z-index: 1; }
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }

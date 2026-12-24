@@ -135,6 +135,17 @@ test.describe('@web spec board', () => {
     await expect(row.locator('.sb-bp-row-head')).toContainText('6 of 30 closed', { timeout: 20_000 });
     await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toHaveText('See free rooms 1');
     await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toBeFocused();
+    // The card has the mark of the file list until its file is opened.
+    const done = row.locator('[data-bp-col="closed"] .sb-bp-card').first();
+    await expect(done.locator('.sb-tree-change')).toHaveAttribute('title', 'Updated', { timeout: 10_000 });
+    await expect(row.locator('.sb-bp-row-head .sb-tree-change')).toHaveAttribute('data-kind', 'folder');
+    await expect(page.locator('.sb-bp-card .sb-tree-change')).toHaveCount(1);
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await done.locator('.sb-tree-change').click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('.sb-bp-card')).not.toHaveCount(0);
+    await expect(page.locator('.sb-bp .sb-tree-change')).toHaveCount(0);
     // The title of a row opens the board of its epic, which has no rows.
     await row.getByRole('button', { name: 'Room booking', exact: true }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');

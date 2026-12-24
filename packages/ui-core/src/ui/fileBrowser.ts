@@ -5,7 +5,9 @@ import {
   filterTreeByGitChanges,
   filterTreeBySearchQuery,
   formatCompactMtime,
-  gitStatusToMarkerKind,
+  fileChangeState,
+  isInGitRepo,
+  type FileChangeState,
   groupGitChangesByRepo,
   sortTreeNodes,
   unwrapRepoRootNodes,
@@ -15,7 +17,7 @@ import {
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
-import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
+import { attachFileManagement, parentDir, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
 import { extractAtxHeadings } from '../markdown/headings.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
@@ -221,6 +223,8 @@ export interface FileBrowserController {
     changedDirs: readonly string[]
   ): void;
   isUpdating(path: string): boolean;
+  /** The change that the file's row shows, for the same mark on the board. */
+  changeOf(path: string): FileChangeState | null;
   setReviewState(state: FileBrowserReviewState): void;
   setIndexing?(active: boolean): void;
   setSpecState?(state: FileBrowserSpecState): void;
@@ -784,8 +788,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function isDirGitTracked(dirPath: string): boolean {
-    if (!gitInstalled || trackedGitRoots.length === 0) return false;
-    return trackedGitRoots.some((r) => r === '' || dirPath === r || dirPath.startsWith(`${r}/`));
+    return isInGitRepo(dirPath, { gitInstalled, trackedRoots: trackedGitRoots });
   }
 
   function conflictCount(): number {
@@ -861,6 +864,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     gitRepoGroups = groupGitChangesByRepo(gitChangesMap.values());
     syncChangesUi();
     if (changesOnly) {
+      host.onActivityChange?.();
       render();
       if (sortMode === 'updated') {
         refreshMtimesAndRender(false);
@@ -1117,10 +1121,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Row class and marker for a file-list row (file or folder). */
   function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string; kindKey: string } {
-    // Inside a git repo, git is the single source of truth for change dots (matches the Changes tab).
-    const gitOwned = isDirGitTracked(isDir ? path : path.slice(0, Math.max(path.lastIndexOf('/'), 0)));
     if (isDir) {
-      const activity = gitOwned ? null : fileActivity.stateUnder(path);
+      // Inside a git repo, git is the single source of truth for change dots (matches the Changes tab).
+      const activity = isDirGitTracked(path) ? null : fileActivity.stateUnder(path);
       if (gitDirSet.has(path)) {
         const marker = changeMarkerHtml(true, { updating: activity?.updating ?? false });
         return { ...marker, kindKey: 'folder' };
@@ -1128,20 +1131,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const marker = changeMarkerHtml(true, activity);
       return { ...marker, kindKey: marker.html ? 'folder' : '' };
     }
-    const activity = fileActivity.stateOf(path);
-    const gitChange = gitChangesMap.get(path);
-    if (gitChange) {
-      const kind = gitStatusToMarkerKind(gitChange.status);
-      const marker = changeMarkerHtml(false, {
-        kind,
-        updating: activity?.updating ?? false,
-      });
-      return { ...marker, kindKey: kind };
-    }
-    const shown = gitOwned && activity?.kind !== 'deleted' ? null : activity;
-    const marker = changeMarkerHtml(false, shown);
-    const kindKey = marker.html ? (activity?.kind ?? 'changed') : '';
-    return { ...marker, kindKey };
+    const change = changeOf(path);
+    return { ...changeMarkerHtml(false, change), kindKey: change?.kind ?? '' };
+  }
+
+  function changeOf(path: string): FileChangeState | null {
+    return fileChangeState(fileActivity.stateOf(path), gitChangesMap.get(path), isDirGitTracked(parentDir(path)));
   }
 
   /** Syncs activity markers in place on visible rows. */
@@ -3937,6 +3932,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     recordActivityBatch,
     noteRewrittenFiles,
     isUpdating: (path) => fileActivity.isUpdating(path),
+    changeOf,
     setReviewState(state) {
       review = state;
       render();

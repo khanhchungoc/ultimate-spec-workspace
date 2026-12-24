@@ -106,6 +106,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - Show the exact status only if it is uncategorized, or if the story is in progress and has no delivery stage. The List tab always shows the exact status.
 - If parent clues disagree, the card shows **Check parent**. The hint explains which clue won and which clue disagreed.
 - If another story in the same epic has the same ID, a small copy icon is next to the ID. The hint names the other folder.
+- If the file is new or changed, the card has the same mark as the file list in its corner, and a border in the same color. The mark blinks while the file is still being written. In a Git repo, the mark stays until the commit. Outside Git, it goes when the user opens the file. Rows and the List view show the same mark for the file of the item, and a dot if something below it changed. A deleted story leaves the board. The **Changes** view of the file list still shows it.
 - A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
 
 ### Dependencies

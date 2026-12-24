@@ -1722,8 +1722,12 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   color: var(--sb-accent);
 }
 
-.sb-tree-change {
+.sb-tree-change,
+.sb-bp-card[data-kind] {
   --sb-change-color: var(--sb-ide-git-modified, var(--sb-comment-hi));
+}
+
+.sb-tree-change {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1735,12 +1739,14 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   color: var(--sb-change-color);
 }
 
-.sb-tree-change[data-kind="created"] {
+.sb-tree-change[data-kind="created"],
+.sb-bp-card[data-kind="created"] {
   --sb-change-color: var(--sb-add);
 }
 
 .sb-tree-change[data-kind="deleted"],
-.sb-tree-change[data-kind="conflicted"] {
+.sb-tree-change[data-kind="conflicted"],
+.sb-bp-card[data-kind="conflicted"] {
   --sb-change-color: var(--sb-remove);
 }
 
@@ -2086,7 +2092,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: none;
 }
 
-.sb-tree-item.is-updating .sb-tree-change {
+:is(.sb-tree-item, .sb-bp-change).is-updating .sb-tree-change {
   animation: sbActivityBlink 1.2s ease-in-out infinite;
 }
 
@@ -2108,7 +2114,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 /* Live activity always animates, even with reduced motion: it signals
    work in progress (product decision). Overrides the global reduced-motion rule. */
 @media (prefers-reduced-motion: reduce) {
-  .sb-root .sb-tree-item.is-updating .sb-tree-change {
+  .sb-root :is(.sb-tree-item, .sb-bp-change).is-updating .sb-tree-change {
     animation: sbActivityBlink 1.2s ease-in-out infinite !important;
   }
 
