@@ -166,6 +166,7 @@ Alongside specs, Ultimate Spec Explorer shows:
 
 - Mermaid files (`.mmd`, `.mermaid`) and HTML pages;
 - pictures and PDFs;
+- Word files (`.docx`), page by page, as in Word;
 - Excel sheets (`.xlsx`) and CSV / TSV files;
 - emails (`.eml`, `.msg`);
 - text, JSON, YAML and XML files.
