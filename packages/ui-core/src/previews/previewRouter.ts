@@ -156,6 +156,7 @@ export async function mountBinaryPreview(
     setReviewMode: (on: boolean) => {
       innerHandle?.setReviewMode?.(on);
     },
+    workbook: innerHandle?.workbook,
   };
 }
 
@@ -187,5 +188,6 @@ export async function mountCurrentBinaryPreview(
       nodes.forEach((node) => node.remove());
     },
     setReviewMode: handle.setReviewMode,
+    workbook: handle.workbook,
   };
 }

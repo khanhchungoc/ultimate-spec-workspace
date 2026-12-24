@@ -316,6 +316,7 @@ import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual }
 import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
+import { createWorkbookSearch, mergeTextHits } from '../workbookSearch.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 import {
   replaceCrossBlockSelection,
@@ -1156,7 +1157,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               bookmarks: getResolvedBookmarksForSuggest(),
             }),
           searchText: adapter.searchText
-            ? (query, opts) => adapter.searchText!(query, opts)
+            ? (query, opts) => searchFileText(query, opts)
             : undefined,
           getFolderChildren: (dirPath) => getSearchFolderChildren(dirPath),
           loadFolderChildren: adapter.listDir
@@ -1182,6 +1183,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeSearchPage.focusSearch();
     }
     scheduleStickyUpdate();
+  }
+
+  const searchWorkbooks =
+    adapter.readBinary && adapter.getFileInfo
+      ? createWorkbookSearch({
+          listFiles: () => knownFiles,
+          readBinary: (path) => adapter.readBinary!(path),
+          getFileInfo: (path) => adapter.getFileInfo!(path),
+        })
+      : null;
+
+  /** Text search of the host, plus the workbooks, which the hosts skip as binary files. */
+  async function searchFileText(
+    query: string,
+    opts: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string; signal?: AbortSignal } = {}
+  ) {
+    const limit = opts.limit ?? 50;
+    const [text, workbook] = await Promise.all([
+      adapter.searchText!(query, opts),
+      searchWorkbooks?.(query, { limit, withinPath: opts.withinPath, signal: opts.signal }) ?? [],
+    ]);
+    return mergeTextHits(text, workbook, limit);
   }
 
   // ---- Spec board -----------------------------------------------------------------
@@ -2100,7 +2123,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     loadFolderChildren: adapter.listDir ? (dirPath) => loadSearchFolderChildren(dirPath) : undefined,
     searchText: adapter.searchText
       ? async (query, opts) => {
-          const textHits = await adapter.searchText!(query, {
+          const textHits = await searchFileText(query, {
             signal: opts?.signal,
             limit: 50,
             scope: settings.searchScope ?? 'spec',
@@ -2480,6 +2503,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docEl,
     rawTextarea: () => (isRawDocMode ? (docEl.querySelector('.sb-raw-doc-textarea') as HTMLTextAreaElement | null) : null),
     rawCodeView: () => (isRawDocMode ? activeRawMdView : null),
+    workbook: () => activePreviewHandle?.workbook ?? null,
     canReplace: () => Boolean(activePath) && isMarkdownFile(activePath) && !detectMergeConflict(currentText),
     prepareReplace: () => {
       if (activeEditor) activeEditor.handle.commit();
@@ -3189,6 +3213,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function scrollToHeadingSlug(headingSlug: string | null | undefined) {
     if (!headingSlug) return;
+    if (activePreviewHandle?.workbook) {
+      activePreviewHandle.workbook.revealCell(headingSlug);
+      return;
+    }
     requestAnimationFrame(() => {
       const headings = Array.from(docEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[];
       const match = headings.find((h) => {
@@ -3287,6 +3315,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const ref = isAnchor ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
           void adapter.copyToClipboard(ref, isAnchor ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
         },
+        onTableRendered: () => requestAnimationFrame(() => applyStickyOffsetsIn(bodyEl)),
       });
       return () => handle.destroy();
     },
@@ -3998,6 +4027,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }, () => loadSeq === activeLoadSeq);
       if (!handle) return;
       activePreviewHandle = handle;
+      if (headingSlug) handle.workbook?.revealCell(headingSlug);
       scheduleStickyUpdate();
       return;
     }
@@ -4328,6 +4358,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
     });
+    // A found cell must not stop under the frozen columns.
+    if (wrap.classList.contains('sb-sheet-table-wrap')) (wrap as HTMLElement).style.scrollPaddingInlineStart = `${acc}px`;
   }
 
   function applyStickyOffsetsIn(container: HTMLElement) {
@@ -4407,7 +4439,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateTableStickyIn(container: HTMLElement, stickyTopY: number, viewportBottom: number) {
-    container.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
+    // Spreadsheet previews scroll inside their own box and keep their header with CSS alone.
+    container.querySelectorAll('.spec-table-wrap:not(.sb-sheet-table-wrap)').forEach((wrap) => {
       const tableEl = wrap.querySelector('table');
       const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
       if (!tableEl || !theadEl) return;

@@ -307,10 +307,7 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
   assert.equal(container.querySelector('.sb-preview-header'), null);
   assert.equal(container.querySelector('.sb-preview-quote-btn'), null);
 
-  const meta = container.querySelector('.sb-preview-meta-text');
-  assert.ok(meta?.textContent.includes('2 rows'));
-  assert.ok(meta?.textContent.includes('3 cols'));
-  assert.ok(meta?.textContent.includes('2 sheets'));
+  assert.equal(container.querySelector('.sb-preview-meta-text'), null);
 
   const tabs = container.querySelectorAll('.sb-sheet-tab');
   assert.equal(tabs.length, 2);
@@ -333,6 +330,10 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
   assert.ok(tableHost.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(tableHost.innerHTML.includes('First<br>Second'));
 
+  // The sheet tabs sit below the grid, as in a spreadsheet app.
+  const root = container.querySelector('.sb-spreadsheet-preview');
+  assert.deepEqual(root?.children.map((c) => c.className), ['sb-sheet-toolbar', 'sb-sheet-body', 'sb-sheet-bar']);
+
   // Switch to tab 2 ("Details")
   tabs[1].click();
   assert.equal(tableRenderedCount, 2);
@@ -344,8 +345,10 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
   assert.ok(tableHost.innerHTML.includes('Latency'));
   assert.ok(tableHost.innerHTML.includes('12ms'));
   assert.ok(!tableHost.innerHTML.includes('0042'));
-  assert.ok(meta?.textContent.includes('1 rows'));
-  assert.ok(meta?.textContent.includes('2 cols'));
+
+  // Find covers every sheet and starts at the open one.
+  assert.deepEqual(handle.workbook?.find(/latency|payload/i), { count: 2, start: 1 });
+  assert.deepEqual(handle.workbook?.find(null), { count: 0, start: 0 });
 
   handle.destroy();
   assert.equal(container.innerHTML, '');
@@ -391,6 +394,16 @@ test('parseXlsxWorkbook supports sparse cells, inline strings, booleans, formula
   assert.equal(sheets[0].matrix[2][1], '42');
   assert.equal(sheets[0].matrix[2][3], '2026-01-05');
   assert.equal(sheets[0].matrix[2][26], 'Col27');
+});
+
+test('parseXlsxWorkbook shows decimals as Excel does and keeps integers as written', async () => {
+  const raw = ['7.0000000000000007E-2', '0.30000000000000004', '1.5E3', '0.75', '12345678901234567890', '-2'];
+  const cells = raw.map((v) => `<c><v>${v}</v></c>`).join('');
+  const bytes = await buildXlsxBytes({
+    sheets: [{ name: 'Numbers', xml: `<worksheet><sheetData><row r="1">${cells}</row></sheetData></worksheet>` }],
+  });
+  const [sheet] = await parseXlsxWorkbook(bytes);
+  assert.deepEqual(sheet.matrix[0], ['0.07', '0.3', '1500', '0.75', '12345678901234567890', '-2']);
 });
 
 test('mountSpreadsheetPreview shows friendly message for legacy binary .xls files', async () => {
@@ -486,7 +499,7 @@ test('mountSpreadsheetPreview renders .csv and .tsv files with frozen column tab
   assert.equal(csvContainer.querySelectorAll('.sb-sheet-tab').length, 0);
   const csvTable = csvContainer.querySelector('.sb-sheet-table-host')?.innerHTML ?? '';
   assert.ok(csvTable.includes('class="spec-table-wrap sb-sheet-table-wrap"'));
-  assert.ok(csvTable.includes('data-freeze-cols="1"'));
+  assert.ok(csvTable.includes('data-freeze-cols="2"'));
   assert.ok(csvTable.includes('007'));
   assert.ok(csvTable.includes('&lt;bob&gt;'));
 

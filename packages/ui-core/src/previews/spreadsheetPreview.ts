@@ -1,6 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
-  formatByteSize,
   getFileBasename,
   getFileExtension,
   loadBinaryPreviewBytes,
@@ -8,6 +7,8 @@ import {
   type PreviewContext,
   type PreviewMountHandle,
 } from './previewTypes.ts';
+import { parseCellRef, type WorkbookCell } from '../workbookSearch.ts';
+import { iconSvg } from '../ui/icons.ts';
 import { isLegacyBinaryXls, parseXlsxWorkbook } from './xlsxReader.ts';
 
 export const DEFAULT_ROW_LIMIT = 500;
@@ -211,7 +212,7 @@ function buildSheetTableHtml(sheet: SheetTableData, rowLimit: number, filterQuer
 
   const regionLabel = escapeHtml(`${sheet.name || 'Sheet'} table`);
   return {
-    html: `<div class="spec-table-wrap sb-sheet-table-wrap" tabindex="0" role="region" aria-label="${regionLabel}" data-freeze-cols="1"><table class="sb-sheet-table"><thead><tr><th scope="col" class="sb-sheet-row-num-head" aria-label="Row number">#</th>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`,
+    html: `<div class="spec-table-wrap sb-sheet-table-wrap" tabindex="0" role="region" aria-label="${regionLabel}" data-freeze-cols="2"><table class="sb-sheet-table"><thead><tr><th scope="col" class="sb-sheet-row-num-head" aria-label="Row number">#</th>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`,
     matchedCount: indexedRows.length,
     visibleCount: visibleRows.length,
   };
@@ -285,17 +286,6 @@ export async function mountSpreadsheetPreview(
   const getActiveSheet = (): SheetTableData =>
     sheets[activeIdx] ?? { name: '', headers: [], rows: [] };
 
-  const buildMetaText = (sheet: SheetTableData): string => {
-    const parts = [`${sheet.rows.length} rows`, `${sheet.headers.length} cols`];
-    if (isXlsx && sheets.length > 1) {
-      parts.push(`${sheets.length} sheets`);
-    }
-    if (fileInfo) {
-      parts.push(formatByteSize(fileInfo.size));
-    }
-    return parts.join(' · ');
-  };
-
   container.innerHTML = '';
 
   const root = doc.createElement('div');
@@ -323,41 +313,94 @@ export async function mountSpreadsheetPreview(
   filterStatus.setAttribute('aria-live', 'polite');
   filterBar.appendChild(filterStatus);
 
-  const metaEl = doc.createElement('span');
-  metaEl.className = 'sb-preview-meta-text sb-sheet-meta-text';
-  metaEl.textContent = buildMetaText(getActiveSheet());
-  filterBar.appendChild(metaEl);
-
   root.appendChild(filterBar);
 
   const tabButtons: HTMLButtonElement[] = [];
+  let sheetSelect: HTMLSelectElement | null = null;
+  let sheetBar: HTMLElement | null = null;
+
+  const selectSheet = (idx: number): void => {
+    if (idx === activeIdx || !sheets[idx]) return;
+    activeIdx = idx;
+    rowLimit = DEFAULT_ROW_LIMIT;
+    filterQuery = '';
+    filterInput.value = '';
+    updateTabStates();
+    renderActiveTable();
+  };
+
   if (isXlsx && sheets.length > 0) {
+    sheetBar = doc.createElement('div');
+    sheetBar.className = 'sb-sheet-bar';
+
+    // The tab strip scrolls, so a native list gives one-step access to every sheet.
+    if (sheets.length > 1) {
+      const picker = doc.createElement('span');
+      picker.className = 'sb-sheet-picker';
+      picker.setAttribute('title', 'All sheets');
+      const pickerIcon = doc.createElement('span');
+      pickerIcon.innerHTML = iconSvg('list-ul', 16);
+      picker.appendChild(pickerIcon);
+      const select = doc.createElement('select');
+      select.className = 'sb-sheet-select';
+      select.setAttribute('aria-label', 'All sheets');
+      sheets.forEach((sheet, idx) => {
+        const option = doc.createElement('option');
+        option.value = String(idx);
+        option.textContent = sheet.name;
+        select.appendChild(option);
+      });
+      select.addEventListener('change', () => selectSheet(Number(select.value)));
+      picker.appendChild(select);
+      sheetBar.appendChild(picker);
+      sheetSelect = select;
+    }
+
     const tabsEl = doc.createElement('div');
     tabsEl.className = 'sb-sheet-tabs';
     tabsEl.setAttribute('role', 'tablist');
+    tabsEl.setAttribute('aria-label', 'Sheets');
 
     sheets.forEach((sheet, idx) => {
       const btn = doc.createElement('button');
       btn.type = 'button';
-      btn.className = idx === activeIdx ? 'sb-sheet-tab active' : 'sb-sheet-tab';
       btn.setAttribute('role', 'tab');
-      btn.setAttribute('aria-selected', idx === activeIdx ? 'true' : 'false');
       btn.textContent = sheet.name;
-      btn.addEventListener('click', () => {
-        if (idx === activeIdx) return;
-        activeIdx = idx;
-        rowLimit = DEFAULT_ROW_LIMIT;
-        filterQuery = '';
-        filterInput.value = '';
-        updateTabStates();
-        updateMetaText();
-        renderActiveTable();
-      });
+      btn.addEventListener('click', () => selectSheet(idx));
       tabButtons.push(btn);
       tabsEl.appendChild(btn);
     });
 
-    root.appendChild(tabsEl);
+    // Arrow keys move focus only; Enter or Space opens the sheet, because a large one is slow to draw.
+    tabsEl.addEventListener('keydown', (e) => {
+      const from = tabButtons.indexOf(e.target as HTMLButtonElement);
+      if (from < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+      const last = tabButtons.length - 1;
+      const to =
+        e.key === 'ArrowRight' ? (from === last ? 0 : from + 1)
+        : e.key === 'ArrowLeft' ? (from === 0 ? last : from - 1)
+        : e.key === 'Home' ? 0
+        : e.key === 'End' ? last
+        : -1;
+      if (to < 0) return;
+      e.preventDefault();
+      tabButtons[to].focus();
+    });
+
+    // A plain mouse wheel scrolls the strip sideways.
+    tabsEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        if (tabsEl.scrollWidth <= tabsEl.clientWidth) return;
+        e.preventDefault();
+        tabsEl.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      },
+      { passive: false }
+    );
+
+    sheetBar.appendChild(tabsEl);
+    updateTabStates();
   }
 
   filterInput.addEventListener('input', () => {
@@ -378,6 +421,7 @@ export async function mountSpreadsheetPreview(
   bodyEl.appendChild(footerHost);
 
   root.appendChild(bodyEl);
+  if (sheetBar) root.appendChild(sheetBar);
   container.appendChild(root);
 
   function updateTabStates(): void {
@@ -385,11 +429,23 @@ export async function mountSpreadsheetPreview(
       const isActive = idx === activeIdx;
       btn.className = isActive ? 'sb-sheet-tab active' : 'sb-sheet-tab';
       btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      btn.tabIndex = isActive ? 0 : -1;
+      if (isActive) btn.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     });
+    if (sheetSelect) sheetSelect.value = String(activeIdx);
   }
 
-  function updateMetaText(): void {
-    metaEl.textContent = buildMetaText(getActiveSheet());
+  /** Draws more rows of the same sheet without losing the reader's place. */
+  function renderMoreRows(): void {
+    const before = tableHost.querySelector('.sb-sheet-table-wrap');
+    const top = before?.scrollTop ?? 0;
+    const left = before?.scrollLeft ?? 0;
+    renderActiveTable();
+    const after = tableHost.querySelector('.sb-sheet-table-wrap');
+    if (after) {
+      after.scrollTop = top;
+      after.scrollLeft = left;
+    }
   }
 
   function renderActiveTable(): void {
@@ -426,7 +482,7 @@ export async function mountSpreadsheetPreview(
       showMoreBtn.textContent = `Show +${DEFAULT_ROW_LIMIT} rows`;
       showMoreBtn.addEventListener('click', () => {
         rowLimit += DEFAULT_ROW_LIMIT;
-        renderActiveTable();
+        renderMoreRows();
       });
       moreBar.appendChild(showMoreBtn);
 
@@ -436,7 +492,7 @@ export async function mountSpreadsheetPreview(
       showAllBtn.textContent = 'Show All';
       showAllBtn.addEventListener('click', () => {
         rowLimit = matchedCount;
-        renderActiveTable();
+        renderMoreRows();
       });
       moreBar.appendChild(showAllBtn);
 
@@ -446,11 +502,55 @@ export async function mountSpreadsheetPreview(
     ctx.onTableRendered?.();
   }
 
+  function revealCell({ sheet, row, col }: WorkbookCell): void {
+    const idx = sheets.findIndex((s) => s.name === sheet);
+    if (idx < 0) return;
+    selectSheet(idx);
+    if (filterQuery || row > rowLimit) {
+      filterQuery = '';
+      filterInput.value = '';
+      rowLimit = Math.max(rowLimit, Math.ceil(row / DEFAULT_ROW_LIMIT) * DEFAULT_ROW_LIMIT);
+      renderActiveTable();
+    }
+    tableHost.querySelector('.sb-sheet-hit')?.classList.remove('sb-sheet-hit');
+    // Row 0 is the header row; the first cell of each row is its number.
+    const tr = tableHost.querySelector(row === 0 ? 'thead tr' : `tbody tr:nth-child(${row})`);
+    const cell = tr?.children[col + 1];
+    if (!cell) return;
+    cell.classList.add('sb-sheet-hit');
+    cell.scrollIntoView({ block: 'center', inline: 'center' });
+  }
+
+  let matches: WorkbookCell[] = [];
+
   renderActiveTable();
 
   return {
     destroy: () => {
       container.innerHTML = '';
+    },
+    workbook: {
+      revealCell: (ref) => {
+        const cell = parseCellRef(ref);
+        if (cell) revealCell(cell);
+      },
+      find: (re) => {
+        matches = [];
+        let start = -1;
+        sheets.forEach(({ name, headers, rows }, idx) => {
+          if (!re) return;
+          if (idx === activeIdx) start = matches.length;
+          [headers, ...rows].forEach((cells, row) =>
+            cells.forEach((value, col) => {
+              if (value.search(re) >= 0) matches.push({ sheet: name, row, col });
+            })
+          );
+        });
+        return { count: matches.length, start: start >= 0 && start < matches.length ? start : 0 };
+      },
+      revealMatch: (index) => {
+        if (matches[index]) revealCell(matches[index]);
+      },
     },
   };
 }

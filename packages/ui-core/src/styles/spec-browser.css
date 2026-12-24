@@ -5509,12 +5509,12 @@ th:focus-within .sb-col-handle-btn,
   min-height: 320px;
 }
 
-.sb-main-layout:has(> .sb-doc > :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview, .sb-docx-preview)) {
+.sb-main-layout:has(> .sb-doc > :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview, .sb-docx-preview, .sb-spreadsheet-preview)) {
   max-width: none;
   padding-right: 0;
 }
 
-.sb-doc:has(> :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview, .sb-docx-preview)) {
+.sb-doc:has(> :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview, .sb-docx-preview, .sb-spreadsheet-preview)) {
   max-width: none;
   width: 100%;
   margin: 0;
@@ -6420,17 +6420,48 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 /* Excel & Delimited Data Preview */
+/* Laid out like a spreadsheet app: filter on top, the grid takes all free height, sheet tabs along the bottom. */
+.sb-spreadsheet-preview {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: calc(100vh - var(--sb-toolbar-height, 44px));
+  height: calc(100dvh - var(--sb-toolbar-height, 44px));
+  min-height: 240px;
+  cursor: default;
+}
+
+.sb-spec-path:not([hidden]) + .sb-main-layout .sb-spreadsheet-preview {
+  height: calc(100vh - var(--sb-toolbar-height, 44px) - var(--sb-breadcrumb-height, 30px));
+  height: calc(100dvh - var(--sb-toolbar-height, 44px) - var(--sb-breadcrumb-height, 30px));
+}
+
+.sb-link-modal-body .sb-spreadsheet-preview {
+  height: 100%;
+}
+
+.sb-spreadsheet-preview .sb-bloat-banner {
+  margin: var(--space-8);
+}
+
+.sb-spreadsheet-preview .sb-preview-empty {
+  margin: var(--space-16);
+}
+
 .sb-sheet-toolbar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-10);
-  padding: var(--space-8) var(--space-8) var(--space-4);
+  padding: var(--space-6) var(--space-8);
+  border-bottom: 1px solid var(--sb-border);
 }
 
 .sb-sheet-filter-input {
-  flex: 1 1 220px;
-  max-width: 340px;
-  padding: var(--space-6) var(--space-10);
+  flex: 0 1 260px;
+  min-width: 100px;
+  box-sizing: border-box;
+  padding: var(--space-4) var(--space-8);
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-md);
   background: var(--sb-bg);
@@ -6447,120 +6478,226 @@ tr.sb-diff-row-modified > :first-child {
   color: var(--sb-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-}
-
-.sb-sheet-meta-text {
-  margin-left: auto;
-  color: var(--sb-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.sb-sheet-tabs {
+.sb-sheet-body,
+.sb-sheet-table-host {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-  padding: var(--space-6) var(--space-8) 0;
-  border-bottom: 1px solid var(--sb-border);
-  margin-bottom: var(--space-8);
+  flex-direction: column;
+}
+
+.sb-sheet-bar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  box-sizing: border-box;
+  background: var(--sb-surface);
+  border-top: 1px solid var(--sb-border);
+}
+
+/* The native select lies invisibly over the icon, so the system list opens from it. */
+.sb-sheet-picker {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  border-right: 1px solid var(--sb-border);
+  color: var(--sb-muted);
+}
+
+.sb-sheet-picker > span {
+  display: grid;
+}
+
+.sb-sheet-picker:hover {
+  color: var(--sb-fg);
+}
+
+.sb-sheet-picker:focus-within {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+.sb-sheet-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: var(--text-sm);
+}
+
+.sb-sheet-select option {
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+}
+
+@property --sb-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --sb-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* One row that scrolls sideways; each edge fades only while more tabs lie beyond it. */
+.sb-sheet-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-padding-inline: 32px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .sb-sheet-tabs {
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--sb-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--sb-fade-end) 100% no-repeat no-clip;
+    animation: sb-sheet-fade-start linear both, sb-sheet-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 32px, calc(100% - 32px) 100%;
+  }
+}
+
+@keyframes sb-sheet-fade-start {
+  to { --sb-fade-start: 32px; }
+}
+
+@keyframes sb-sheet-fade-end {
+  from { --sb-fade-end: 32px; }
 }
 
 .sb-sheet-tab {
-  padding: var(--space-6) var(--space-12);
-  border: 1px solid var(--sb-border);
-  border-bottom: none;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  background: var(--sb-surface);
+  position: relative;
+  flex: none;
+  padding: 0 var(--space-12);
+  border: 0;
+  border-right: 1px solid var(--sb-border);
+  background: transparent;
   color: var(--sb-muted);
   cursor: pointer;
   font-size: var(--text-sm);
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.sb-sheet-tab:hover {
+  color: var(--sb-fg);
+}
+
+.sb-sheet-tab:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
 }
 
 .sb-sheet-tab.active {
   background: var(--sb-bg);
   color: var(--sb-fg);
-  font-weight: 600;
+}
+
+/* The marker sits on the edge that touches the grid. */
+.sb-sheet-tab.active::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
   border-top: 2px solid var(--sb-accent);
 }
 
-.sb-sheet-table-wrap {
+.spec-table-wrap.sb-sheet-table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
   overflow: auto;
-  max-inline-size: 100%;
-  max-block-size: min(70vh, 720px);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  background: var(--sb-bg);
+  scroll-padding-block-start: 32px;
 }
 
-.sb-sheet-table {
+.sb-sheet-table-wrap:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+/* Columns take the width of their content up to a limit; only longer text wraps. */
+.sb-sheet-table-wrap .sb-sheet-table {
+  width: max-content;
+  min-width: 0;
+  max-width: none;
   border-collapse: separate;
   border-spacing: 0;
+}
+
+.sb-sheet-table-wrap .sb-sheet-table :is(th, td) {
+  max-width: 320px;
+  padding: var(--space-4) var(--space-8);
   font-size: var(--text-sm);
   line-height: 1.4;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
-.sb-sheet-table thead {
+.sb-sheet-table-wrap .sb-sheet-table .freeze-col {
+  max-width: min(320px, 40vw);
+}
+
+.sb-sheet-table-wrap .sb-sheet-table tr > :last-child {
+  border-right: 1px solid var(--sb-table-line);
+}
+
+.sb-sheet-table-wrap .sb-sheet-table tbody tr:last-child > * {
+  border-bottom: 1px solid var(--sb-table-line);
+}
+
+.sb-sheet-table-wrap .sb-sheet-table thead {
   position: sticky;
   inset-block-start: 0;
-  z-index: 2;
+  z-index: 4;
 }
 
-.sb-sheet-table thead th {
-  background: var(--sb-surface);
-  font-weight: 600;
-  border-bottom: 1px solid var(--sb-border);
-  border-right: 1px solid var(--sb-border);
-  white-space: nowrap;
-}
-
-.sb-sheet-table td,
-.sb-sheet-table tbody th {
-  padding: var(--space-6) var(--space-10);
-  border-bottom: 1px solid var(--sb-border);
-  border-right: 1px solid var(--sb-border);
-  vertical-align: top;
-}
-
-.sb-sheet-table tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--sb-surface) 45%, transparent);
-}
-
-.sb-sheet-row-num-head,
-.sb-sheet-row-num {
-  position: sticky;
-  inset-inline-start: 0;
-  z-index: 1;
+.sb-sheet-table-wrap .sb-sheet-table .sb-sheet-row-num-head,
+.sb-sheet-table-wrap .sb-sheet-table .sb-sheet-row-num {
   min-width: 2.5rem;
   text-align: right;
   font-weight: 500;
   color: var(--sb-muted);
-  background: var(--sb-surface);
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
 
-.sb-sheet-row-num-head {
-  z-index: 3;
-}
-
-.sb-sheet-num {
+.sb-sheet-table-wrap .sb-sheet-table .sb-sheet-num {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* The cell a search opened. */
+.sb-sheet-table-wrap .sb-sheet-table .sb-sheet-hit {
+  background: color-mix(in srgb, var(--sb-accent) 16%, var(--sb-bg));
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
 }
 
 .sb-sheet-more-bar {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-8) var(--space-12);
-  margin-top: var(--space-6);
+  padding: var(--space-4) var(--space-8);
   background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
+  border-top: 1px solid var(--sb-border);
   font-size: var(--text-sm);
 }
 

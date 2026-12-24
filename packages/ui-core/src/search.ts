@@ -97,6 +97,16 @@ export interface TextHit {
   headingTrail?: string[];
 }
 
+export function isWorkbookFile(path: string): boolean {
+  return /\.xlsx$/i.test(path);
+}
+
+/** Two sheets of a workbook can match on the same row, so their hits also need the cell address. */
+function textHitId(hit: TextHit): string {
+  const id = `text:${hit.path}:${hit.line}`;
+  return isWorkbookFile(hit.path) ? `${id}:${hit.headingSlug ?? ''}` : id;
+}
+
 /** Strip simple inline Markdown formatting for readable heading trails. */
 export function stripSimpleMarkdown(text: string): string {
   return text
@@ -532,7 +542,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
       const score = snippetMatch ? snippetMatch.score : Math.max(1, textHits.length - i);
       byGroup.text.push({
         group: 'text',
-        id: `text:${hit.path}:${hit.line}`,
+        id: textHitId(hit),
         label: hit.snippet.trim(),
         detail: hit.path,
         path: hit.path,
@@ -630,7 +640,7 @@ export function groupTextHitsByFile(
     const score = snippetMatch ? snippetMatch.score : Math.max(1, hits.length - i);
     const item: SuggestItem = {
       group: 'text',
-      id: `text:${hit.path}:${hit.line}`,
+      id: textHitId(hit),
       label: hit.snippet.trim(),
       detail: hit.path,
       path: hit.path,
@@ -659,6 +669,8 @@ export function groupTextHitsByFile(
 
   const groups = Array.from(byPath.values());
   for (const group of groups) {
+    // Workbook hits come sheet by sheet; line numbers start again on each sheet.
+    if (isWorkbookFile(group.path)) continue;
     group.hits.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
   }
   groups.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));

@@ -53,9 +53,20 @@ export interface PreviewContext {
   initialReviewMode?: boolean;
 }
 
+/** Search and navigation inside an open workbook or table. */
+export interface WorkbookView {
+  /** Shows a cell by its address (`Lookups!C5`) and marks it. */
+  revealCell: (ref: string) => void;
+  /** Finds the cells that match, on all sheets. `start` is the first match on the open sheet or after it. */
+  find: (re: RegExp | null) => { count: number; start: number };
+  /** Shows a match of the last `find`. */
+  revealMatch: (index: number) => void;
+}
+
 export interface PreviewMountHandle {
   destroy: () => void;
   setReviewMode?: (on: boolean) => void;
+  workbook?: WorkbookView;
 }
 
 export function getFileExtension(relativePath: string): string {
