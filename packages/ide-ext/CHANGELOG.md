@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
-- Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and buttons to read the full spec or show its visuals over the board.
+- Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.
 - Specs sidebar: a click on an item now also goes into its folder in the file list above.
 - Spec board: a card now says "3 visuals" in words, in place of the picture icon. The number now includes linked Markdown files with ASCII wireframes. A click shows those wireframes in the preview sheet.
