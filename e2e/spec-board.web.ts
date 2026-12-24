@@ -143,7 +143,7 @@ test.describe('@web spec board', () => {
     // The files are no stories.
     await expect(allSpecs(page)).toHaveAttribute('title', /of 41 closed/);
     const card = page.locator('.sb-bp-card', { hasText: 'US-50' });
-    await card.getByRole('button', { name: /^2 files/ }).click();
+    await card.getByRole('button', { name: /^2 items/ }).click();
     await expect(card.locator('.sb-bp-file')).toHaveText(['plan.md', 'research/notes.md']);
     // A file opens over the board, and the board stays as it is.
     const sheet = page.locator('.sb-link-modal');
@@ -154,7 +154,7 @@ test.describe('@web spec board', () => {
     await expect(card.locator('.sb-bp-file', { hasText: 'plan.md' })).toBeFocused();
     // A parent has its files too.
     const row = page.locator('.sb-bp-row', { hasText: 'Reports and exports' });
-    await row.getByRole('button', { name: /^12 files/ }).click();
+    await row.getByRole('button', { name: /^12 items/ }).click();
     const own = row.locator('> .sb-bp-files .sb-bp-file');
     await expect(own).toHaveCount(5);
     await row.getByRole('button', { name: /^Show all 12/ }).click();

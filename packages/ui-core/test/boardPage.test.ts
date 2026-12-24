@@ -437,7 +437,7 @@ test('a story that is a folder shows its files on the card and as rows in the li
   const d: BoardPageData = { ...data([item('s/s.md'), item('b.md')]), files };
   const closed = render(d);
   assert.equal(count(closed, 'data-bp-file='), 0);
-  assert.ok(closed.includes('2 files<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
+  assert.ok(closed.includes('2 items<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
   const open = render(d, { expanded: ['s/s.md'] });
   assert.ok(open.includes('data-bp-file="s/plan.md"'));
   assert.ok(open.includes('<span class="sb-bp-dir">&lt;b&gt;/</span>x.md'));

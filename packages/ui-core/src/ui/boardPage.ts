@@ -131,8 +131,8 @@ function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: Bo
   const count = filesOf(marks, item).length;
   if (count === 0) return '';
   const key = filesKey(item!);
-  const text = `${count} ${count === 1 ? 'file' : 'files'}`;
-  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="Files in the folder of this ${item!.level}">${text}${hidden(` in the folder of ${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
+  const text = `${count} ${count === 1 ? 'item' : 'items'}`;
+  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="Items in the folder of this ${item!.level}">${text}${hidden(` in the folder of ${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
 }
 
 /** The first files of an item, and a button for the rest. One file more is no reason for a button. */
