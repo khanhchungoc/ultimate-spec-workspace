@@ -118,6 +118,39 @@ export async function safeWriteFile(target: string, data: string | Uint8Array): 
   }
 }
 
+const MAX_NAME_TRIES = 1000;
+
+/**
+ * Saves a new file in `dir`, as "name-2.png" and so on when the name is taken, and returns its
+ * path. Never writes to something that is already there. `allowFolder` is asked before anything
+ * is created; null when it refuses.
+ */
+export async function writeNewFile(
+  dir: string,
+  name: string,
+  data: Uint8Array,
+  opts: { allowFolder: () => PromiseLike<boolean>; beforeWrite?: (target: string) => void }
+): Promise<string | null> {
+  if (!(await opts.allowFolder())) return null;
+  await fs.promises.mkdir(dir, { recursive: true });
+  const { name: stem, ext } = path.parse(name);
+  for (let i = 1; i <= MAX_NAME_TRIES; i++) {
+    const target = path.join(dir, i === 1 ? name : `${stem}-${i}${ext}`);
+    // A link to a missing file is taken too: on Windows even an exclusive create follows it.
+    const taken = await fs.promises.lstat(target).then(() => true, () => false);
+    if (taken) continue;
+    opts.beforeWrite?.(target);
+    try {
+      await fs.promises.writeFile(target, data, { flag: 'wx' });
+      return target;
+    } catch (err) {
+      // The name was taken after the check above.
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error(`Too many files are named like "${name}"`);
+}
+
 /** Why a diagram file must not be overwritten, or null. */
 export function diagramSaveProblem(
   filePath: string,

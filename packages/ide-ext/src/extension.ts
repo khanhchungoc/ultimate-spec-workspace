@@ -22,6 +22,7 @@ import {
   listFilesSync,
   outsideLinkTarget,
   safeWriteFile,
+  writeNewFile,
 } from './safeFiles';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
@@ -283,13 +284,23 @@ function readWorkspaceMarkdown(relPaths: unknown, fallbackRootDir: string) {
 
 const approveLinkedWrite = createWriteApprovals();
 
-/** A save through a link that leads out of the workspace is confirmed once per file per session. */
-async function allowLinkedWrite(target: string, fallbackRootDir: string): Promise<boolean> {
+/**
+ * A save through a link that leads out of the workspace is confirmed once per file per session.
+ * For new files `target` is their folder, so the question does not come back for each file.
+ */
+async function allowLinkedWrite(
+  target: string,
+  fallbackRootDir: string,
+  kind: 'file' | 'folder' = 'file'
+): Promise<boolean> {
   const real = outsideLinkTarget(target, workspaceRootPaths(fallbackRootDir));
   if (!real) return true;
+  const name = path.basename(target);
   return approveLinkedWrite(normalizeFsKey(target), async () => {
     const choice = await vscode.window.showWarningMessage(
-      `${path.basename(target)} is a link to a file outside the workspace. Save to that file?`,
+      kind === 'folder'
+        ? `A link puts the "${name}" folder of this document outside the workspace. Save pasted images there?`
+        : `${name} is a link to a file outside the workspace. Save to that file?`,
       { modal: true, detail: real },
       'Save'
     );
@@ -2277,23 +2288,15 @@ function bindSpecBrowserWebview(
             reply(false, undefined, 'Blocked save to protected or outside-workspace path');
             break;
           }
-          await fs.promises.mkdir(assetsDir, { recursive: true });
-          const dotIdx = safeName.lastIndexOf('.');
-          const stem = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName;
-          const ext = dotIdx > 0 ? safeName.slice(dotIdx) : '';
-          let finalName = safeName;
-          let targetPath = path.resolve(assetsDir, finalName);
-          for (let i = 2; await statAsync(targetPath); i++) {
-            finalName = `${stem}-${i}${ext}`;
-            targetPath = path.resolve(assetsDir, finalName);
-          }
-          if (!isInsideRoot(targetPath, docTarget.rootDir) || isProtectedConfigPath(targetPath, docTarget.rootDir)) {
-            reply(false, undefined, 'Blocked save to protected or outside-workspace path');
+          const saved = await writeNewFile(assetsDir, safeName, bytes, {
+            allowFolder: () => allowLinkedWrite(assetsDir, docTarget.rootDir, 'folder'),
+            beforeWrite: markRecentlySaved,
+          });
+          if (!saved) {
+            reply(false, undefined, 'The "assets" folder is outside the workspace');
             break;
           }
-          markRecentlySaved(targetPath);
-          await fs.promises.writeFile(targetPath, bytes);
-          reply(true, `assets/${finalName}`);
+          reply(true, `assets/${path.basename(saved)}`);
           break;
         }
         case 'clearReviewSnips': {
