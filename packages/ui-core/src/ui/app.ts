@@ -301,6 +301,7 @@ import {
   type ViewState,
 } from './viewState.ts';
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
+import { createOutlinePane, extractHeadingsUpToH3 } from './outlinePane.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
 import { findSpecVisuals, visualsMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
@@ -673,6 +674,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let rawFrontmatter = false;
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
+  /** Lives across rebuilds of the right panel, which keeps its fold state and current heading. */
+  const outlinePane = createOutlinePane(document, {
+    open: (slug) => scrollToHeadingSlug(slug),
+    save: (state) => {
+      settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
+      void adapter.saveSettings(settings);
+    },
+  });
   let activeCommentsHostEl: HTMLElement | null = null;
   let activeFileMeta: FileMetadata | null = null;
   let activeFileMetaPath = '';
@@ -1972,9 +1981,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (path) activity.markSeen(path);
         updateFileActivityUi();
       },
-      updateHeadings: noop,
-      setActiveHeading: noop,
-      setOutlineState: noop,
       setBookmarksData: noop,
       setBookmarksState: noop,
       revealFolder: noop,
@@ -2016,7 +2022,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       searchFolder: searchInFolder,
       listTree: refreshWorkspaceTree,
       listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
-      readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
       open: (path, headingSlug, opts) => {
         if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
         // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
@@ -2050,10 +2055,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       showNotice: (msg) => flashStatus(msg),
       saveExpandedDirs: (dirs) => {
         settings = { ...settings, expandedDirs: dirs };
-        void adapter.saveSettings(settings);
-      },
-      saveOutline: (state) => {
-        settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
         void adapter.saveSettings(settings);
       },
       saveBrowseState: (state) => {
@@ -2578,7 +2579,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
     if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
     fileBrowser.setHiddenPaths?.(settings.hiddenPaths);
-    fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
+    outlinePane.setState({ open: settings.outlineOpen, height: settings.outlineHeight });
     fileBrowser.setBrowseState?.({
       browseDir: settings.browseDir,
       splitBrowseDir: settings.splitBrowseDir,
@@ -3612,8 +3613,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activePath = relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
     if (relPath !== BOARD_VIEW_PATH) destroyBoardPage();
-    // Text is loaded below; defer outline reading until that value is available.
-    fileBrowser.setActivePath(relPath, null);
+    fileBrowser.setActivePath(relPath);
     editingBlockId = null;
     activeEditor = null;
     activeEditorDirty = false;
@@ -3849,8 +3849,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       pendingExternal = dirtyRestore.diskText;
       renderNotices();
     }
-    // Reuse loaded text for the shared outline instead of reading the active file again.
-    fileBrowser.setActivePath(relPath, currentText);
+    fileBrowser.setActivePath(relPath);
     diffEntries = [];
     syncFocusModeClasses();
     if (isMarkdownFile(relPath)) reviewedCopyPath = relPath;
@@ -4358,7 +4357,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
-    fileBrowser.setActiveHeading(currentOutlineSlug);
+    outlinePane.setActive(currentOutlineSlug);
 
     const stickyTopY = breadcrumbsEl.hidden
       ? toolbarBottom
@@ -10480,7 +10479,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    // Headings live in the file panel's Outline pane; this tab keeps the file details only.
     const outlineLabel = 'File info';
     const showHistory = historyAvailable();
     const commentsBadgeHtml =
@@ -10534,6 +10532,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     resizerEl.setAttribute('aria-hidden', 'true');
     rightPanelEl.append(resizerEl, outlineHost, commentsHost);
     applyRightPanelLayout();
+
+    outlinePane.setFile(
+      activePath.split('/').pop() ?? '',
+      isMarkdownFile(activePath) ? extractHeadingsUpToH3(currentText) : [],
+      activePath
+    );
+    outlineHost.appendChild(outlinePane.el);
 
     const infoCard = document.createElement('div');
     infoCard.className = 'sb-info-card';

@@ -5,10 +5,9 @@ import {
   OUTLINE_MIN_HEIGHT,
   clampOutlineHeight,
   createOutlinePane,
-  defaultOutlineHeight,
+  extractHeadingsUpToH3,
   outlineListHtml,
 } from '../src/ui/outlinePane.ts';
-import { extractHeadingsUpToH3 } from '../src/ui/fileBrowser.ts';
 
 test('outline lists H1-H3 from the left edge, 12px per level', () => {
   const headings = extractHeadingsUpToH3('# One\n\n## Two\n\n### Three\n\n#### Four\n');
@@ -52,16 +51,15 @@ test('outline skips YAML frontmatter and fenced code blocks', () => {
   );
 });
 
-test('outline without headings shows the empty message', () => {
-  assert.match(outlineListHtml([]), /No headings in this file\./);
-});
-
-test('outline height: a quarter of the viewport by default, 60px minimum, tree keeps 140px', () => {
-  assert.equal(defaultOutlineHeight(600, 800), 200);
+test('outline height: 60px minimum, the file details below keep 140px', () => {
   assert.equal(clampOutlineHeight(10, 600), OUTLINE_MIN_HEIGHT);
   assert.equal(clampOutlineHeight(900, 600), 460);
-  // tiny panel: the minimum wins over the tree's room
+  // tiny panel: the minimum wins over the room below
   assert.equal(clampOutlineHeight(300, 150), OUTLINE_MIN_HEIGHT);
+  // height of the panel unknown: only the minimum applies
+  assert.equal(clampOutlineHeight(300, 0), 300);
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sb-fb-outline\s*\{[^}]*max-height:\s*max\(60px,\s*min\(var\(--sb-outline-height\),\s*calc\(100% - 140px\)\)\)/);
 });
 
 type Handler = (e: unknown) => void;
@@ -69,7 +67,19 @@ class Stub {
   children = new Map<string, Stub>();
   listeners = new Map<string, Handler[]>();
   attrs = new Map<string, string>();
-  style: Record<string, string> = {};
+  style = {
+    vars: new Map<string, string>(),
+    setProperty(k: string, v: string) {
+      this.vars.set(k, v);
+    },
+  };
+  /** Height of the panel tab around the section, and of the section itself. */
+  parentElement = { clientHeight: 600 };
+  height = 100;
+  scrollTop = 0;
+  getBoundingClientRect() {
+    return { height: this.height };
+  }
   classes = new Set<string>();
   hidden = false;
   innerHTML = '';
@@ -112,20 +122,63 @@ test('collapsing and resizing the outline saves state', () => {
   const el = pane.el as unknown as Stub;
   const head = el.querySelector('.sb-fb-outline-head');
   const bar = el.querySelector('.sb-fb-outline-bar');
-  pane.layout(600);
-  assert.equal(el.style.height, '150px');
   head.fire('click');
   assert.deepEqual(saved.at(-1), { open: false, height: undefined });
-  assert.equal(el.style.height, '');
   assert.equal(el.querySelector('.sb-fb-outline-body').hidden, true);
+  assert.equal(bar.hidden, true);
   head.fire('click');
   assert.equal(el.querySelector('.sb-fb-outline-body').hidden, false);
-  bar.fire('keydown', { key: 'ArrowUp', preventDefault() {} });
-  assert.deepEqual(saved.at(-1), { open: true, height: 166 });
-  assert.equal(el.style.height, '166px');
+  // the bar is at the bottom edge: down grows the section
+  bar.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  assert.deepEqual(saved.at(-1), { open: true, height: 116 });
+  assert.equal(el.style.vars.get('--sb-outline-height'), '116px');
+  // dragging past the panel keeps 140px for the details below
+  bar.fire('pointerdown', { button: 0, clientY: 0, pointerId: 1, preventDefault() {} });
+  bar.fire('pointermove', { clientY: 900 });
+  bar.fire('pointerup', {});
+  assert.deepEqual(saved.at(-1), { open: true, height: 460 });
   // restoring saved settings
   pane.setState({ open: false, height: 300 });
   assert.equal(head.attrs.get('aria-expanded'), 'false');
+  assert.equal(el.style.vars.get('--sb-outline-height'), '300px');
+});
+
+test('outline section is hidden without headings and follows the open file', () => {
+  const opened: string[] = [];
+  const doc = { createElement: () => new Stub() } as unknown as Document;
+  const pane = createOutlinePane(doc, { open: (slug) => opened.push(slug), save: () => {} });
+  const el = pane.el as unknown as Stub;
+  const body = el.querySelector('.sb-fb-outline-body');
+  assert.equal(el.hidden, true);
+  pane.setFile('a.md', extractHeadingsUpToH3('# One\n\n## Two\n'), 'a.md');
+  assert.equal(el.hidden, false);
+  assert.equal(el.querySelector('.sb-fb-outline-file').textContent, 'a.md');
+  body.fire('click', { target: { closest: () => ({ dataset: { outlineSlug: 'two' } }) } });
+  assert.deepEqual(opened, ['two']);
+  pane.setActive('two');
+  // a rebuilt panel keeps the highlight and the list's scroll position
+  body.scrollTop = 40;
+  body.fire('scroll');
+  body.scrollTop = 0;
+  pane.setFile('a.md', extractHeadingsUpToH3('# One\n\n## Two\n'), 'a.md');
+  assert.match(body.innerHTML, /is-active" data-outline-slug="two"/);
+  assert.equal(body.scrollTop, 40);
+  pane.setFile('b.md', extractHeadingsUpToH3('# Other\n\n## More\n'), 'b.md');
+  assert.equal(body.scrollTop, 0);
+  assert.doesNotMatch(body.innerHTML, /data-outline-slug="two"/);
+  pane.setFile('image.png', [], 'image.png');
+  assert.equal(el.hidden, true);
+});
+
+test('the outline is mounted above the file details in the right panel, not in the file list', () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const app = read('../src/ui/app.ts');
+  const mount = app.indexOf('outlineHost.appendChild(outlinePane.el)');
+  assert.ok(mount > 0 && mount < app.indexOf('outlineHost.appendChild(infoCard)'));
+  assert.match(app, /outlinePane\.setActive\(currentOutlineSlug\)/);
+  for (const file of ['../src/ui/fileBrowser.ts', '../src/ui/fileBrowserView.ts']) {
+    assert.doesNotMatch(read(file), /outline/i, file);
+  }
 });
 
 test('file tree has no heading rows any more', () => {
@@ -144,13 +197,12 @@ test('outline auto-collapses on files with 0 or 1 heading without overwriting sa
   const body = el.querySelector('.sb-fb-outline-body');
 
   pane.setState({ open: true, height: 220 });
-  pane.layout(600);
   const saveCountBefore = saved.length;
 
   pane.setFile('empty.md', [], '');
   assert.equal(head.attrs.get('aria-expanded'), 'false');
   assert.equal(body.hidden, true);
-  assert.equal(el.style.height, '');
+  assert.equal(el.hidden, true);
   assert.equal(saved.length, saveCountBefore);
 
   pane.setFile('one.md', [{ depth: 1, text: 'Only Heading', slug: 'only-heading' }], '');
@@ -170,7 +222,7 @@ test('outline auto-collapses on files with 0 or 1 heading without overwriting sa
   ], '');
   assert.equal(head.attrs.get('aria-expanded'), 'true');
   assert.equal(body.hidden, false);
-  assert.equal(el.style.height, '220px');
+  assert.equal(el.style.vars.get('--sb-outline-height'), '220px');
 
   // If user prefers collapsed, 2+ heading file stays collapsed too
   head.fire('click');

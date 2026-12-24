@@ -4357,11 +4357,6 @@ export function activate(context: vscode.ExtensionContext) {
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
-    readFile: async (relPath) => {
-      const target = resolveWorkspacePath(relPath, sidebarRoot());
-      if (!target || !(await statAsync(target.resolved))?.isFile()) return null;
-      return fs.promises.readFile(target.resolved, 'utf8');
-    },
     readMarkdownFiles: (relPaths) => readWorkspaceMarkdown(relPaths, sidebarRoot()),
     openBoard,
     fileOp: runFileOp,

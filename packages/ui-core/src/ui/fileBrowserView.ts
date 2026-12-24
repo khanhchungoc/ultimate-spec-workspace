@@ -38,7 +38,6 @@ export interface FileBrowserViewHost {
   listTree(): Promise<FileTreeNode[]>;
   /** One level of a lazy (dependency / build) folder. */
   listDir?(relativePath: string): Promise<FileTreeNode[]>;
-  readFile(relativePath: string): Promise<string>;
   /** With `openBoard`, turns on the Specs mode of the list. */
   readMarkdownFiles?(relativePaths: string[]): Promise<SpecFile[]>;
   /** Show the board of an item in the spec browser. */
@@ -92,8 +91,6 @@ export interface FileBrowserViewHost {
   /** Expanded folders are shared with the Files drawer (settings.expandedDirs). */
   saveExpandedDirs(dirs: string[]): void;
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
-  /** Outline pane open/closed and height (settings.outlineOpen / outlineHeight). Not saved when absent. */
-  saveOutline?(state: { open: boolean; height?: number }): void;
   /** Review mode state of the spec browser (note counts + whole-file note button). */
   getReviewState?(): Promise<ReviewSyncState>;
   onReviewState?(callback: (state: ReviewSyncState) => void): () => void;
@@ -163,7 +160,6 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     getWorkspaceRoot: () => workspaceRoot,
     listTree: () => host.listTree(),
     listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
-    readText: (path) => host.readFile(path),
     specs:
       host.readMarkdownFiles && host.openBoard
         ? {
@@ -192,7 +188,6 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
       host.saveExpandedDirs(dirs);
     },
     saveBrowseState: (state) => updateSettings(state),
-    saveOutline: host.saveOutline ? (state) => host.saveOutline?.(state) : undefined,
     onAddFileNote: host.addFileNote ? (path, anchor) => host.addFileNote?.(path, anchor) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
@@ -313,7 +308,6 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     if (next.specScope !== undefined && next.specScope !== settings.specScope) browser.setBoardScope?.(next.specScope);
     settings = { ...next, ideTheme };
     applyTheme();
-    browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
     browser.setBrowseState?.({
       browseDir: next.browseDir,
       splitBrowseDir: next.splitBrowseDir,
@@ -340,7 +334,6 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
       splitRatio: settings.splitRatio,
       splitCollapsed: settings.splitCollapsed,
     });
-    browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
     browser.setHiddenPaths?.(settings.hiddenPaths);
     browser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));

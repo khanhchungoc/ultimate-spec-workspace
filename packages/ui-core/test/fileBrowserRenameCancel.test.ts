@@ -231,7 +231,6 @@ test('canceling rename on a non-active file restores selection to the active fil
       { kind: 'file', name: 'a.md', path: 'a.md' },
       { kind: 'file', name: 'b.md', path: 'b.md' },
     ],
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
     fileOp: async (op) => {
@@ -241,7 +240,7 @@ test('canceling rename on a non-active file restores selection to the active fil
   });
 
   await browser.reload();
-  browser.setActivePath('a.md', '# Hi');
+  browser.setActivePath('a.md');
 
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
