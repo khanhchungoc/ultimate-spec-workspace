@@ -193,6 +193,12 @@ test.describe('@web spec board', () => {
     await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
     const bar = page.getByRole('navigation', { name: 'Visuals' });
     await expect(bar.getByRole('button')).toHaveText(['Booking screen', 'Month page']);
+    // The styles of the start page do not reach the app: the outline text is complete, and paragraphs have the text color.
+    const row = page.locator('#app .sb-fb-outline-item').first();
+    await expect(row).toBeVisible();
+    expect(await row.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    const colorOf = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
+    expect(await colorOf('#app .sb-doc p')).toBe(await colorOf('#app .sb-doc'));
     await bar.getByRole('button', { name: 'Month page' }).click();
     await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
   });
