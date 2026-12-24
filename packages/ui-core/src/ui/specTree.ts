@@ -5,7 +5,7 @@
  */
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
+import { SPEC_LEVELS, columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
 import { ALL_SPECS, type SpecModel, type SpecNode } from '../specView.ts';
 import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, treeFileIconHtml, type IconName } from './icons.ts';
 import { baseName, parentDir } from './fileManage.ts';
@@ -23,7 +23,7 @@ export interface SpecRow {
   icon: { name: IconName; tone: string; label: string };
   /** Hint: the full ID, the status, and how many stories below are closed. */
   title: string;
-  /** A file or folder that belongs to a story. It is no spec itself. */
+  /** A file or folder that belongs to an item. It is no spec itself. */
   file?: true;
 }
 
@@ -49,7 +49,7 @@ export const specItemIcon = (item: SpecItem, statuses: StatusSetup): SpecRow['ic
 
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 
-/** The files of a story as rows, folders first. `files` are all below `folder`. */
+/** The files of an item as rows, folders first. `files` are all below `folder`. */
 function fileRows(folder: string, files: readonly string[], parentPath: string): SpecTreeNode[] {
   const inside = new Map<string, string[]>();
   for (const file of files) {
@@ -77,7 +77,7 @@ function fileRows(folder: string, files: readonly string[], parentPath: string):
  * A row's path is the path of its parent row plus its own part. Opening, closing, the filter and
  * the saved open folders then work as they do for folders.
  */
-export function buildSpecTree(model: SpecModel, files: StoryFiles = new Map()): SpecTreeNode[] {
+export function buildSpecTree(model: SpecModel, files: SpecFiles = new Map()): SpecTreeNode[] {
   const row = (node: SpecNode, parentPath: string): SpecTreeNode => {
     const { item } = node;
     const path = `${parentPath}/${encodeURIComponent(node.key)}`;
@@ -164,27 +164,34 @@ export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
   return folders;
 }
 
-/** The other files in the own folder of a story, by the key of the story. */
-export type StoryFiles = ReadonlyMap<string, { folder: string; files: string[] }>;
+/** The other files in the own folder of an item, by the key of the item. */
+export type SpecFiles = ReadonlyMap<string, { folder: string; files: string[] }>;
 
 /**
- * Finds what belongs to each story that is a folder: its files and those of its subfolders, without the story
- * itself and other specs. A folder with another spec directly in it is a group, not the folder of one story.
+ * Finds what belongs to each item that is a folder: its files and those of its subfolders, without other specs and
+ * their own files. A folder with another spec of the same or a higher level directly in it is a group, not the folder of one item.
  */
-export function storyFiles(items: readonly SpecItem[], paths: Iterable<string>): StoryFiles {
+export function specFiles(items: readonly SpecItem[], paths: Iterable<string>): SpecFiles {
   const specs = new Set(items.flatMap((item) => item.path ?? []));
-  const specsIn = new Map<string, number>();
-  for (const path of specs) specsIn.set(parentDir(path), (specsIn.get(parentDir(path)) ?? 0) + 1);
-  const storyOf = new Map<string, string>();
+  /** The levels of the files directly in each folder. */
+  const levelsIn = new Map<string, number[]>();
+  for (const { path, heading, level } of items) {
+    if (!path || heading !== null) continue;
+    const levels = levelsIn.get(parentDir(path));
+    if (levels) levels.push(SPEC_LEVELS.indexOf(level));
+    else levelsIn.set(parentDir(path), [SPEC_LEVELS.indexOf(level)]);
+  }
+  const ownerOf = new Map<string, string>();
   for (const [folder, item] of specFolders(items)) {
-    if (item.level === 'story' && (specsIn.get(folder) ?? 0) <= (item.path ? 1 : 0)) storyOf.set(folder, item.key);
+    const rivals = (levelsIn.get(folder) ?? []).filter((level) => level <= SPEC_LEVELS.indexOf(item.level)).length;
+    if (rivals <= (item.path ? 1 : 0)) ownerOf.set(folder, item.key);
   }
   const found = new Map<string, { folder: string; files: string[] }>();
-  if (storyOf.size === 0) return found;
+  if (ownerOf.size === 0) return found;
   for (const path of paths) {
     if (specs.has(path)) continue;
     for (let folder = parentDir(path); folder; folder = parentDir(folder)) {
-      const key = storyOf.get(folder);
+      const key = ownerOf.get(folder);
       if (key === undefined) continue;
       // Hidden files, such as `.DS_Store`.
       if (path.slice(folder.length).includes('/.')) break;

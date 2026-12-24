@@ -122,13 +122,14 @@ test.describe('@web spec board', () => {
     await expect(rows.nth(1)).toContainText('US-8');
   });
 
-  test('a story folder shows its files in the sidebar, on the card and in the list, and the columns can be resized', async ({ page }) => {
+  test('a story folder shows its files in the sidebar, on the card and in the list, and the columns can be resized', async ({ page, context }) => {
     const folder = 'user-stories/us-50-export';
     await openFolder(page, {
       ...SPECS,
       [`${folder}/us-50-export.md`]: story(50, 'EP-2', 'In Progress'),
       [`${folder}/plan.md`]: '# Plan\n\nThe plan.\n',
       [`${folder}/research/notes.md`]: '# Notes\n',
+      ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`epics/reports/research/r${i + 10}.md`, `# Research ${i + 10}\n`])),
     });
     const specs = page.locator('.sb-fb-specs');
     await specs.locator('[data-spec-key="epics/reports/reports.epic.md"] .sb-tree-type-icon').click();
@@ -142,11 +143,31 @@ test.describe('@web spec board', () => {
     // The files are no stories.
     await expect(allSpecs(page)).toHaveAttribute('title', /of 41 closed/);
     const card = page.locator('.sb-bp-card', { hasText: 'US-50' });
-    await card.getByRole('button', { name: /^Show 2 files/ }).click();
+    await card.getByRole('button', { name: /^2 files/ }).click();
     await expect(card.locator('.sb-bp-file')).toHaveText(['plan.md', 'research/notes.md']);
+    // A file opens over the board, and the board stays as it is.
+    const sheet = page.locator('.sb-link-modal');
+    await card.locator('.sb-bp-file', { hasText: 'plan.md' }).click();
+    await expect(sheet.locator('h1')).toHaveText('Plan');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(card.locator('.sb-bp-file', { hasText: 'plan.md' })).toBeFocused();
+    // A parent has its files too.
+    const row = page.locator('.sb-bp-row', { hasText: 'Reports and exports' });
+    await row.getByRole('button', { name: /^12 files/ }).click();
+    const own = row.locator('> .sb-bp-files .sb-bp-file');
+    await expect(own).toHaveCount(5);
+    await row.getByRole('button', { name: /^Show all 12/ }).click();
+    await expect(own).toHaveCount(12);
+    await row.getByRole('button', { name: /^Show fewer/ }).click();
+    await expect(own).toHaveCount(5);
     await page.getByRole('button', { name: 'List', exact: true }).click();
     await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
-    await expect(page.locator('.sb-bp-file-row')).toHaveCount(2);
+    // Two files of the story. Five of the epic, and the button for the rest.
+    await expect(page.locator('.sb-bp-file-row')).toHaveCount(8);
+    // A file starts below the ID of its story.
+    const left = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
+    expect(Math.abs((await left('.sb-bp-file-row .sb-bp-file')) - (await left('tr:has(+ .sb-bp-file-row) .sb-bp-id')))).toBeLessThan(2);
 
     const parent = page.locator('.sb-bp-branch').first();
     expect(await parent.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer');
@@ -172,7 +193,8 @@ test.describe('@web spec board', () => {
     await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
     await page.getByRole('button', { name: 'Files in Cancel a booking 50' }).click();
     await page.locator('.sb-bp-file', { hasText: 'plan.md' }).click();
-    await expect(page.locator('#sb-doc')).toContainText('The plan.');
+    const [tab] = await Promise.all([context.waitForEvent('page'), sheet.getByRole('button', { name: 'Open in Tab' }).click()]);
+    await expect(tab.locator('#sb-doc')).toContainText('The plan.');
   });
 
   test('the blocking card is marked, and search results open on the board or in this tab', async ({ page }) => {

@@ -88,8 +88,17 @@
 .sb-bp-card[data-kind="deleted"] > .sb-bp-cover,
 .sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
-/* Files in the folder of a story: in its card, and as rows below it in the list. */
-.sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; max-height: 220px; overflow: auto; margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
+/* Files in the folder of an item: in its card, below a parent row or the page title, and as rows in the list. */
+.sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
+.sb-bp :is(.sb-bp-row, .sb-bp-head) > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
+.sb-bp .sb-bp-row > .sb-bp-files { margin: 0 var(--space-4) var(--space-8) 28px; }
+.sb-bp .sb-bp-head > .sb-bp-files { margin-bottom: var(--space-12); }
+.sb-bp .sb-bp-files .sb-bp-more { min-height: 24px; margin: 0; font-size: var(--text-sm); }
+.sb-bp-list .sb-bp-file-row .sb-bp-more { margin: 0; font-size: var(--text-sm); }
+.sb-bp .sb-bp-files-toggle { margin-right: calc(-1 * var(--space-4)); }
+.sb-bp .sb-bp-meta > .sb-bp-files-toggle { margin-left: auto; }
+.sb-bp .sb-bp-meta > .sb-bp-stage + .sb-bp-files-toggle { margin-left: 0; }
+.sb-bp-files-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .sb-bp .sb-bp-file { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; min-height: 24px; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere; }
 .sb-bp .sb-bp-file:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp-file > .sb-tree-type-icon { flex: none; }
@@ -102,6 +111,7 @@
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
+.sb-bp-meta,
 .sb-bp-problems { flex-wrap: wrap; }
 .sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
@@ -125,7 +135,8 @@
 .sb-bp-results > .sb-btn { margin-right: var(--space-8); }
 
 /* List */
-.sb-bp-list { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-md); }
+/* One step is an arrow and a gap, so the arrow of a row is below the icon of its parent. */
+.sb-bp-list { --sb-bp-step: 22px; --sb-bp-lead: 22px; width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-md); }
 .sb-bp-list th { position: relative; box-sizing: border-box; padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--sb-border); color: var(--sb-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
 /* The names get the room that the other columns do not need. Bars need more than the stage of a story. */
 .sb-bp-list th:nth-child(2) { width: var(--sb-bp-w1, 144px); }
@@ -140,7 +151,9 @@
 .sb-bp-list td { padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--sb-border); vertical-align: middle; overflow-wrap: anywhere; }
 .sb-bp-list td + td { color: var(--sb-muted); font-size: var(--text-sm); }
 .sb-bp-list tbody tr:hover { background: var(--sb-hover); }
-.sb-bp-item { display: flex; align-items: center; gap: var(--space-6); padding-left: calc(var(--sb-depth) * var(--space-20)); }
+.sb-bp-item { display: flex; align-items: center; gap: var(--space-6); padding-left: calc(var(--sb-depth) * var(--sb-bp-step)); }
+/* A file starts below the ID of its item: after the arrow and one gap. */
+.sb-bp-list .sb-bp-file-row .sb-bp-item { padding-left: calc(var(--sb-depth) * var(--sb-bp-step) + var(--sb-bp-lead)); }
 .sb-bp-item > .sb-bp-id { flex: none; color: var(--sb-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .sb-bp-item > .sb-bp-dup { flex: none; color: var(--sb-muted); }
 .sb-bp-item > .sb-bp-kind { flex: none; color: var(--sb-muted); font-size: var(--text-sm); }
@@ -165,10 +178,11 @@
   .sb-bp-wide,
   .sb-bp-edge { display: none; }
   .sb-bp-list th:nth-child(2) { width: 28%; }
-  .sb-bp-item { padding-left: calc(var(--sb-depth) * var(--space-8)); }
+  .sb-bp-list { --sb-bp-step: 8px; }
 }
 
 @media (pointer: coarse) {
+  .sb-bp-list { --sb-bp-lead: 42px; }
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
   .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-file, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }

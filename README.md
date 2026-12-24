@@ -73,7 +73,7 @@ When you move or rename a spec, links to it from other specs are updated for you
 
 ![Opening an epic from the Specs section as a board, switching to the list view, and opening a story from its card](docs/media/readme/04-board.gif)
 
-If your folder holds epics, features or user stories, the **Specs** section below the file list shows them as a tree. Point at an epic to see how many of its stories are closed. Click an epic to see its stories in three columns: Open, In progress and Closed. If a story has its own folder, its other files show below it. Choose **List** to see the same stories as rows, with their status, priority and progress. Filter by epic or feature to focus on one area, or sort by **Last updated** to see the newest changes first.
+If your folder holds epics, features or user stories, the **Specs** section below the file list shows them as a tree. Point at an epic to see how many of its stories are closed. Click an epic to see its stories in three columns: Open, In progress and Closed. If an epic, feature or story has its own folder, its other files show with it, and a click shows a file over the board. Choose **List** to see the same stories as rows, with their status, priority and progress. Filter by epic or feature to focus on one area, or sort by **Last updated** to see the newest changes first.
 
 The board reads the Markdown files you already have. It never changes them. [Try it with sample specs](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 

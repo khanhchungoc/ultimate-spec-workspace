@@ -7,7 +7,7 @@ import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
   ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, matchesSpec, shortenIds, sortSpecs, specFilePath,
 } from '../src/specView.ts';
-import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, storyFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
+import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, specFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
 
 const file = (path: string, fields: Record<string, string>): SpecFile => ({
   path,
@@ -124,12 +124,21 @@ test('the files in the folder of a story belong to it, and other specs, groups a
     file('stories/s2.us.md', { id: 'US-2' }),
   ]);
   const paths = [...items.map((one) => one.path!), 'stories/s1/plan10.md', 'stories/s1/plan2.md', 'stories/s1/img/a.png', 'stories/s1/.DS_Store', 'stories/note.md'];
-  const files = storyFiles(items, paths);
+  const files = specFiles(items, paths);
   assert.deepEqual([...files], [['stories/s1/s1.us.md', { folder: 'stories/s1', files: ['stories/s1/img/a.png', 'stories/s1/plan2.md', 'stories/s1/plan10.md'] }]]);
   const all = (nodes: SpecTreeNode[]): SpecTreeNode[] => nodes.flatMap((node) => [node, ...all((node.children ?? []) as SpecTreeNode[])]);
   const rows = all(buildSpecTree(buildSpecModel(items), files)).filter((node) => node.spec.file);
   assert.deepEqual(rows.map((node) => `${node.kind} ${node.spec.key}`), ['dir stories/s1/img', 'file stories/s1/img/a.png', 'file stories/s1/plan2.md', 'file stories/s1/plan10.md']);
   assert.ok(specRowAttrs(rows[0].spec).includes('data-spec-file="1"'));
+});
+
+test('the files in the folder of an epic belong to it, but not those of its stories', () => {
+  const items = detectSpecs([epic, file('epics/booking/s0.us.md', { id: 'US-0' }), file('epics/booking/s1/s1.us.md', { id: 'US-1' })]);
+  const files = specFiles(items, [...items.map((one) => one.path!), 'epics/booking/research/r.md', 'epics/booking/s1/plan.md', 'epics/note.md']);
+  assert.deepEqual([...files].map(([key, own]) => [key, own.files]).sort(), [
+    ['epics/booking/s1/s1.us.md', ['epics/booking/s1/plan.md']],
+    [epic.path, ['epics/booking/research/r.md']],
+  ].sort());
 });
 
 test('the source reads in batches, only what is new or changed', async () => {

@@ -61,7 +61,7 @@ import {
   isSpecPath,
   specRowAttrs,
   specRowLeadHtml,
-  storyFiles,
+  specFiles,
   type SpecRow,
   type SpecTreeNode,
 } from './specTree.ts';
@@ -2768,7 +2768,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     shownFiles = cachedTree;
     specItems = underRoots(allSpecs, roots);
     specModel = buildSpecModel(specItems, specState.specStatuses);
-    specTree = buildSpecTree(specModel, storyFiles(specItems, collectTreeFilePaths(cachedTree)));
+    specTree = buildSpecTree(specModel, specFiles(specItems, collectTreeFilePaths(cachedTree)));
     specDirPaths = collectDirPaths(specTree);
     openSpecParents();
     render();

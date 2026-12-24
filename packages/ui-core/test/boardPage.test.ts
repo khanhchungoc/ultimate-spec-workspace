@@ -238,6 +238,7 @@ test('controller: middle-click and Ctrl+click open a new tab, and a plain click 
   const calls: string[] = [];
   const page = createBoardPage(dom.element as unknown as HTMLElement, data([epic, story, inside], epic.key), {
     openFile: (path) => calls.push(`file ${path}`),
+    previewFile: () => {},
     openVisuals: () => {},
     openScope: (scope) => calls.push(`scope ${scope}`),
     onSortChange: () => {},
@@ -273,6 +274,7 @@ test('controller: search, open, more, sort, scope change', () => {
   const calls: string[] = [];
   const page = createBoardPage(dom.element as unknown as HTMLElement, d, {
     openFile: (path) => calls.push(`file ${path}`),
+    previewFile: (path) => calls.push(`preview ${path}`),
     openVisuals: (path) => calls.push(`visuals ${path}`),
     openScope: (scope) => calls.push(`scope ${scope}`),
     onSortChange: (sort) => calls.push(`sort ${sort}`),
@@ -360,7 +362,7 @@ test('items inside a file: the heading opens, only the top item shows a change, 
   const calls: unknown[][] = [];
   createBoardPage(dom.element as unknown as HTMLElement, d, {
     openFile: (path, heading) => calls.push([path, heading]),
-    openVisuals: () => {}, openScope: () => {}, onSortChange: () => {}, onViewChange: () => {},
+    previewFile: () => {}, openVisuals: () => {}, openScope: () => {}, onSortChange: () => {}, onViewChange: () => {},
   }, { scrollTop: 0 });
   dom.click({ 'data-bp-open': part.key });
   dom.click({ 'data-bp-open': file.key });
@@ -407,7 +409,7 @@ test('one button: collapse all, back to what was open, then expand all, in both 
   const d = data([epic, two, item('a.md', { parent: epic.key }), item('b.md', { parent: two.key })]);
   for (const view of ['board', 'list'] as const) {
     const dom = fakeContainer();
-    const page = createBoardPage(dom.element as unknown as HTMLElement, { ...d, view }, { openFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {} }, { expanded: [epic.key], rows: { [epic.key]: true, [two.key]: false } });
+    const page = createBoardPage(dom.element as unknown as HTMLElement, { ...d, view }, { openFile() {}, previewFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {} }, { expanded: [epic.key], rows: { [epic.key]: true, [two.key]: false } });
     const open = () => {
       const state = page.getState();
       return view === 'list' ? [...state.expanded] : Object.keys(state.rows).filter((key) => state.rows[key]);
@@ -435,11 +437,49 @@ test('a story that is a folder shows its files on the card and as rows in the li
   const d: BoardPageData = { ...data([item('s/s.md'), item('b.md')]), files };
   const closed = render(d);
   assert.equal(count(closed, 'data-bp-file='), 0);
-  assert.ok(closed.includes('Show 2 files in the folder of this story'));
+  assert.ok(closed.includes('2 files<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
   const open = render(d, { expanded: ['s/s.md'] });
   assert.ok(open.includes('data-bp-file="s/plan.md"'));
   assert.ok(open.includes('<span class="sb-bp-dir">&lt;b&gt;/</span>x.md'));
   const list = render({ ...d, view: 'list' }, { expanded: [':no-parent', 's/s.md'] });
   assert.equal(count(list, 'sb-bp-file-row'), 2);
   assert.equal(list.includes('<b>/'), false);
+});
+
+test('a parent that is a folder shows its files too: some first, all on request, and a click shows the file over the board', () => {
+  const story = item('s.md', { parent: epic.key });
+  const files = new Map([[epic.key, { folder: 'e', files: Array.from({ length: 12 }, (_, i) => `e/f${i}.md`) }]]);
+  const d: BoardPageData = { ...data([epic, story]), files };
+  const key = `files ${epic.key}`;
+  assert.equal(count(render(d), 'data-bp-file='), 0);
+  const open = render(d, { expanded: [key] });
+  assert.equal(count(open, 'data-bp-file='), 5);
+  assert.ok(open.includes('Show all 12'));
+  const all = render(d, { expanded: [key], shown: { [`files ${key}`]: 1 } });
+  assert.equal(count(all, 'data-bp-file='), 12);
+  assert.ok(all.includes('Show fewer'));
+  // The board of the parent itself has the files at the top.
+  assert.equal(count(render({ ...d, scope: epic.key }, { expanded: [key] }), 'data-bp-file='), 5);
+  // One file more than the limit is no reason for a button.
+  const six = new Map([[epic.key, { folder: 'e', files: files.get(epic.key)!.files.slice(0, 6) }]]);
+  assert.equal(count(render({ ...d, files: six }, { expanded: [key] }), 'data-bp-file='), 6);
+
+  const list: BoardPageData = { ...d, view: 'list' };
+  assert.equal(count(render(list, { expanded: [epic.key] }), 'sb-bp-file-row'), 6, '5 files and the button');
+  assert.equal(count(render(list, { expanded: [epic.key], query: 'Title' }), 'sb-bp-file-row'), 0, 'a search shows stories');
+
+  const dom = fakeContainer();
+  const calls: string[] = [];
+  const page = createBoardPage(dom.element as unknown as HTMLElement, d, {
+    openFile: (path) => calls.push(`file ${path}`), previewFile: (path) => calls.push(`preview ${path}`),
+    openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {},
+  }, {});
+  dom.click({ 'data-bp-toggle': key });
+  dom.click({ 'data-bp-all-files': key });
+  assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, 'data-bp-file='), 12);
+  dom.click({ 'data-bp-all-files': key });
+  assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, 'data-bp-file='), 5);
+  dom.click({ 'data-bp-file': 'e/f1.md' });
+  assert.deepEqual(calls, ['preview e/f1.md']);
+  page.destroy();
 });

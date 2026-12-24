@@ -220,7 +220,7 @@ import type { SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
 import { createSpecSource } from '../specSource.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
-import { specFolders, storyFiles, type StoryFiles } from './specTree.ts';
+import { specFolders, specFiles, type SpecFiles } from './specTree.ts';
 import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
 import { collectTreeFilePaths } from './fileActivity.ts';
 import {
@@ -1193,7 +1193,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
   let boardVisuals: ReadonlyMap<string, readonly SpecVisual[]> = new Map();
   /** The files in the folders of stories, and what they were made of. */
-  let boardFiles: StoryFiles = new Map();
+  let boardFiles: SpecFiles = new Map();
   let boardFilesOf: readonly unknown[] = [];
   /** When the Markdown files last changed, for the sort by last update. A new map only if a time changed. */
   let boardTimes: ReadonlyMap<string, number> = new Map();
@@ -1272,10 +1272,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function readBoardFiles(): StoryFiles {
+  function readBoardFiles(): SpecFiles {
     if (boardFilesOf[0] !== boardItems || boardFilesOf[1] !== knownFiles) {
       boardFilesOf = [boardItems, knownFiles];
-      const next = storyFiles(boardItems ?? [], knownFiles);
+      const next = specFiles(boardItems ?? [], knownFiles);
       if (JSON.stringify([...next]) !== JSON.stringify([...boardFiles])) boardFiles = next;
     }
     return boardFiles;
@@ -1309,11 +1309,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         {
           // Same tab, so that Back returns to the board.
           openFile: (path, heading) => void loadFile(path, heading),
+          previewFile: (path) => {
+            linkController.preview(path, undefined, () => docEl.querySelector(`[data-bp-file="${CSS.escape(path)}"]`));
+            fileBrowser.markSeen(path);
+          },
           openVisuals: (key) => {
             const visuals = boardVisuals.get(key);
             const path = boardModel?.items.get(key)?.path;
             if (!visuals || !path) return;
-            linkController.preview(path, visualsMarkdown(visuals));
+            linkController.preview(path, visualsMarkdown(visuals), () => docEl.querySelector(`[data-bp-visuals="${CSS.escape(key)}"]`));
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
           },
           openScope: openBoardView,
@@ -14150,7 +14154,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       if (rootEl.querySelector('.sb-link-modal-backdrop, .sb-link-action-popover')) {
-        linkController.closeAll();
+        linkController.closeAll(true);
         e.preventDefault();
         e.stopPropagation();
         return;
