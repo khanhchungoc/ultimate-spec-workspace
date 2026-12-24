@@ -97,10 +97,17 @@ function isBuildRecord(file: ParsedFile): boolean {
   if (!/^(feature|bugfix|refactor|chore)$/.test(words(file.fields.text('type')))) return false;
   if (!/^(draft|ready for dev|in progress|in review|built|done|blocked|dropped)$/.test(words(file.fields.text('status')))) return false;
   // These fields can be empty, so only their names count.
-  return /^(route|ticket|baseline_revision):/m.test(file.text.split(/^---[ \t]*$/m, 2)[1] ?? '');
+  const front = file.text.split(/^---[ \t]*$/m, 2)[1] ?? '';
+  if (/(^|\/)_bmad-output\//.test(file.path)) return /^(route|ticket|baseline_revision):/m.test(front);
+  // Other tools use these names too, so elsewhere only a BMAD route counts. A new draft has an empty one.
+  if (!/^route:/m.test(front)) return false;
+  const route = file.fields.text('route');
+  return route ? BUILD_ROUTE_RE.test(route) : /^(baseline_revision|review_loop_iteration):/m.test(front);
 }
-/** `spec-1-1-name` and `1-1-name` build story 1.1. */
-const BUILD_ID_RE = /^(?:spec-)?(\d+)-(\d+[a-z]?)(?=-|$)/i;
+/** The `route` values of BMAD 6 and 7. */
+const BUILD_ROUTE_RE = /^(oneshot|one-shot|dispatch|full|plan-code-review)$/i;
+/** `spec-1-1-name` and `1-1-name` build story 1.1. A date, such as `2026-01-05-name`, is not a number of a story. */
+const BUILD_ID_RE = /^(?:spec-)?(?!\d{4}-\d\d-\d\d)(\d+)-(\d+[a-z]?)(?=-|$)/i;
 const BUILD_KIND: Readonly<Record<string, string>> = { bugfix: 'bug', chore: 'chore' };
 
 /** The retrospective and the context cache of a BMAD epic. */

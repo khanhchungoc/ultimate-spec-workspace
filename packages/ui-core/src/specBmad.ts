@@ -60,7 +60,15 @@ export function applyBmad(items: Map<string, SpecItem>, files: readonly ParsedFi
   }
 
   const byPath = new Map(files.map((file) => [file.path, file]));
-  const receipts = files.filter((file) => RECEIPT_RE.test(stemOf(file.path)) && file.fields.text('ticket') !== '');
+  // Other tools have `-plan` files with a `ticket` too: only where BMAD works is one a receipt. That is
+  // `_bmad-output`, or the tree of a `tickets.toml` and the backlog next to it.
+  const trees = tables.map(({ path }) => ownerOf(parentDir(path)));
+  const inTree = (folder: string): boolean =>
+    trees.some((tree) => [tree, join(parentDir(tree), 'backlog')].some((root) => root === '' || folder === root || folder.startsWith(`${root}/`)));
+  const receipts = files.filter(
+    (file) => RECEIPT_RE.test(stemOf(file.path)) && file.fields.text('ticket') !== '' &&
+      (projectOf(file.path) !== null || inTree(parentDir(file.path)))
+  );
   /** Folder and ticket ID to the card, and folder and file name to the card. */
   const byTicket = new Map<string, SpecItem>();
   for (const item of items.values()) {
@@ -105,7 +113,7 @@ export function applyBmad(items: Map<string, SpecItem>, files: readonly ParsedFi
   }
 
   // A file named `spec-…` means this only where BMAD works.
-  const bmad = new Set(tables.map(({ path }) => ownerOf(parentDir(path))));
+  const bmad = new Set(trees);
   const isHome = (folder: string): boolean =>
     baseName(folder) === '_bmad-output' || (containers.has(folder) && (bmad.has(folder) || /(^|\/)_bmad-output\//.test(folder)));
   addSpecs(files, items, (folder) => (isHome(folder) ? { parent: containers.get(folder) } : null), card);
@@ -138,6 +146,18 @@ function addSpecs(
 /** The folder of the project, for a file in `_bmad-output`. Null: a custom output folder. */
 const projectOf = (path: string): string | null => /^(.*?)_bmad-output\//.exec(path)?.[1] ?? null;
 
+/** The folders that hold the sprint file, next to the folder of the planning files. */
+const SPRINT_FOLDER_RE = /^(implementation([-_]artifacts)?|sprint[-_]artifacts|sprints?|stories)$/i;
+
+/**
+ * The files that a sprint status outside `_bmad-output` speaks for.
+ * shortcut: a custom layout with the planning files outside this folder gets no status; read `_bmad/` config when users have one.
+ */
+function sprintScope(path: string): string {
+  const folder = parentDir(path);
+  return SPRINT_FOLDER_RE.test(baseName(folder)) ? parentDir(folder) : folder;
+}
+
 /**
  * BMAD 6 tracks status in `sprint-status.yaml`, so it wins over the story file. Only `backlog` does not:
  * a file that says more is further.
@@ -151,6 +171,8 @@ function applySprints(sprints: readonly SprintStatus[], items: ReadonlyMap<strin
     const project = projectOf(item.path ?? item.key);
     for (const sprint of sprints) {
       if (projectOf(sprint.path) !== project) continue;
+      const scope = project === null ? sprintScope(sprint.path) : '';
+      if (scope && !(item.path ?? item.key).startsWith(`${scope}/`)) continue;
       const status = (item.level === 'story' ? sprint.stories : sprint.epics).get(number);
       if (status && (status !== 'backlog' || !item.status)) item.status = status;
     }
