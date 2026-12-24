@@ -5,7 +5,7 @@ import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import type { SpecFact } from '../specSummary.ts';
-import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardCards, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
+import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuItem } from './contextMenu.ts';
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
@@ -333,7 +333,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const change = changeOf(marks, item);
   const opensPage = Boolean(item.path) && change?.kind !== 'deleted';
   const title = opensPage ? `<span class="sb-bp-full" data-bp-open="${escapeHtml(item.key)}">${escapeHtml(item.title)}</span>` : escapeHtml(item.title);
-  const column = columnOf(item.status, model.statuses);
+  const column = itemColumn(model, item);
   const stages = activeStages(item, column);
   const meta: string[] = isStory ? [] : [specIconHtml(specItemIcon(item, model.statuses))];
   const priority = priorityOf(item);
@@ -346,7 +346,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const extras = buttons ? `<div class="sb-bp-extras">${buttons}</div>` : '';
 
   const problems = [dependencyHtml(model, item, true), conflictHtml(model, item)].filter(Boolean);
-  if (column === null || (column === 'progress' && !stages)) {
+  if (column === null || (column === 'progress' && !stages && isStory)) {
     problems.push(`<span>${escapeHtml(item.status)}</span>`);
   }
 
@@ -442,7 +442,7 @@ const columnTitle = (column: ColumnKey, total: number): string =>
 
 function columnsHtml(model: SpecModel, columns: readonly ColumnKey[], cards: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks, found: ReadonlySet<string> | null): string {
   return columns.map((column) => {
-    const own = cards.filter((card) => (columnOf(card.status, model.statuses) ?? 'none') === column);
+    const own = cards.filter((card) => (itemColumn(model, card) ?? 'none') === column);
     const limit = state.shown[column] ?? PAGE;
     const rest = own.length - limit;
     return (

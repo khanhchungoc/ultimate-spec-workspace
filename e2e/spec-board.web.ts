@@ -54,8 +54,8 @@ test.describe('@web spec board', () => {
     await openFolder(page, SPECS);
     await allSpecs(page).click();
     // Cards stay inside their column.
-    const column = (await page.locator('[data-bp-col="open"]').first().boundingBox())!;
-    const card = (await page.locator('[data-bp-col="open"] .sb-bp-card').first().boundingBox())!;
+    const column = (await page.locator('[data-bp-col="progress"]').first().boundingBox())!;
+    const card = (await page.locator('[data-bp-col="progress"] .sb-bp-card').first().boundingBox())!;
     expect(card.width).toBeLessThanOrEqual(column.width + 1);
 
     await page.getByRole('button', { name: 'List', exact: true }).click();
