@@ -1,5 +1,6 @@
 import type { FileTreeNode } from '../adapter.ts';
 import {
+  opensAsSpecs,
   buildBookmarkTree,
   resolveBookmark,
   type Bookmark,
@@ -113,6 +114,11 @@ function canDropTreePathsInto(targetDir: string, paths: readonly string[], copy 
     return true;
   });
 }
+
+/** A folder that opens as specs has its own icon and a word, not only a shape. */
+export const SPECS_BOOKMARK_TAG = '<span class="sb-bm-tag">Specs</span>';
+const specsBookmarkIconHtml = (): string =>
+  `<span class="sb-tree-type-icon sb-tree-spec-icon" aria-hidden="true">${iconSvg('blocks', TREE_ICON)}</span>`;
 
 function bookmarkFolderIconHtml(expanded: boolean): string {
   return `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', TREE_ICON)}</span>`;
@@ -239,7 +245,9 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
       const missing = res.status === 'missing';
       const isEditing = opts.editing?.kind === 'bookmark' && opts.editing.id === bm.id;
 
-      if (opts.pinnedMode && bm.kind === 'dir' && res.status === 'ok') {
+      // A specs bookmark opens its folder; it does not list the files in it.
+      const asSpecs = opensAsSpecs(bm);
+      if (opts.pinnedMode && bm.kind === 'dir' && !asSpecs && res.status === 'ok') {
         const pinnedKey = `${bm.id}:${res.relPath}`;
         const isExpanded = opts.expandedPinnedDirs?.has(pinnedKey) ?? false;
         const titleAttr = ` title="${escapeHtml(res.relPath)}"`;
@@ -271,18 +279,20 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
         continue;
       }
 
-      const iconHtml =
-        bm.kind === 'dir'
+      const iconHtml = asSpecs
+        ? specsBookmarkIconHtml()
+        : bm.kind === 'dir'
           ? bookmarkFolderIconHtml(false)
           : treeFileIconHtml(res.status === 'ok' ? res.relPath : bm.absPath);
 
       const titleAttr = missing
         ? ' title="Not in this workspace"'
-        : ` title="${escapeHtml(res.relPath + (bm.anchor?.headingSlug ? `#${bm.anchor.headingSlug}` : ''))}"`;
+        : ` title="${escapeHtml(res.relPath + (bm.anchor?.headingSlug ? `#${bm.anchor.headingSlug}` : '') + (asSpecs ? ' (opens as specs)' : ''))}"`;
+      const tag = asSpecs ? SPECS_BOOKMARK_TAG : '';
 
       const labelHtml = isEditing
         ? `<input type="text" class="sb-bm-inline-input" data-bm-edit-kind="bookmark" data-bm-edit-id="${escapeHtml(bm.id)}" value="${escapeHtml(opts.editing!.value)}" aria-label="Rename bookmark" />`
-        : `<button type="button" class="sb-bm-open" data-bm-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>${iconHtml}<span class="sb-bm-label">${escapeHtml(bm.label)}</span></button>`;
+        : `<button type="button" class="sb-bm-open" data-bm-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>${iconHtml}<span class="sb-bm-label">${escapeHtml(bm.label)}</span>${tag}</button>`;
 
       const actionsHtml = isEditing
         ? ''

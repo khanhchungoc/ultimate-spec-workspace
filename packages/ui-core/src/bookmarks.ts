@@ -13,6 +13,8 @@ export interface Bookmark {
   absPath: string;
   kind: 'file' | 'dir';
   anchor?: BookmarkAnchor;
+  /** A folder bookmark that opens the folder as specs. Only the value true counts. */
+  specs?: boolean;
   label: string;
   /** Parent folder id; undefined/empty means root. */
   parentId?: string;
@@ -62,14 +64,17 @@ function sameAnchor(a?: BookmarkAnchor, b?: BookmarkAnchor): boolean {
   );
 }
 
-/** Add a bookmark; an identical path+anchor is not added twice. Returns the new list and the entry now in it. */
+/** A bookmark that opens its folder in the Specs section. */
+export const opensAsSpecs = (b: Pick<Bookmark, 'kind' | 'specs'>): boolean => b.kind === 'dir' && b.specs === true;
+
+/** Add a bookmark; an identical path+anchor of the same sort is not added twice. Returns the new list and the entry now in it. */
 export function addBookmark(
   list: Bookmark[],
   input: Omit<Bookmark, 'id' | 'createdAt'>,
   now: number = Date.now()
 ): { list: Bookmark[]; bookmark: Bookmark; added: boolean } {
   const absPath = normalizePath(input.absPath);
-  const existing = list.find((b) => b.absPath === absPath && sameAnchor(b.anchor, input.anchor));
+  const existing = list.find((b) => b.absPath === absPath && opensAsSpecs(b) === opensAsSpecs(input) && sameAnchor(b.anchor, input.anchor));
   if (existing) return { list, bookmark: existing, added: false };
   const bookmark: Bookmark = { ...input, absPath, id: `bm-${now.toString(36)}-${list.length}`, createdAt: now };
   return { list: [...list, bookmark], bookmark, added: true };

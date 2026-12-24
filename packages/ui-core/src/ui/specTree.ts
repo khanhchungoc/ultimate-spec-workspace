@@ -1,5 +1,5 @@
 /**
- * Rows of the sidebar's Specs mode, and the spec icons of the file list.
+ * Rows of the sidebar's Specs section, and the spec icons of the file list.
  * The Specs tree is drawn by the file list itself (`fileBrowser.ts`): this module only turns
  * the specs into tree nodes and gives the parts that a file row does not have.
  */

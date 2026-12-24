@@ -12,7 +12,7 @@ test.describe('@web demo', () => {
     await page.getByRole('heading', { name: 'Use it with your own files' }).scrollIntoViewIfNeeded();
     await expect(page.locator('#sb-doc svg[aria-roledescription], #sb-doc iframe').first()).toBeVisible();
 
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await page.locator('.sb-tree-item[data-spec-key=":all"]').click();
     await page.locator('.sb-tree-item[data-spec-key]', { hasText: 'Room Booking' }).locator('.sb-tree-item-label').click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room Booking');
     await page.locator('.sb-bp-cover', { hasText: 'Check in to a booking' }).click();

@@ -16,7 +16,9 @@ export const WORKSPACE_BOOKMARK_KEYS = [
   'bookmarksHeight',
   'collapsedBookmarkFolders',
   // Spec board: the setup belongs to one workspace. The bookmark migration does not copy these.
-  'sidebarMode',
+  'specsOpen',
+  'specsHeight',
+  'specsFound',
   'specFolders',
   'specStatuses',
   'specSort',

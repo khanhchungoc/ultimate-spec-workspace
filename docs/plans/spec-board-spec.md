@@ -19,7 +19,7 @@ Show the initiatives, epics, features, and user stories of a repo on a board, as
 | Levels | The board supports four levels: initiative, epic, feature, and story. A level appears only if the board finds it. |
 | Columns | Version 1 has three fixed columns: Open, In progress, and Closed. The user drags statuses between them. Statuses without a column appear in **Uncategorized**. |
 | Identity | The file path identifies an item, not its ID. Duplicate IDs are allowed. |
-| Sidebar | The current file sidebar gets a **Files / Specs** switch. Specs mode shows the hierarchy. If no specs are found, the sidebar stays as it is today, without a switch. |
+| Sidebar | The file sidebar gets a **Specs** section below the files. It shows the hierarchy. If no specs are found, the sidebar has no section. |
 | Layout | The main area shows one item at a time. Each level has the same three tabs: Overview, Board, and List. The board never puts a box inside another box. |
 | Item view | A click on a title opens the file in the current Markdown viewer. There is no **View** button and no second viewer. |
 
@@ -31,26 +31,31 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 
 ### Open the board
 
-- The main way in is the **Specs** option in the file sidebar.
+- The main way in is the **Specs** section in the file sidebar.
 - The Home page also has a **Board** link if the workspace has specs. VS Code has the command **Ultimate Spec Explorer: Board**.
 - The board opens in the main area. Back and Forward work as they do for the Search page. The board of each item is a separate step in the history.
 
-### Sidebar: Files and Specs
+### Sidebar: files and the Specs section
 
-- The switch is at the top of the file sidebar, in VS Code and in the web app.
-- **Files** shows the current file list. The only change is the icons: files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
-- **Specs** shows initiatives, epics, features, and stories, each below its parent. Items with children show a count of closed stories, such as "2/5".
+- The files stay on top. The **Specs** section is below them and above **Bookmarks**, in VS Code and in the web app.
+- The title row folds the section. It also shows the picked folder, a search button for specs, and **Show all specs**. A menu has **Collapse all items** and **Bookmark folder**.
+- The user can change the height with the pointer or with the Up and Down arrow keys. The fold state and the height are saved for each workspace.
+- The section is open by default. An old saved sidebar mode gives an open section.
+- **Files** is the file list. Files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
+- **The section** shows initiatives, epics, features, and stories, each below its parent. Items with children show a count of closed stories, such as "2/5".
 - **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the shortest ending that is unique in that level. For example, `ep-00-lib-002` becomes `002`. If two epics end in `002`, all epics show one more part, such as `lib-002`. Duplicate full IDs do not count. The full ID is in the hover hint, the page title, the Overview tab, and the List tab.
-- **No specs found:** If the board detects no initiative, epic, feature, or story, the sidebar shows the normal file list without the switch. The user can still select a folder with **Open as board** in the folder menu.
-- **While detection runs:** Show the normal file list. Add the switch when the result is ready. Do not move the user to Specs mode automatically.
-- **Main area:** If the main area shows the Home page, a switch to Specs opens the **All specs** board. If a file is open, the switch changes only the sidebar.
-- **Memory:** Save the last mode for each workspace.
+- **No specs found:** The sidebar shows the file list without the section.
+- **Open as Specs:** The folder menu shows it for a folder with specs. It narrows the section and the board to that folder. **Show All Specs** removes the choice. A folder that is not read yet has **Look for Specs**.
+- **Loading:** A workspace that had specs before shows the section with a spinner on the first load. The old list stays during updates. An error has a **Try again** button. A new workspace shows only a thin bar in the file list until specs are found.
+- **Main area:** The **All specs** row opens the board of all specs. Folding the section changes only the sidebar.
+- **Split view:** An open split hides while the section is open. It comes back when the section folds. The folder menu has no **Open in Split View** during that time.
+- **Bookmarks:** A folder can have a normal bookmark and a bookmark that opens it as specs. The second one has its own icon and the word **Specs**.
 - **Click:** An initiative, epic, or feature opens its board. A story opens its file. The arrow only opens or closes the branch.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, a count, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
 - **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
-- **No folder view:** Specs mode always shows the whole tree. It has no step into a folder, no path line, and no split view.
+- **No folder view:** The section always shows the whole tree of the picked folder. It has no step into a folder and no path line.
 - **Right-click menu:** Only the options that make sense for an item: **Open in New Tab**, **Open With…**, **Copy Path**, **Bookmark**, and **Reveal** in VS Code. There is no new file, rename, delete, cut, paste, or drag. The **All specs** entry and the groups have no menu.
-- **More menu:** It keeps the refresh and name display options. The workspace folder options are only in Files mode.
+- **More menu:** The sidebar menu keeps the refresh, name display, and workspace folder options.
 - **Keyboard:** The Right and Left arrow keys open and close a branch. Enter does the same as a click.
 - **Fixed entries:** **All specs** is first. **No parent found** is last and appears only if a story needs it.
 - **Selection:** Open the parents of the selected item, so that the selection is always visible.
@@ -151,14 +156,14 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 ### Search in the top bar
 
-While the sidebar shows Specs, or on the board, a result opens like this. In all other cases, the search does not change.
+On the board, a result opens like this. In all other cases, the search does not change.
 
 | Result | Action |
 |---|---|
 | File or folder of an initiative, epic, or feature | Open its board or list in the same tab |
 | File or folder of a story | Open the story file in the same tab |
 | Heading or text match | Open the file at that place in the same tab |
-| Other file, or other folder | The same as in Files mode |
+| Other file, or other folder | The same as outside the board |
 | Bookmark | The rule for its target |
 
 ### Choose folders
@@ -393,19 +398,19 @@ The finished rules give the correct parent for all 102 stories. They also give t
 ## Technical design
 
 - **Board rules:** Add a pure module, `packages/ui-core/src/specBoard.ts`. It takes file paths and text, and returns levels, parents, reasons, and columns. It uses the file path as the key for each item. It has no screen or file access.
-- **Sidebar:** Add the switch and the Specs tree to the shared file browser, `packages/ui-core/src/ui/fileBrowser.ts`. VS Code (`packages/ide-ext/src/specFilesView.ts`) and the web app both use it, so one change covers both. Put the Specs tree in its own file, `packages/ui-core/src/ui/specTree.ts`.
+- **Sidebar:** Add the Specs section to the shared file browser, `packages/ui-core/src/ui/fileBrowser.ts`. VS Code (`packages/ide-ext/src/specFilesView.ts`) and the web app both use it, so one change covers both. The section frame is `ui/specSection.ts`, and its tree rows are in `ui/specTree.ts`. It shares the resize code of the split view (`ui/paneResize.ts`).
 - **Reuse the current sidebar:** The Specs tree must look and behave like the current file tree. If the mockup and the current sidebar differ, use the current sidebar.
   - Reuse its row style, indentation, arrows, hover and selected colors, hover hints, and scroll bar.
   - Reuse its open and close animation, sticky parent rows, keyboard use, and saved open folders.
   - Reuse its style for name shortening and its search box, if they fit.
-  - Add new styles only for the parts that do not exist today: the **Files / Specs** switch, the level and state icons, the ID, and the count.
+  - Add new styles only for the parts that do not exist today: the section, the level and state icons, the ID, and the count.
   - Share the code of the current tree. Do not copy it.
 - **Sidebar and board in VS Code:** The sidebar and the page are separate windows there. The sidebar sends its own message, `openBoard`, with the selected board item. If no page is open, the extension keeps the item until the new page asks for it.
 - **Board page:** Add `packages/ui-core/src/ui/boardPage.ts` and `packages/ui-core/src/styles/board-page.css`. Follow the Search page pattern, with a `BOARD_VIEW_PATH` view.
 - **Special views:** The app checks the Search and History paths in many places. Replace those repeated checks with one shared `isSpecialView` helper before you add the board path.
 - **File reading:** Add one optional adapter method, `readMarkdownFiles(paths)`, for both the VS Code extension and the web app. It returns text in batches. This avoids one request per file. Reuse the workspace path checks and the size limits of the current scan.
 - **Front matter:** The YAML reader is now in `packages/ui-core/src/markdown/frontmatter.ts`. The page renderer and the board rules share it. The sidebar can use it without loading the page renderer.
-- **Settings:** Save the folder setup, the column setup, the sort option, and the sidebar mode per workspace, next to the workspace bookmarks. Do not save it in global settings.
+- **Settings:** Save the folder setup, the column setup, the sort option, and the section fold state and height per workspace, next to the workspace bookmarks. Do not save it in global settings.
 - **Folder tree:** Reuse the current file tree data for the folder picker.
 - **Scan range:** Read Markdown files in the whole workspace to find linked children outside the selected folder. Skip dependency and build folders, as the current scan does.
 - **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board. Files that the app itself saves have their own event. If a whole folder changes, read all files again. A refresh keeps the scroll position, the focus, the search, and the open rows.
@@ -419,16 +424,16 @@ The finished rules give the correct parent for all 102 stories. They also give t
 - **Hosts:** Cover path checks, size limits, and unreadable files for `readMarkdownFiles`.
 - **Columns:** Cover the default groups, unknown statuses, columns without statuses, and new statuses after a saved setup.
 - **Stages:** Cover full, empty, and missing progress files, and unknown stage values.
-- **Sidebar:** Cover the switch, the saved mode, a workspace without specs, and a workspace that gets its first spec while it is open. Check that Files mode does not change.
+- **Sidebar:** Cover the section fold and height, a restart, a workspace without specs, a first spec while it is open, a missing folder, the folder menu states, split view, and both bookmark kinds.
 - **Settings:** Check that a setup in one workspace does not appear in another.
-- **Browser:** Switch to Specs, open each tab at each level, expand the list, search and sort the board, open a blocking story from its link, select another folder, drag a status, move a status with the keyboard, open a file from a title and from a card, and go back.
+- **Browser:** Use the Specs section, open each tab at each level, expand the list, search and sort the board, open a blocking story from its link, select another folder, drag a status, move a status with the keyboard, open a file from a title and from a card, and go back.
 - **Speed target:** Show the board in less than 2 seconds for 500 Markdown files on a normal laptop. Measure this before release.
 
 ## Build order
 
 1. Board rules and their tests. **Done.**
 2. File reading for both hosts, settings, and the special view helper. **Done.**
-3. The Files / Specs switch, the Specs tree, the Board tab, search, sort, and live refresh. **Done.**
+3. The Specs section, the Specs tree, the Board tab, search, sort, and live refresh. **Done.**
 4. Folder picker, column setup, and the file list menu item.
 5. List tab. **Done.** Overview tab, more browser tests, and README.
 

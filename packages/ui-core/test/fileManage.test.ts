@@ -168,6 +168,11 @@ class StubElement {
     this.children = [];
     this.append(...nodes);
   }
+  replaceWith(node: StubElement) {
+    const parent = this.parentElement!;
+    node.parentElement = parent;
+    parent.children[parent.children.indexOf(this)] = node;
+  }
   remove() {
     if (!this.parentElement) return;
     this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
@@ -237,6 +242,7 @@ class StubElement {
       }
       if (s === '.sb-fb-menu-sub') return this.classes.has('sb-fb-menu-sub');
       if (s === '.sb-fb-menu-more') return this.classes.has('sb-fb-menu-more');
+      if (s === '.sb-fb-menu-icon') return this.classes.has('sb-fb-menu-icon');
       if (s === '.sb-fb-menu-label') return this.classes.has('sb-fb-menu-label');
       if (s === '[data-drill-drop-dir]') return this.dataset.drillDropDir !== undefined;
       if (s === '[data-sticky-dir]') return this.dataset.stickyDir !== undefined;
@@ -279,7 +285,13 @@ function createTreeHarness(
   withOpenInNewTab = false,
   canReveal?: boolean,
   workspaceRoot?: string,
-  opts?: { currentDir?: string; isDrillDown?: boolean; withSticky?: boolean }
+  opts?: {
+    currentDir?: string;
+    isDrillDown?: boolean;
+    withSticky?: boolean;
+    specsMenu?: (dir: string) => import('../src/ui/fileManage.ts').SpecsMenuState | null;
+    canSplit?: boolean;
+  }
 ) {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
@@ -343,6 +355,7 @@ function createTreeHarness(
   const searched: string[] = [];
   const split: string[] = [];
   const removedWorkspaceFolders: string[] = [];
+  const specsRun: string[] = [];
 
   return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
     let active = 'spec.md';
@@ -372,6 +385,9 @@ function createTreeHarness(
       getCurrentDir: opts?.currentDir !== undefined || opts?.isDrillDown ? () => currentDir : undefined,
       isDrillDown: opts?.isDrillDown ? () => true : undefined,
       showNotice: (msg) => { notices.push(msg); },
+      specsMenu: opts?.specsMenu,
+      onSpecsMenu: (state, dir) => { specsRun.push(`${state} ${dir}`); },
+      canSplit: opts?.canSplit === undefined ? undefined : () => opts.canSplit!,
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
     return {
@@ -400,6 +416,7 @@ function createTreeHarness(
       searched,
       split,
       removedWorkspaceFolders,
+      specsRun,
     };
   });
 }
@@ -1285,3 +1302,63 @@ test('split-pane rows support reveal, other menu actions, selection sync, empty-
 
 
 
+
+type Harness = Awaited<ReturnType<typeof createTreeHarness>>;
+const menuLabels = (h: Harness) => h.menuEl.children.map((c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? '');
+const specsItem = (h: Harness) => h.menuEl.children.find((c) => c.dataset.specsItem !== undefined);
+const openDirMenu = (h: Harness) => h.dirRow.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+// The stub does not parse text, so each test reads the label that the code writes.
+test('folder menu shows the specs row for each state', async () => {
+  for (const [state, label] of [
+    ['open', 'Open as Specs'],
+    ['showAll', 'Show All Specs'],
+    ['look', 'Look for Specs'],
+    ['failed', 'Look for Specs Again'],
+    ['looking', 'Looking for specs…'],
+    [null, ''],
+  ] as const) {
+    const h = await createTreeHarness(false, false, undefined, undefined, { specsMenu: () => state });
+    openDirMenu(h);
+    if (!state) {
+      assert.equal(specsItem(h), undefined, 'no clues: no option');
+      continue;
+    }
+    const item = specsItem(h)!;
+    assert.equal(item.querySelector('.sb-fb-menu-label')!.textContent, label);
+    assert.equal(item.getAttribute('aria-disabled'), state === 'looking' ? 'true' : null);
+    item.dispatch('click');
+    assert.deepEqual(h.specsRun, state === 'looking' ? [] : [`${state} docs`]);
+  }
+});
+
+test('the waiting row changes in place in the open menu', async () => {
+  for (const [end, label] of [['open', 'Open as Specs'], [null, 'No specs found'], ['failed', 'Look for Specs Again']] as const) {
+    let state: 'looking' | 'open' | 'failed' | null = 'looking';
+    const h = await createTreeHarness(false, false, undefined, undefined, { specsMenu: () => state });
+    openDirMenu(h);
+    const index = h.menuEl.children.indexOf(specsItem(h)!);
+    const count = menuLabels(h).length;
+    h.ctrl.syncSpecsMenu();
+    assert.equal(specsItem(h)!.dataset.specsItem, 'looking');
+    state = end;
+    h.ctrl.syncSpecsMenu();
+    assert.equal(h.menuEl.hidden, false);
+    assert.equal(menuLabels(h).length, count);
+    assert.equal(h.menuEl.children[index].querySelector('.sb-fb-menu-label')!.textContent, label);
+    assert.equal(h.menuEl.children[index].getAttribute('aria-disabled'), end === null ? 'true' : null);
+  }
+});
+
+test('no split view entry while it is not available, and the native menu gets the specs state', async () => {
+  const web = await createTreeHarness(false, false, undefined, undefined, { canSplit: false });
+  openDirMenu(web);
+  assert.ok(!menuLabels(web).includes('Open in Split View'));
+
+  const native = await createTreeHarness(true, false, undefined, undefined, { specsMenu: () => 'open', canSplit: false });
+  native.dirRow.dispatch('mousedown', { button: 2 });
+  const context = JSON.parse(native.dirRow.dataset.vscodeContext);
+  assert.equal(context.specsMenu, 'open');
+  assert.equal(context.canSplit, false);
+  native.ctrl.runMenuAction('openAsSpecs', 'docs');
+  assert.deepEqual(native.specsRun, ['open docs']);
+});
