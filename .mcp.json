@@ -5,7 +5,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@colbymchenry/codegraph",
+        "@colbymchenry/codegraph@1.6.7",
         "serve",
         "--mcp"
       ]
