@@ -264,7 +264,7 @@ class Stage {
   }
 }
 
-// Keeps the mock window still when a scene scrolls the page, and drops the frame that Cite for Chat
+// Keeps the mock window still when a scene scrolls the page, and drops the frame that Cite to AI
 // draws around its own window: here it would run around the whole mock editor.
 const SHELL = '.ide-shell,.ide-body,.ide-editor{overflow:clip!important}.sb-root.sb-review-mode::after{display:none!important}';
 const HIDE_CHAT = '.ide-chat{display:none!important}.ide-body{grid-template-columns:44px 250px minmax(0,1fr)!important}#spec-editor-host .sb-link-modal-backdrop{left:294px!important;right:0!important}.clip-no-sidebar .ide-sidebar{display:none!important}.clip-no-sidebar .ide-body{grid-template-columns:44px minmax(0,1fr)!important}';
@@ -416,7 +416,7 @@ const CLIPS = {
       await s.heading('2. User Stories', 'start', false);
     },
     async play(s) {
-      await s.say('Turn on Cite for Chat');
+      await s.say('Turn on Cite to AI');
       await s.click('#sb-review-btn', 700);
       await s.say('Select text and add a note');
       const c = await s.page.evaluate(() => {

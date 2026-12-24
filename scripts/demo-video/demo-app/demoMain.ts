@@ -608,7 +608,7 @@ const demoApi = {
     chatInputEl.value = lastClipboardText;
     chatInputEl.focus();
     chatInputEl.scrollTop = chatInputEl.scrollHeight;
-    chatStatusEl.textContent = 'Pasted from Cite for Chat';
+    chatStatusEl.textContent = 'Pasted from Cite to AI';
   },
   showCaption: (tag: string, text: string) => {
     const cap = document.getElementById('demo-caption')!;

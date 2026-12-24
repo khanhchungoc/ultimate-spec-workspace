@@ -81,7 +81,7 @@ Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổ
 
 ![Chọn văn bản và một hàng bảng, thêm ghi chú cho từng mục, rồi dán vào khung chat AI](docs/media/readme/05-cite-for-chat.gif)
 
-Bật **Cite for Chat**, rồi chỉ vào phần cần chỉnh sửa:
+Bật **Cite to AI**, rồi chỉ vào phần cần chỉnh sửa:
 
 - chọn một câu,
 - nhấn vào một hàng bảng,

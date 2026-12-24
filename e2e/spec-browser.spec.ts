@@ -237,7 +237,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(sbRoot).toHaveAttribute('data-code-font', 'vscode');
   });
 
-  test('h. @viewer @tables @comments cite for chat on a table row and resolving a comment in password-rules.md', async ({
+  test('h. @viewer @tables @comments cite to AI on a table row and resolving a comment in password-rules.md', async ({
     page,
   }) => {
     await openSidebarFile(page, 'specs/password-rules.md');
