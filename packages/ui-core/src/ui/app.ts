@@ -215,7 +215,7 @@ import { createNavigationHistory, type NavigationEntry } from './navigationHisto
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { createSpecSource } from '../specSource.ts';
-import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, type SpecModel } from '../specView.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
 import {
   computeActiveHeadingTrail,
@@ -303,6 +303,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
+import { findSpecVisuals, visualsMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
 import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
@@ -1179,6 +1180,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let boardFailed = false;
   /** The same change marks as in the file list, by path. A new map only if a mark changed. */
   let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
+  let boardVisuals: ReadonlyMap<string, readonly SpecVisual[]> = new Map();
+  /** Specs that were just deleted. They stay on the board for a moment, crossed out. */
+  let boardDeleted: SpecItem[] = [];
+  let deletedTimer: ReturnType<typeof setTimeout> | null = null;
   let boardSeq = 0;
   let boardTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1219,10 +1224,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function readBoardChanges(): typeof boardChanges {
     const next = new Map<string, FileChangeState>();
-    for (const { path } of boardItems ?? []) {
+    const read = (path: string | null) => {
       const change = path ? fileBrowser.changeOf(path) : null;
       if (change) next.set(path!, change);
-    }
+    };
+    for (const { path } of boardItems ?? []) read(path);
+    for (const visuals of boardVisuals.values()) for (const { path } of visuals) read(path);
+    for (const { path } of boardDeleted) if (path) next.set(path, { kind: 'deleted', updating: false });
     if (JSON.stringify([...next]) !== JSON.stringify([...boardChanges])) boardChanges = next;
     return boardChanges;
   }
@@ -1238,7 +1246,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges() };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1248,6 +1256,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         {
           // Same tab, so that Back returns to the board.
           openFile: (path) => void loadFile(path),
+          openVisuals: (path) => {
+            const visuals = boardVisuals.get(path);
+            if (!visuals) return;
+            linkController.preview(path, visualsMarkdown(visuals));
+            for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
+          },
           openScope: openBoardView,
           onSortChange: (specSort) => saveSpecSetting({ specSort }),
           onViewChange: (specView) => saveSpecSetting({ specView }),
@@ -1297,13 +1311,44 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const statuses = JSON.stringify(settings.specStatuses ?? null);
     if (items === boardItems && statuses === boardStatuses) return;
     const hadSpecs = Boolean(boardItems?.length);
+    const known = new Set(knownFiles);
+    const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
+    if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
+    boardDeleted = gone;
+    if (items !== boardItems) {
+      const visuals = new Map<string, SpecVisual[]>();
+      for (const { path } of items) {
+        const found = path ? findSpecVisuals(specSource.textOf(path) ?? '', path) : [];
+        if (found.length > 0) visuals.set(path!, found);
+      }
+      boardVisuals = visuals;
+    }
     boardItems = items;
     boardStatuses = statuses;
-    boardModel = buildSpecModel(items, settings.specStatuses);
+    boardModel = buildSpecModel([...items, ...boardDeleted], settings.specStatuses);
     boardFailed = false;
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
     updateNavUi();
+  }
+
+  /** Fades the deleted cards out, then draws the board without them. */
+  function scheduleDeletedOut() {
+    const DELETED_MS = 5000;
+    const FADE_MS = 400;
+    if (deletedTimer) clearTimeout(deletedTimer);
+    const fade = (on: boolean) => docEl.querySelector('.sb-bp')?.classList.toggle('is-clearing', on);
+    fade(false);
+    deletedTimer = setTimeout(() => {
+      fade(true);
+      deletedTimer = setTimeout(() => {
+        deletedTimer = null;
+        boardDeleted = [];
+        boardModel = buildSpecModel(boardItems ?? [], settings.specStatuses);
+        if (activePath === BOARD_VIEW_PATH) renderBoardView();
+        fade(false);
+      }, FADE_MS);
+    }, DELETED_MS);
   }
 
   /** New and deleted files also change the file list, which refreshes the specs by itself. */
@@ -1954,6 +1999,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       changeOf(path) {
         askGit(); // Only the board asks, so other pages do not run Git.
         return fileChangeState(activity.stateOf(path), gitChanges.get(path), isInGitRepo(parentDir(path), gitSetup));
+      },
+      markSeen(path) {
+        activity.markSeen(path);
+        updateFileActivityUi();
       },
       setReviewState: noop,
     };
@@ -10108,6 +10157,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     hostEl.hidden = false;
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
+    const visuals = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath) : [];
+    if (visuals.length > 0) hostEl.appendChild(createVisualsBar(visuals));
+  }
+
+  /** The wireframes, diagrams and images of the open spec, by name. */
+  function createVisualsBar(visuals: readonly SpecVisual[]): HTMLElement {
+    const FIRST = 6;
+    const bar = document.createElement('nav');
+    bar.className = 'sb-visuals';
+    bar.setAttribute('aria-label', 'Visuals');
+    bar.innerHTML = `${iconSvg('image', 14)}<span>Visuals</span>`;
+    const addButton = (text: string, title: string, run: () => void) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = text;
+      button.title = title;
+      button.addEventListener('click', run);
+      bar.appendChild(button);
+      return button;
+    };
+    const addVisual = ({ name, line, path, shown }: SpecVisual) =>
+      addButton(name, shown ? 'Go to this place in the spec' : `Preview ${path}`, () => {
+        if (shown) return scrollToLine(line);
+        linkController.preview(path!);
+        fileBrowser.markSeen(path!);
+      });
+    visuals.slice(0, FIRST).forEach(addVisual);
+    if (visuals.length > FIRST) {
+      const more = addButton(`${visuals.length - FIRST} more`, 'Show all visuals', () => {
+        const [next] = visuals.slice(FIRST).map(addVisual);
+        more.remove();
+        next.focus();
+      });
+    }
+    return bar;
   }
 
   async function loadReviewedCopy(relPath: string): Promise<string | null> {

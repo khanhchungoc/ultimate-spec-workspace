@@ -593,7 +593,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await page.route('**/demoMain.ts*', async (route) => {
       const response = await route.fetch();
       const setup = `
-        for (const n of [1, 2, 3]) files.set('stories/us-' + n + '.us.md', { modifiedAt: '2026-12-01T00:00:00Z', content: '---\\nid: US-' + n + '\\nstatus: Draft\\n---\\n# Story ' + n });
+        for (const n of [1, 2, 3]) files.set('stories/us-' + n + '.us.md', { modifiedAt: '2026-12-01T00:00:00Z', content: '---\\nid: US-' + n + '\\nstatus: Draft\\n---\\n# Story ' + n + (n === 3 ? '\\n\\n[Screen](../pages/screen.html)' : '') });
         const git = window.__GIT__ = { asked: 0, listeners: [], openBoard: [] };
         adapter.readMarkdownFiles = async (paths) => paths.map((path) => ({ path, text: files.get(path)?.content ?? '' }));
         adapter.onOpenBoard = (cb) => git.openBoard.push(cb);
@@ -619,6 +619,10 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(marks).toHaveAttribute('title', 'Updated');
     await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card[data-kind]`)).toContainText('US-2');
     expect(await git((g) => g.asked)).toBe(1);
+    // A linked wireframe changed, but its story did not.
+    await git((g) => g.listeners.forEach((cb) => cb([{ path: 'pages/screen.html', status: 'modified', staged: false }])));
+    await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card[data-kind]`)).toHaveCount(0);
+    await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card`, { hasText: 'US-3' }).locator('.sb-bp-visuals .sb-tree-change')).toHaveAttribute('title', 'Updated');
   });
 
   test('@viewer @editor a JSON file changed on disk during unsaved edits asks what to keep', async ({ page }) => {

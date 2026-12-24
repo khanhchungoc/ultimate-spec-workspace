@@ -225,6 +225,8 @@ export interface FileBrowserController {
   isUpdating(path: string): boolean;
   /** The change that the file's row shows, for the same mark on the board. */
   changeOf(path: string): FileChangeState | null;
+  /** The user saw the file without opening it, for example in the preview sheet. */
+  markSeen(path: string): void;
   setReviewState(state: FileBrowserReviewState): void;
   setIndexing?(active: boolean): void;
   setSpecState?(state: FileBrowserSpecState): void;
@@ -3933,6 +3935,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     noteRewrittenFiles,
     isUpdating: (path) => fileActivity.isUpdating(path),
     changeOf,
+    markSeen(path) {
+      fileActivity.markSeen(path);
+      updateActivityUi();
+    },
     setReviewState(state) {
       review = state;
       render();

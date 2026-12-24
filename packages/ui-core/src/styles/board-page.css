@@ -1,4 +1,4 @@
-/* Spec board page. The only animation is the shared change mark, in spec-browser.css. */
+/* Spec board page. The shared change mark in spec-browser.css has the only animation. */
 
 .sb-bp {
   --sb-bp-n: 3; /* columns; set again on the page */
@@ -75,6 +75,16 @@
 .sb-bp-card[data-kind] { border-color: color-mix(in srgb, var(--sb-change-color) 55%, var(--sb-border)); }
 .sb-bp .sb-bp-card[data-kind] > .sb-bp-cover { padding-right: var(--space-20); }
 .sb-bp-card > .sb-bp-change { position: absolute; top: var(--space-10); right: var(--space-6); z-index: 1; }
+/* A deleted story stays for a moment, then fades out. */
+.sb-bp-card[data-kind="deleted"] { transition: opacity 0.4s; }
+.sb-bp-card[data-kind="deleted"] :is(.sb-bp-cover, .sb-bp-meta, .sb-bp-problems) { opacity: 0.6; cursor: default; }
+.sb-bp-card[data-kind="deleted"] > .sb-bp-cover,
+.sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
+.sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
+/* Wireframes, diagrams and images of the spec. */
+.sb-bp .sb-bp-visuals { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); margin: calc(-1 * var(--space-2)) 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); }
+.sb-bp .sb-bp-visuals:hover { background: var(--sb-action-hover); color: var(--sb-link); }
+.sb-bp-visuals > .sb-tree-change { margin: 0; padding: 0; }
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
@@ -137,7 +147,7 @@
 
 @media (pointer: coarse) {
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
-  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
+  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }
 }
 

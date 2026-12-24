@@ -89,6 +89,18 @@ test('new and changed files have the mark of the file list, and parents have a d
   assert.equal(own.includes('data-kind="folder"'), false);
 });
 
+test('visuals: a count with the names, and the mark of a changed wireframe', () => {
+  const visual = (name: string, path: string | null) => ({ name, path, line: 1, shown: !path, source: '' });
+  const d = { ...data([epic, item('a.md', { parent: epic.key }), item('b.md')]), visuals: new Map([['a.md', [visual('Booking <b>', 'w.html'), visual('Flow', null)]]]) };
+  const html = render(d, { rows: { [epic.key]: true } });
+  assert.equal(count(html, 'data-bp-visuals='), 1);
+  assert.ok(html.includes('title="Show 2 visuals: Booking &lt;b&gt;, Flow"'));
+  const changed = render({ ...d, changes: new Map([['w.html', { kind: 'changed', updating: false }]]) }, { rows: { [epic.key]: true } });
+  assert.equal(count(changed, 'title="Updated"'), 1);
+  assert.equal(changed.includes('class="sb-bp-card" data-kind'), false, 'the story file did not change');
+  assert.equal(count(changed, 'data-kind="folder"'), 1);
+});
+
 test('Check parent names both clues; a scope with only stories has no rows', () => {
   const other = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
   const story = item('a.md', {
@@ -204,6 +216,7 @@ test('controller: search, open, more, sort, scope change', () => {
   const calls: string[] = [];
   const page = createBoardPage(dom.element as unknown as HTMLElement, d, {
     openFile: (path) => calls.push(`file ${path}`),
+    openVisuals: (path) => calls.push(`visuals ${path}`),
     openScope: (scope) => calls.push(`scope ${scope}`),
     onSortChange: (sort) => calls.push(`sort ${sort}`),
     onViewChange: (view) => calls.push(`view ${view}`),

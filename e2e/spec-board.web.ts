@@ -140,7 +140,6 @@ test.describe('@web spec board', () => {
     await expect(done.locator('.sb-tree-change')).toHaveAttribute('title', 'Updated', { timeout: 10_000 });
     await expect(row.locator('.sb-bp-row-head .sb-tree-change')).toHaveAttribute('data-kind', 'folder');
     await expect(page.locator('.sb-bp-card .sb-tree-change')).toHaveCount(1);
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
     await done.locator('.sb-tree-change').click();
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
     await page.keyboard.press('Alt+ArrowLeft');
@@ -150,6 +149,52 @@ test.describe('@web spec board', () => {
     await row.getByRole('button', { name: 'Room booking', exact: true }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
     await expect(page.locator('.sb-bp-row')).toHaveCount(0);
+  });
+
+  test('visuals open over the board, a deleted story fades away, and a moved one does not show as deleted', async ({ page }) => {
+    test.setTimeout(60_000); // The web version looks for new and deleted files only every few seconds.
+    const wireframe = '```\n+----------------------+\n| Book a room          |\n| [ Date ]  [ Time ]   |\n| [ Save ]  [ Cancel ] |\n+----------------------+\n```\n';
+    await openFolder(page, {
+      ...SPECS,
+      'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\n## Booking screen\n\n${wireframe}\n[Month page](../pages/month.html)\n`,
+      'pages/month.html': '<!doctype html><h1>Month page</h1>',
+    });
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await page.getByLabel('Sort by').selectOption('id');
+    const card = (title: string) => page.locator('.sb-bp-card', { hasText: title });
+    await card('Cancel a booking 2').first().getByRole('button', { name: 'Show 2 visuals' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.locator('h3')).toHaveText(['Booking screen', 'Month page']);
+    await expect(sheet.locator('.sb-wireframe-preview svg')).toBeVisible();
+    await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sb-bp')).toBeVisible();
+
+    await page.evaluate(
+      async ({ folder, text }) => {
+        const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        const stories = await root.getDirectoryHandle('user-stories');
+        await stories.removeEntry('us-1.us.md');
+        await stories.removeEntry('us-3.us.md');
+        const moved = await root.getDirectoryHandle('epics');
+        const writable = await (await moved.getFileHandle('us-3.us.md', { create: true })).createWritable();
+        await writable.write(text);
+        await writable.close();
+      },
+      { folder: FOLDER, text: story(3, 'EP-1', 'Draft') }
+    );
+    const deleted = page.locator('.sb-bp-card[data-kind="deleted"]');
+    await expect(deleted).toHaveText(/See free rooms 1/, { timeout: 20_000 });
+    await expect(card('Invite people 3').first()).not.toHaveAttribute('data-kind', 'deleted');
+    await expect(deleted).toHaveCount(0, { timeout: 8_000 });
+    await expect(page.locator('.sb-bp')).toContainText('of 39 closed');
+
+    // The open spec names its visuals.
+    await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
+    const bar = page.getByRole('navigation', { name: 'Visuals' });
+    await expect(bar.getByRole('button')).toHaveText(['Booking screen', 'Month page']);
+    await bar.getByRole('button', { name: 'Month page' }).click();
+    await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
   });
 
   test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
