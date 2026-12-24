@@ -11354,6 +11354,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
+
+  // The side buttons of a mouse go back and forward, as in a web browser. The file list and the
+  // preview sheet handle them first for their own history.
+  const onMouseHistoryButton = (e: MouseEvent) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    const overlay = activeSpotlight?.handle.isOpen() || document.querySelector('[aria-modal="true"], .sb-lightbox-backdrop');
+    const entry = e.button === 3 ? navHistory.peekBack() : navHistory.peekForward();
+    // Nothing to go to: the web browser may leave the page.
+    if (!overlay && !entry) return;
+    e.preventDefault();
+    if (overlay || e.type !== 'mouseup') return;
+    if (e.button === 3) navigateBack();
+    else navigateForward();
+  };
+  const mouseHistoryEl: HTMLElement | Document = isContainerScroller ? container : document;
+  mouseHistoryEl.addEventListener('mousedown', onMouseHistoryButton as EventListener);
+  mouseHistoryEl.addEventListener('mouseup', onMouseHistoryButton as EventListener);
   navReloadBtnEl.addEventListener('click', () => {
     void reloadCurrentPage();
   });

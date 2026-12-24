@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The back and forward buttons on a mouse now work in every spec tab, on the board, and in the preview sheet.
 - The spec browser button at the top right of an editor now opens the file in a new tab. Before, it could replace the file in another spec tab. If a spec tab already shows the file, you go to that tab.
 - Spec board: a middle-click or Ctrl+click (Cmd+click on a Mac) opens a card, row or epic in a new tab. A right-click shows **Open in New Tab** and **Copy Path**. A click on a story in the sidebar opens it in the tab of the board, if there is one, so Back returns to the board.
 - An open spec now shows its path above the text, such as "All specs / Room booking / Pick a date", while the sidebar shows Specs. Click an item to open its board. This bar replaces the bar with the headings, and it no longer covers text.

@@ -316,6 +316,18 @@ test.describe('@web spec board', () => {
     await expect(page.locator('[data-bp-col="open"] .sb-bp-card')).toHaveCount(19);
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(before - 5);
 
+    // The side buttons of a mouse do the same as Back and Forward. The mouse of Playwright has none.
+    const cdp = await page.context().newCDPSession(page);
+    const side = async (button: 'back' | 'forward') => {
+      for (const type of ['mousePressed', 'mouseReleased'] as const) {
+        await cdp.send('Input.dispatchMouseEvent', { type, button, x: 800, y: 400, clickCount: 1 });
+      }
+    };
+    await side('forward');
+    await expect(page.locator('#sb-doc')).toContainText('Body of story');
+    await side('back');
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+
     // Another item is another page in the history.
     await page.locator('.sb-bp-crumb', { hasText: 'All specs' }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');

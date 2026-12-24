@@ -80,6 +80,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - A click on a card, a row, or a title opens in the same tab. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab.
 - A right-click on a card or a row shows **Open in New Tab** and **Copy Path**. The path starts at the workspace folder.
 - **Path bar:** While the sidebar shows Specs, a bar above an open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. In Files mode, or for a file that is not a spec, there is no bar.
+- **Mouse side buttons:** The back and forward buttons of a mouse do the same as Back and Forward in the toolbar.
 - **Browser button in VS Code:** The button at the top right of an editor opens the file in a new tab. If a spec tab already shows the file, VS Code goes to that tab.
 
 ### Large repos
