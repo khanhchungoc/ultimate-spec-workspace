@@ -24,7 +24,6 @@ import type {
   FileMetadata,
   FileTreeNode,
   GitCommitInfo,
-  GitSelectionCommitInfo,
   StorageAdapter,
   UserSettings,
   GitSetupState,
@@ -120,7 +119,6 @@ import { diffBaseText, editKeepsReviewInSync } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showSpecColumns } from './specColumns.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
-import type { HistoryPanel } from './historyPanel.ts';
 import { findBrokenLocalLinkTarget, parseLocalMarkdownLink, resolveWorkspaceFallbackPath, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   deleteBlockLines,
@@ -192,6 +190,7 @@ import {
   createLeftTabButton,
 } from './leftMoveTab.ts';
 import { createReviewMode } from './reviewMode.ts';
+import { createCompareView } from './compareView.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
@@ -325,7 +324,6 @@ const clipboardToMarkdownModule = lazyModule(() => import('../markdown/clipboard
 const blockEditorModule = lazyModule(() => import('./blockEditor.ts'));
 const tableEditorModule = lazyModule(() => import('./tableEditor.ts'));
 const tableSpotlightModule = lazyModule(() => import('./tableSpotlight.ts'));
-const historyPanelModule = lazyModule(() => import('./historyPanel.ts'));
 
 /** Captures clipboard image File objects synchronously before an async module load clears DataTransfer. */
 function snapshotClipboardImageFiles(dt: DataTransfer | null | undefined): File[] {
@@ -534,13 +532,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let rightPanelTab: RightPanelTab = 'outline';
   const gherkinTableBlocks = new Set<string>();
   const wireframeRawBlocks = new Set<string>();
-  let activeSelectionHistory: { startLine: number; endLine: number; label: string } | null = null;
-  let compareSeq = 0;
-  let historyPanel: HistoryPanel | null = null;
-  let historyPanelPath = '';
-  let historyPanelHostEl: HTMLElement | null = null;
-  /** The file whose folder is not in a Git repository: it gets no History section. */
-  let notRepoPath = '';
   /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
   let reviewedCopyPath = '';
   let hasReviewedCopy = false;
@@ -553,7 +544,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let openCommentsCount = 0;
   /** File metadata starts collapsed by default; History starts expanded. */
   let panelMetaOpen = false;
-  let panelHistoryOpen = true;
   let detailsCollapsed = false;
   let rawFrontmatter = false;
   let hasRightPanelContent = false;
@@ -2580,8 +2570,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeOutlineHostEl && tab !== rightPanelTab) {
       activeOutlineHostEl.hidden = false;
     }
-    if (visible && tab === 'outline' && panelHistoryOpen && historyAvailable()) {
-      void ensureHistoryPanelForActiveFile(true);
+    if (visible && tab === 'outline' && compare.isHistoryOpen() && compare.historyAvailable()) {
+      compare.loadHistory();
     }
     rightPanelEl.querySelectorAll<HTMLElement>('[data-rp-tab]').forEach((tabBtn) => {
       const isSelected = tabBtn.dataset.rpTab === tab;
@@ -2600,19 +2590,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void adapter.saveSettings(session.settings);
   }
 
-  function historyAvailable(): boolean {
-    return Boolean(
-      adapter.capabilities.gitHistory && adapter.git && session.activePath && isMarkdownFile(session.activePath) && notRepoPath !== session.activePath
-    );
-  }
-
   function shownRightPanelTab(): RightPanelTab {
     return rightPanelTab;
   }
 
   function setRightPanelTab(tab: RightPanelTab, ensureOpen = true) {
     // Re-read the list when File info is shown again (a commit may have happened meanwhile).
-    if (tab === 'outline' && rightPanelTab !== 'outline') historyPanel?.reload();
+    if (tab === 'outline' && rightPanelTab !== 'outline') compare.reloadHistory();
     rightPanelTab = tab;
     if (ensureOpen) {
       markRightPanelOpen(true);
@@ -2854,12 +2838,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     onRejectAll: () => {
       if (session.compareSession) {
-        void restoreWholeOldVersion();
+        void compare.restoreAll();
         return;
       }
       rejectAllToReviewed();
     },
-    onExitCompare: () => exitCompare(),
+    onExitCompare: () => compare.exit(),
+  });
+
+  const compare = createCompareView(session, {
+    adapter,
+    rootEl,
+    jumpPill,
+    setEditingToolbar,
+    clearFlashTimer,
+    flashStatus,
+    bottomLeftOffset,
+    setChangesSuspended: (on) => changes?.setSuspended(on),
+    recomputeDiffs,
+    renderDocument,
+    renderNotices,
+    applyDocumentMutation,
+    updateSaveUi,
   });
 
   function bottomLeftOffset(): number {
@@ -3710,7 +3710,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     pendingHeadingSlug = headingSlug || null;
     const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
-    endCompareState();
+    compare.end();
     flushReviewedCopySave();
     flushUndoHistorySave();
     reviewedCopyPath = '';
@@ -8662,12 +8662,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const rowAct = btn.dataset.diffRowAct;
       if (blockAct === 'accept') {
         e.stopPropagation();
-        acceptDiffEntry(entry.id);
+        compare.acceptEntry(entry.id);
         recomputeDiffs();
         renderDocument();
       } else if (blockAct === 'reject' && session.compareSession) {
         e.stopPropagation();
-        restoreFromOldVersion(rejectBlockDiff(session.compareSession.baseText, session.currentText, entry.id));
+        compare.restoreText(rejectBlockDiff(session.compareSession.baseText, session.currentText, entry.id));
       } else if (blockAct === 'reject') {
         e.stopPropagation();
         if (session.isDirty) {
@@ -8689,7 +8689,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           recomputeDiffs();
           renderDocument();
         } else if (session.compareSession) {
-          restoreFromOldVersion(rejectTableRowDiff(session.compareSession.baseText, session.currentText, entry.id, rowIndex));
+          compare.restoreText(rejectTableRowDiff(session.compareSession.baseText, session.currentText, entry.id, rowIndex));
         } else {
           applyDocumentMutation(rejectTableRowDiff(session.lastReviewedText, session.currentText, entry.id, rowIndex));
           recomputeDiffs();
@@ -9357,7 +9357,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const target = e.target as HTMLElement;
             if (target.closest('[data-diff-act], [data-diff-row-act], a[data-spec-link="true"]')) return;
             if (window.getSelection()?.toString().trim()) return;
-            acceptDiffEntry(activeDiff.id);
+            compare.acceptEntry(activeDiff.id);
             recomputeDiffs();
             renderDocument();
             const refreshedEl = docEl.querySelector(`[data-block-id="${CSS.escape(block.id)}"]`) as HTMLElement | null;
@@ -10323,244 +10323,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  /** One History list per open file, kept across re-renders of the right panel. */
-  async function ensureHistoryPanelForActiveFile(shouldLoad = false): Promise<HistoryPanel | null> {
-    const path = session.activePath;
-    if (!path || !adapter.git) return null;
-    if (historyPanel && historyPanelPath === path) {
-      if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
-        historyPanelHostEl.appendChild(historyPanel.el);
-      }
-      if (shouldLoad) historyPanel.ensureLoaded();
-      return historyPanel;
-    }
-    const mod = historyPanelModule.loaded ?? (await historyPanelModule.load());
-    if (path !== session.activePath || !adapter.git) return null;
-    if (historyPanel && historyPanelPath === path) {
-      if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
-        historyPanelHostEl.appendChild(historyPanel.el);
-      }
-      if (shouldLoad) historyPanel.ensureLoaded();
-      return historyPanel;
-    }
-    historyPanel?.destroy();
-    historyPanelPath = path;
-    historyPanel = mod.createHistoryPanel(document, {
-      load: (skip) => adapter.git!.getLog(path, { skip, limit: mod.HISTORY_PAGE_SIZE }),
-      onSelect: (commit, meta) => {
-        if (!commit) exitCompare();
-        else void enterCompare(commit, meta);
-      },
-      onNotRepo: () => {
-        notRepoPath = path;
-        if (path === session.activePath) historyPanel?.el.closest('details')?.setAttribute('hidden', '');
-      },
-    });
-    if (historyPanelHostEl && historyPanelHostEl.isConnected) {
-      historyPanelHostEl.appendChild(historyPanel.el);
-    }
-    if (shouldLoad) historyPanel.ensureLoaded();
-    return historyPanel;
-  }
-
-  /** File info's History accordion: the file's commit list, open by default in the side panel. */
-  function historyAccordion(): HTMLDetailsElement {
-    const details = document.createElement('details');
-    details.className = 'sb-file-meta-panel';
-    details.open = panelHistoryOpen;
-    details.setAttribute('aria-label', 'History');
-    const summary = document.createElement('summary');
-    summary.className = 'sb-file-meta-summary';
-    summary.innerHTML = '<span class="sb-file-meta-title">History</span>';
-    const body = document.createElement('div');
-    body.className = 'sb-file-meta-body sb-history-body';
-    historyPanelHostEl = body;
-    if (historyPanel && historyPanelPath === session.activePath) {
-      body.appendChild(historyPanel.el);
-    }
-    details.append(summary, body);
-    details.addEventListener('toggle', () => {
-      panelHistoryOpen = details.open;
-      if (details.open) void ensureHistoryPanelForActiveFile(true);
-    });
-    return details;
-  }
-
-  /** Close the open block editor before the document is re-rendered as a diff. */
-  function settleActiveEditor() {
-    if (!session.activeEditor) return;
-    if (session.activeEditorDirty) {
-      session.activeEditor.handle.commit();
-      return;
-    }
-    const editorToCancel = session.activeEditor;
-    session.activeEditor = null;
-    session.editingBlockId = null;
-    session.activeEditorDirty = false;
-    setEditingToolbar(false);
-    editorToCancel.handle.cancel();
-  }
-
-  async function enterCompare(
-    commit: GitCommitInfo,
-    meta?: { prevCommit: GitCommitInfo | null; isSinceHead: boolean }
-  ) {
-    const git = adapter.git;
-    if (!git || !session.activePath) return;
-    const path = session.activePath;
-    const seq = ++compareSeq;
-    const isSinceHead = Boolean(meta?.isSinceHead);
-    const isCommitCompare = !isSinceHead;
-    historyPanel?.setSelected(isSinceHead ? '__since_head__' : commit.hash);
-    const selCommit = commit as Partial<GitSelectionCommitInfo>;
-    const partScope = activeSelectionHistory;
-
-    const spliceSectionSlice = (sliceText: string): string => {
-      const lines = session.currentText.replace(/\r\n/g, '\n').split('\n');
-      const before = lines.slice(0, Math.max(0, partScope!.startLine - 1));
-      const after = lines.slice(Math.max(0, partScope!.endLine));
-      const sliceLines = sliceText === '' ? [] : sliceText.split('\n');
-      return [...before, ...sliceLines, ...after].join(session.currentText.includes('\r\n') ? '\r\n' : '\n');
-    };
-
-    let baseText: string;
-    let targetText: string | undefined;
-    if (partScope && typeof selCommit.sliceText === 'string') {
-      if (isSinceHead) {
-        baseText = spliceSectionSlice(selCommit.sliceText);
-      } else {
-        targetText = spliceSectionSlice(selCommit.sliceText);
-        const prevSel = meta?.prevCommit as Partial<GitSelectionCommitInfo> | null | undefined;
-        const prevSlice = prevSel && typeof prevSel.sliceText === 'string' ? prevSel.sliceText : '';
-        baseText = spliceSectionSlice(prevSlice);
-      }
-    } else {
-      try {
-        if (isSinceHead) {
-          try {
-            baseText = await git.getFileAtCommit(path, commit.hash);
-          } catch {
-            // Untracked or newly added file not yet in HEAD: show all blocks as added.
-            baseText = '';
-          }
-        } else {
-          targetText = await git.getFileAtCommit(path, commit.hash);
-          const prevRef = meta?.prevCommit
-            ? meta.prevCommit.hash
-            : commit.hash.startsWith('local:')
-              ? null
-              : `${commit.hash}~1`;
-          if (!prevRef) {
-            baseText = '';
-          } else {
-            try {
-              baseText = await git.getFileAtCommit(path, prevRef);
-            } catch {
-              // Root commit or file added in this commit: no previous version, show all as added.
-              baseText = '';
-            }
-          }
-        }
-      } catch (err) {
-        if (seq !== compareSeq || path !== session.activePath) return;
-        historyPanel?.setSelected(session.compareSession?.hash ?? null);
-        flashStatus(`Couldn't open that version${err instanceof Error ? `: ${err.message}` : ''}`);
-        return;
-      }
-    }
-    if (seq !== compareSeq || path !== session.activePath) return;
-    const { describeCommit } = historyPanelModule.loaded ?? (await historyPanelModule.load());
-    if (seq !== compareSeq || path !== session.activePath) return;
-    settleActiveEditor();
-    clearFlashTimer();
-    session.compareSession = {
-      hash: commit.hash,
-      shortHash: commit.shortHash,
-      label: describeCommit(commit, Date.now()),
-      baseText,
-      targetText,
-      isCommitCompare,
-      scopeLabel: partScope ? partScope.label : undefined,
-      authorUncertainty: commit.authorUncertainty,
-    };
-    jumpPill.setMode(isCommitCompare ? 'history' : 'compare');
-    jumpPill.setCompareInfo({
-      shortHash: session.compareSession.shortHash,
-      label: session.compareSession.label,
-      scopeLabel: session.compareSession.scopeLabel,
-      authorUncertainty: session.compareSession.authorUncertainty,
-    });
-    jumpPill.setLeftOffset(bottomLeftOffset());
-    changes?.setSuspended(true);
-    recomputeDiffs();
-    renderDocument();
-    renderNotices();
-  }
-
-  /** Drop compare state without re-rendering (the caller renders). */
-  function endCompareState() {
-    ++compareSeq;
-    if (!session.compareSession) return;
-    session.compareSession = null;
-    historyPanel?.setSelected(null);
-    jumpPill.setCompareInfo(null);
-    jumpPill.setMode('review');
-    changes?.setSuspended(false);
-  }
-
-  function exitCompare() {
-    if (!session.compareSession) {
-      ++compareSeq;
-      historyPanel?.setSelected(null);
-      return;
-    }
-    endCompareState();
-    recomputeDiffs();
-    renderDocument();
-    renderNotices();
-  }
-
-  /** "Accept" (review) or "Hide" (compare) one changed block. */
-  function acceptDiffEntry(entryId: string) {
-    if (session.compareSession) session.compareSession.baseText = acceptBlockDiff(session.compareSession.baseText, session.currentText, entryId);
-    else session.lastReviewedText = acceptBlockDiff(session.lastReviewedText, session.currentText, entryId);
-  }
-
-  /** "Restore" in compare mode: an ordinary unsaved edit (the user saves it). */
-  function restoreFromOldVersion(nextText: string) {
-    settleActiveEditor();
-    applyDocumentMutation(nextText);
-    recomputeDiffs();
-    updateSaveUi();
-    renderDocument();
-  }
-
-  async function restoreWholeOldVersion() {
-    if (!session.compareSession) return;
-    const compared = session.compareSession;
-    const choice = await showConfirmDialog(rootEl, {
-      title: compared.scopeLabel ? 'Restore this part?' : 'Restore the whole old version?',
-      message: compared.scopeLabel
-        ? `Only this part will be restored to "${compared.label}". Nothing is saved until you press Save.`
-        : `Every difference from "${compared.label}" will be undone in this file. Nothing is saved until you press Save.`,
-      buttons: [
-        { id: 'cancel', label: 'Cancel' },
-        { id: 'restore', label: 'Restore all', primary: true },
-      ],
-    });
-    if (choice !== 'restore' || session.compareSession !== compared) return;
-    const targetRestoreText = compared.isCommitCompare ? (compared.targetText ?? compared.baseText) : compared.baseText;
-    restoreFromOldVersion(targetRestoreText);
-    if (compared.isCommitCompare) {
-      exitCompare();
-    }
-  }
-
   function renderRightPanel() {
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
-    historyPanelHostEl = null;
+    compare.releaseHistoryHost();
     hasRightPanelContent = Boolean(session.activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
@@ -10569,7 +10336,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     // Headings live in the outline dots; this tab keeps the file details only.
     const outlineLabel = 'File info';
-    const showHistory = historyAvailable();
+    const showHistory = compare.historyAvailable();
     const commentsBadgeHtml =
       openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
 
@@ -10640,9 +10407,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     infoCard.appendChild(fileMetaSection);
-    if (showHistory) infoCard.appendChild(historyAccordion());
-    if (showHistory && panelHistoryOpen && !rightPanelEl.hidden && rightPanelTab === 'outline') {
-      void ensureHistoryPanelForActiveFile(true);
+    if (showHistory) infoCard.appendChild(compare.historyAccordion());
+    if (showHistory && compare.isHistoryOpen() && !rightPanelEl.hidden && rightPanelTab === 'outline') {
+      compare.loadHistory();
     }
   }
 
@@ -10820,7 +10587,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveStatusEl,
     showReviewState: (state) => fileBrowser.setReviewState(state),
     scheduleViewStateSave,
-    exitCompare,
+    exitCompare: compare.exit,
     closeOrCommitActiveEditor,
     hideSelectionBar,
   });
@@ -11410,7 +11177,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         adapter.git?.getSelectionLog &&
         session.activePath &&
         session.activePath.toLowerCase().endsWith('.md') &&
-        notRepoPath !== session.activePath
+        !compare.isNotRepo(session.activePath)
     );
     const activeFormats = mode === 'selection' ? detectSelectionFormats(commonEl) : undefined;
     const inTableCell = Boolean(commonEl?.closest('td, th, .sb-cell-editable'));
@@ -11508,7 +11275,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (blockEl.classList.contains('sb-diff-removed')) return null;
           const activeDiff = diffEntries.find((entry) => entry.newBlock?.id === blockId);
           if (activeDiff) {
-            acceptDiffEntry(activeDiff.id);
+            compare.acceptEntry(activeDiff.id);
             recomputeDiffs();
             renderDocument();
             blockEl = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
@@ -12015,28 +11782,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         endLine = actionBarAnchor.target.line;
         label = `Part history · Line ${startLine}`;
       }
-      activeSelectionHistory = { startLine, endLine, label };
-      const path = session.activePath;
       if (!isRightPanelOpen()) setRightPanelOpen(true);
-      panelHistoryOpen = true;
+      compare.openHistorySection();
       setRightPanelTab('outline');
-      void (async () => {
-        const mod = historyPanelModule.loaded ?? (await historyPanelModule.load());
-        const panel = await ensureHistoryPanelForActiveFile(false);
-        if (!panel || path !== session.activePath) return;
-        panel.loadSelection(
-          (skip) => getSelectionLog(path, { startLine, endLine, skip, limit: mod.HISTORY_PAGE_SIZE }),
-          {
-            label,
-            onShowWholeFile: () => {
-              activeSelectionHistory = null;
-              exitCompare();
-              panel.setScope(null);
-              panel.reload();
-            },
-          }
-        );
-      })();
+      void compare.loadPartHistory({ startLine, endLine, label }, getSelectionLog);
       actionBar.close();
     },
     onBookmark: () => {
@@ -13322,7 +13071,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       if (session.compareSession && !session.activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) {
-        exitCompare();
+        compare.exit();
         e.preventDefault();
       }
     } else if (!e.isComposing) {
@@ -13434,27 +13183,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (session.activePath !== nextPath) return;
     if (typeof opts?.compareBaseText === 'string') {
       const label = opts.compareLabel || 'Before AI edit';
-      ++compareSeq;
-      settleActiveEditor();
-      clearFlashTimer();
-      session.compareSession = {
-        hash: 'chat-snapshot',
-        shortHash: 'AI edit',
-        label,
-        baseText: opts.compareBaseText,
-        targetText: undefined,
-        isCommitCompare: false,
-      };
-      jumpPill.setMode('compare');
-      jumpPill.setCompareInfo({
-        shortHash: session.compareSession.shortHash,
-        label: session.compareSession.label,
-      });
-      jumpPill.setLeftOffset(bottomLeftOffset());
-      changes?.setSuspended(true);
-      recomputeDiffs();
-      renderDocument();
-      renderNotices();
+      compare.enterSnapshot(opts.compareBaseText, label);
       return;
     }
     if (adapter.git) {
@@ -13474,7 +13203,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         // Fall back to empty baseline when the file has no committed version yet.
       }
       if (session.activePath !== nextPath) return;
-      await enterCompare(headCommit, { prevCommit: null, isSinceHead: true });
+      await compare.enter(headCommit, { prevCommit: null, isSinceHead: true });
     }
   }
 
