@@ -35,7 +35,7 @@ test('mapRows: features without epics, and a last row for stories outside of eve
 
 test('mapRows: only stories give a row for each state, or one row without any status', () => {
   assert.deepEqual(rows([item('a', 'story', null, 'Done'), item('b', 'story', null, 'Doing'), item('c', 'story'), item('d', 'story', null, 'Waiting for Bob')]), [
-    ['In progress', '', 'b'], ['Unknown status', '', 'd'], ['No status', '', 'c'], ['Closed', '', 'a'],
+    ['In progress', '', 'b'], ['Other', '', 'c d'], ['Closed', '', 'a'],
   ]);
   assert.deepEqual(rows([item('a', 'story'), item('b', 'story')]), [['All stories', '', 'a b']]);
 });
@@ -46,18 +46,20 @@ test('mapRows: the latest change of an epic or of anything below it comes first'
   assert.deepEqual(rows(items).map(([title]) => title), ['A', 'B', 'C']);
 });
 
-test('the story map tells a missing status from an unknown one, and claims nothing without any status', () => {
+test('a missing and an unknown status look the same, the tip tells them apart, and the map claims nothing without any status', () => {
   const mixed = map([item('E', 'epic'), item('a', 'story', 'E', 'Done'), item('b', 'story', 'E'), item('c', 'story', 'E', 'Waiting for Bob')], changed('b'));
   const html = storyMapHtml(mixed);
   assert.equal(specFactsText(mixed.specs), '1 epic, 3 stories, 1 closed');
   assert.match(html, /1 of 3 closed/);
-  for (const text of ['Closed 1', 'No status 1', 'Unknown status 1', 'Changed 1']) assert.ok(html.includes(text), text);
+  for (const text of ['Closed 1', 'Other 2', 'Changed 1']) assert.ok(html.includes(text), text);
   assert.match(html, /aria-label="b, No status, changed"/);
+  assert.match(html, /aria-label="c, Waiting for Bob"/);
+  assert.equal(html.match(/is-other/g)?.length, 3);
   assert.equal(html.match(/tabindex="0"/g)?.length, 1);
 
   const bare = map([item('E', 'epic'), item('a', 'story', 'E'), item('b', 'story', 'E')]);
   assert.equal(specFactsText(bare.specs), '1 epic, 2 stories');
-  assert.doesNotMatch(storyMapHtml(bare), /closed|Unknown|No status \d/i);
+  assert.doesNotMatch(storyMapHtml(bare), /closed|Other \d/i);
   assert.match(storyMapHtml(bare), /These stories have no status/);
 });
 

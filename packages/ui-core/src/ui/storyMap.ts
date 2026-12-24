@@ -1,5 +1,5 @@
 /**
- * The story map of the Home page: one row for each epic, one small sheet of paper for each story.
+ * The story map of the Home page: one row for each epic, one small tile for each story.
  * It is an overview, so it has no levels to open: that is what the board is for.
  */
 import { SPEC_LEVELS, type SpecItem, type SpecLevel } from '../specBoard.ts';
@@ -25,24 +25,25 @@ const MAX_SHEETS = 120;
 const MAX_CHANGED = 5;
 
 const STATE_LABEL: Readonly<Record<StoryState, string>> = {
-  closed: 'Closed', progress: 'In progress', open: 'Open', unknown: 'Unknown status', missing: 'No status',
+  closed: 'Closed', progress: 'In progress', open: 'Open', other: 'Other',
 };
 const PLURAL: Readonly<Record<SpecLevel, string>> = {
   initiative: 'initiatives', epic: 'epics', feature: 'features', story: 'stories',
 };
 const count = (n: number, level: SpecLevel): string => `${n} ${n === 1 ? level : PLURAL[level]}`;
 
-/** The shape also tells the state, so color is not the only sign. An orange corner means changed. */
+/**
+ * A solid, upright tile. The shape also tells the state, so color is not the only sign: half full is in progress.
+ * A dot on the corner means changed.
+ */
 function sheetSvg(state: StoryState, changed: boolean, small: boolean): string {
-  const fold = small ? 13 : 9;
-  const page = changed
-    ? `M3 1H${25 - fold}L25 ${1 + fold}V31a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z`
-    : 'M3 1H23a2 2 0 0 1 2 2V31a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z';
-  const ink = small ? '' : state === 'closed' ? 'M8 20l4 4 7-8' : state === 'progress' ? 'M6 15h14M6 20h14M6 25h7' : '';
+  const r = small ? 6 : 5;
+  const ink = state === 'closed' && !small ? 'M7.5 17.5l4 4 7-8' : '';
   return (
-    `<svg class="sb-sheet is-${state}" viewBox="0 0 26 34" aria-hidden="true"><path class="sb-sheet-page" d="${page}"/>` +
+    `<svg class="sb-sheet is-${state}${small ? ' is-small' : ''}" viewBox="0 0 26 34" aria-hidden="true"><rect class="sb-sheet-page" width="26" height="34" rx="${r}"/>` +
+    (state === 'progress' ? `<path class="sb-sheet-half" d="M0 17H26V${34 - r}a${r} ${r} 0 0 1-${r} ${r}H${r}a${r} ${r} 0 0 1-${r}-${r}z"/>` : '') +
     (ink ? `<path class="sb-sheet-ink" d="${ink}"/>` : '') +
-    (changed ? `<path class="sb-sheet-fold" d="M${25 - fold} 1V${1 + fold}H25z"/>` : '') +
+    (changed ? `<circle class="sb-sheet-dot" cx="${small ? 23 : 24}" cy="${small ? 3 : 2}" r="${small ? 7.5 : 5}"/>` : '') +
     `</svg>`
   );
 }
@@ -51,7 +52,7 @@ function sheetSvg(state: StoryState, changed: boolean, small: boolean): string {
 export function specFactsText(specs: SpecModel): string {
   const items = [...specs.items.values()];
   const { stories, closed } = specs.all;
-  const hasStatus = stories.some((story) => storyState(specs, story) !== 'missing');
+  const hasStatus = stories.some((story) => storyState(specs, story) !== 'other');
   return [
     ...SPEC_LEVELS.flatMap((level) => {
       const n = items.filter((item) => item.level === level).length;
@@ -75,7 +76,7 @@ export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = 
   const sheet = (story: SpecItem): string => {
     const state = states.get(story)!;
     const change = specChange(specs, changes, story);
-    const more = [specs.shortIds.get(story.key), story.status || STATE_LABEL[state], change ? 'changed' : ''].filter(Boolean).join(', ');
+    const more = [specs.shortIds.get(story.key), story.status.trim() || 'No status', change ? 'changed' : ''].filter(Boolean).join(', ');
     // One Tab stop for the whole map. The arrow keys go from sheet to sheet.
     const tab = n === 0 ? 0 : -1;
     return (
@@ -88,7 +89,7 @@ export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = 
     const closed = sorted.filter((story) => states.get(story) === 'closed').length;
     const facts = sorted.length === 0
       ? ''
-      : !level || sorted.every((story) => states.get(story) === 'missing')
+      : !level || sorted.every((story) => states.get(story) === 'other')
         ? count(sorted.length, 'story')
         : `${closed} of ${sorted.length} closed`;
     const detail = [facts, row.above && `in ${row.above}`].filter(Boolean).join(', ');
@@ -105,10 +106,10 @@ export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = 
     );
   };
 
-  const noStatus = stories.length > 0 && total('missing') === stories.length;
+  const noStatus = stories.length > 0 && total('other') === stories.length;
   const legend = [
     ...(noStatus ? [] : STORY_STATES.filter((state) => total(state) > 0).map((state) => `<li>${sheetSvg(state, false, true)}${STATE_LABEL[state]} ${total(state)}</li>`)),
-    ...(changed > 0 ? [`<li>${sheetSvg(noStatus ? 'missing' : 'open', true, true)}Changed ${changed}</li>`] : []),
+    ...(changed > 0 ? [`<li>${sheetSvg(noStatus ? 'other' : 'open', true, true)}Changed ${changed}</li>`] : []),
   ].join('');
   return (
     `<section class="sb-home-section" aria-label="Story map"><div class="sb-home-section-head">` +
@@ -119,7 +120,7 @@ export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = 
       ? `<button type="button" class="sb-home-section-action sb-home-more" data-home-action="toggle-rows" aria-expanded="${allRows}">${allRows ? 'Show fewer' : `Show all ${rows.length} ${PLURAL[level ?? 'story']}`}</button>`
       : '') +
     (legend ? `<ul class="sb-home-list sb-home-legend">${legend}</ul>` : '') +
-    (noStatus ? '<p class="sb-home-empty">These stories have no status in their files, so the map shows only what exists and what changed.</p>' : '') +
+    (noStatus ? '<p class="sb-home-empty">These stories have no status that the app knows, so the map shows only what exists and what changed.</p>' : '') +
     `</section>`
   );
 }

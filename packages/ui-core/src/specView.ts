@@ -301,11 +301,11 @@ export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, time
   return rows;
 }
 
-/** `unknown` is a status without a column. `missing` is no status at all, which some workflows never write. */
-export type StoryState = BoardColumn | 'unknown' | 'missing';
-export const STORY_STATES: readonly StoryState[] = ['closed', 'progress', 'open', 'unknown', 'missing'];
+/** `other` has no column: no status at all, which some workflows never write, or a word that the app does not know. */
+export type StoryState = BoardColumn | 'other';
+export const STORY_STATES: readonly StoryState[] = ['closed', 'progress', 'open', 'other'];
 export const storyState = (model: SpecModel, story: SpecItem): StoryState =>
-  columnOf(story.status, model.statuses) ?? (story.status.trim() ? 'unknown' : 'missing');
+  columnOf(story.status, model.statuses) ?? 'other';
 
 export interface StoryMapRow {
   /** Null for a group. */
@@ -325,11 +325,11 @@ export function mapRows(model: SpecModel, times: SpecTimes): { level: SpecLevel 
   const all = model.all.stories;
   const level = (['epic', 'feature', 'initiative'] as const).find((one) => items.some((item) => item.level === one)) ?? null;
   if (!level) {
-    const states = (['progress', 'open', 'unknown', 'missing', 'closed'] as const)
+    const states = (['progress', 'open', 'other', 'closed'] as const)
       .map((state) => ({ state, stories: all.filter((story) => storyState(model, story) === state) }))
       .filter(({ stories }) => stories.length > 0);
-    const titles = { progress: 'In progress', open: 'Open', unknown: 'Unknown status', missing: 'No status', closed: 'Closed' };
-    const only = states.length === 1 && states[0].state === 'missing';
+    const titles = { progress: 'In progress', open: 'Open', other: 'Other', closed: 'Closed' };
+    const only = states.length === 1 && states[0].state === 'other';
     return { level, rows: states.map(({ state, stories }) => ({ item: null, title: only ? 'All stories' : titles[state], above: '', stories })) };
   }
   // An item below another one of its level is part of that row.

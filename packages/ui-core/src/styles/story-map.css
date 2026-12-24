@@ -155,42 +155,39 @@
   width: 100%;
 }
 
+.sb-sheet.is-open { --sheet-color: color-mix(in srgb, var(--sb-spec-open) 42%, var(--sb-bg)); }
+.sb-sheet.is-progress { --sheet-color: color-mix(in srgb, var(--sb-accent) 24%, var(--sb-bg)); }
+.sb-sheet.is-closed { --sheet-color: color-mix(in srgb, var(--sb-spec-closed) 82%, var(--sb-bg)); }
+.sb-sheet.is-other { --sheet-color: color-mix(in srgb, var(--sb-spec-open) 24%, var(--sb-bg)); }
+
 .sb-sheet-page {
-  fill: var(--sb-bg);
-  stroke: var(--sheet-color);
-  stroke-width: 2.5;
-  stroke-linejoin: round;
+  fill: var(--sheet-color);
 }
 
-.sb-home-map:not(.is-small) .sb-sheet-page {
-  stroke-width: 1.5;
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) .sb-sheet-page {
+  stroke: var(--sb-border);
+  stroke-width: 2;
+}
+
+.sb-sheet-half {
+  fill: var(--sb-accent);
 }
 
 .sb-sheet-ink {
   fill: none;
-  stroke: var(--sheet-color);
-  stroke-width: 2;
+  stroke: var(--sb-bg);
+  stroke-width: 2.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.sb-sheet-fold {
+/* The ring keeps the dot apart from the tile. */
+.sb-sheet-dot {
   fill: var(--sb-change-color);
-  stroke: var(--sb-change-color);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
+  stroke: var(--sb-bg);
+  stroke-width: 3;
+  paint-order: stroke;
 }
-
-.sb-sheet.is-open { --sheet-color: color-mix(in srgb, var(--sb-spec-open) 65%, var(--sb-bg)); }
-.sb-sheet.is-progress { --sheet-color: var(--sb-accent); }
-.sb-sheet.is-progress .sb-sheet-page { fill: color-mix(in srgb, var(--sb-accent) 16%, var(--sb-bg)); }
-.sb-sheet.is-closed { --sheet-color: color-mix(in srgb, var(--sb-spec-closed) 82%, var(--sb-bg)); }
-.sb-sheet.is-closed .sb-sheet-page { fill: var(--sheet-color); }
-.sb-sheet.is-closed .sb-sheet-ink { stroke: var(--sb-bg); stroke-width: 2.5; }
-.sb-sheet.is-unknown { --sheet-color: var(--sb-spec-none); }
-.sb-sheet.is-unknown .sb-sheet-page { stroke-dasharray: 4 3; }
-.sb-sheet.is-missing { --sheet-color: color-mix(in srgb, var(--sb-spec-open) 45%, var(--sb-bg)); }
-.sb-sheet.is-missing .sb-sheet-page { fill: color-mix(in srgb, var(--sb-spec-open) 22%, var(--sb-bg)); }
 
 .sb-home-map.is-entering .sb-home-sheet {
   animation: sb-sheet-in var(--dur-layout) ease-out backwards;
