@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, matchesSpec, shortenIds, sortSpecs, specFilePath,
+  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, searchSpecs, shortenIds, sortSpecs, specFilePath,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, specFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
 
@@ -95,8 +95,10 @@ test('sorts by priority with the ID as second rule, and searches ID and title', 
   const m = model(epic, story(10, { priority: 'Low' }), story(2), story(3, { priority: 'High' }), story(1, { priority: 'High' }));
   assert.deepEqual(sortSpecs(m, m.all.stories, 'priority').map((s) => s.id), ['US-1', 'US-3', 'US-10', 'US-2']);
   assert.deepEqual(sortSpecs(m, m.all.stories, 'id').map((s) => s.id), ['US-1', 'US-2', 'US-3', 'US-10']);
-  assert.ok(matchesSpec({ id: 'US-1', title: 'Pick a date' }, 'date us-1'));
-  assert.ok(!matchesSpec({ id: 'US-1', title: 'Pick a date' }, 'room'));
+  const first = m.all.stories.find((s) => s.id === 'US-1')!;
+  assert.ok(searchSpecs(m.all, `${first.title} us-1`)!.has(first.key));
+  assert.equal(searchSpecs(m.all, 'no such words')!.size, 0);
+  assert.equal(searchSpecs(m.all, '  '), null);
 });
 
 test('sidebar rows: synthetic paths, counts, state icons and escaped text', () => {

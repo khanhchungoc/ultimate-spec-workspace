@@ -1356,7 +1356,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           openScope: openBoardView,
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
           openScopeInNewTab: openBoardInNewTab,
-          copyPath: (path) => void adapter.copyToClipboard(path, path),
+          copyPath: (path) => {
+            void adapter.copyToClipboard(path, path);
+            flashStatus('Copied path');
+          },
           onSortChange: (specSort) => {
             saveSpecSetting({ specSort });
             void refreshBoardTimes();

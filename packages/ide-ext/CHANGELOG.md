@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Spec board: one search box now finds epics, features and stories. It replaces the separate filter box. You can mix words, such as a word from the epic and a word from the story.
+- Spec board: the visuals and the folder items of a card now have an icon and are together on their own line.
+- Spec board: the folder items of a card or an epic now show all files at once, without a **Show all** button.
+- Spec board: the board of an initiative, epic or feature now shows its path in the title line, such as **All specs › Epic › Feature**. Click a part to go back to it. The ID is now next to the title, and the folder items are next to the visuals.
+- Spec board: when you point at a card, a row or the title, a copy button shows. It copies the path from the workspace folder. The title no longer has an icon next to it, but changes color on hover to show that it opens the file.
+- Spec board: all arrows now show the hand cursor, and the arrow of a row has no background on hover.
 - Home page: if the folder has specs, a **story map** shows each epic as a row and each story as a small tile, with the latest change first. The color of a tile shows its status, and a dot on its corner means that it changed. Click a tile to open the story, or an epic to open its board. A list of changed specs and a large **Open board** button are new too.
 - Home page: the title is now the name of your project: the saved VS Code workspace, else the root folder of the Git repo, else the open folder.
 - The **Cite for Chat** button is now called **Cite to AI**. The home page no longer shows it, because there is nothing to cite there.

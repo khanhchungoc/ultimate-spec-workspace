@@ -13,19 +13,22 @@
 .sb-bp li { margin: 0; }
 /* No weight of its own, so the shared controls keep their look. */
 :where(.sb-bp) button:where(:not(.sb-btn, .sb-seg-btn)) { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
-.sb-bp svg { flex: none; }
+.sb-bp svg { flex: none; cursor: inherit; }
 .sb-bp :is(button, input):focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
 
 /* Header */
-.sb-bp-path { display: flex; flex-wrap: wrap; gap: var(--space-6); font-size: var(--text-md); color: var(--sb-muted); }
-.sb-bp-path li + li::before { content: "/"; margin-right: var(--space-6); }
+/* The path and the title are one line. The parents are smaller, so the title stands out. */
+.sb-bp-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); margin: var(--space-4) 0; font-size: var(--text-2xl); }
+.sb-bp-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); font-size: var(--text-xl); color: var(--sb-muted); }
+.sb-bp-path li { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
+.sb-bp .sb-bp-crumb { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.sb-bp .sb-bp-crumb:hover { color: var(--sb-link); }
 .sb-bp .sb-bp-crumb:hover,
-.sb-bp .sb-bp-title:hover > span { text-decoration: underline; text-underline-offset: 3px; }
-.sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-4) 0; font-size: var(--text-2xl); font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
-.sb-bp .sb-bp-title { display: inline-flex; align-items: center; gap: var(--space-8); }
-.sb-bp-title > svg { color: var(--sb-muted); }
-.sb-bp-title:hover > svg { color: var(--sb-link); }
+.sb-bp .sb-bp-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sb-bp .sb-bp-title:hover { color: var(--sb-link); }
+.sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: inherit; font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
 .sb-bp-level { display: inline-flex; }
+.sb-bp-h1 > .sb-bp-id { color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-regular); }
 .sb-bp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); margin-bottom: var(--space-12); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-bar { display: flex; gap: var(--space-2); width: 140px; height: 8px; border-radius: var(--radius-sm); overflow: hidden; }
 .sb-bp-bar i { flex-basis: 0; background: currentColor; }
@@ -40,9 +43,9 @@
 .sb-bp-facts dt { flex: none; color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp .sb-bp-facts dd { min-width: 0; max-width: 32ch; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-bp-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-16); }
-.sb-bp-links { display: flex; flex: none; gap: var(--space-12); margin-left: auto; }
+.sb-bp-links { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-left: auto; }
 /* Only the links: no box. */
-.sb-bp-about.is-bare .sb-bp-links { margin-left: calc(-1 * var(--space-4)); }
+.sb-bp-about.is-bare .sb-bp-links { margin-left: calc(-1 * var(--space-6)); }
 .sb-bp-about.is-bare { padding: 0; border: 0; background: none; }
 
 /* Search and sort */
@@ -50,7 +53,7 @@
 .sb-bp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin-bottom: var(--space-12); }
 .sb-bp-actions { display: inline-flex; margin-left: calc(-1 * var(--space-4)); }
 .sb-bp-actions:empty { display: none; }
-.sb-bp-find { position: relative; display: flex; align-items: center; flex: 0 1 240px; color: var(--sb-muted); }
+.sb-bp-find { position: relative; display: flex; align-items: center; flex: 0 1 320px; color: var(--sb-muted); }
 .sb-bp-find svg { position: absolute; left: var(--space-10); pointer-events: none; }
 .sb-bp input { box-sizing: border-box; min-height: 32px; font: inherit; font-size: var(--text-md); color: var(--sb-input-fg); background: var(--sb-input-bg); border: 1px solid var(--sb-input-border); border-radius: var(--radius-md); padding: 0 var(--space-8); }
 .sb-bp .sb-bp-find input { width: 100%; padding-left: var(--space-32); }
@@ -90,6 +93,17 @@
 .sb-bp-cover::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-md); }
 .sb-bp .sb-bp-cover:focus-visible { outline: 0; }
 .sb-bp .sb-bp-cover:focus-visible::after { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
+/* Copies the path. Its room is always there, so nothing moves on hover. On a card it lies over the end of the title. */
+.sb-bp .sb-bp-copy { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--sb-muted); opacity: 0; }
+.sb-bp :is(.sb-bp-card, .sb-bp-row-head, .sb-bp-h1, .sb-bp-list tr):hover .sb-bp-copy,
+.sb-bp .sb-bp-copy:is(:focus-visible, .is-copied) { opacity: 1; }
+.sb-bp-copy > .sb-icon { width: 14px; height: 14px; }
+.sb-bp .sb-bp-copy:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
+.sb-bp .sb-bp-copy.is-copied { color: var(--sb-spec-closed); }
+.sb-bp .sb-bp-card > .sb-bp-copy { position: absolute; top: var(--space-8); right: var(--space-6); z-index: 1; background: var(--sb-bg); }
+.sb-bp .sb-bp-card[data-kind] > .sb-bp-copy { right: 28px; }
+/* Touch has no hover, and a hidden button must not take a tap. The long-press menu has the same action. */
+@media (hover: none) { .sb-bp .sb-bp-copy { display: none; } }
 /* New or changed file: the mark of the file list, in the corner of the card. */
 .sb-bp-change { display: inline-flex; flex: none; cursor: pointer; }
 .sb-bp-card[data-kind] { border-color: color-mix(in srgb, var(--sb-change-color) 55%, var(--sb-border)); }
@@ -97,34 +111,37 @@
 .sb-bp-card > .sb-bp-change { position: absolute; top: var(--space-10); right: var(--space-6); z-index: 1; }
 /* A deleted story stays for a moment, then fades out. */
 .sb-bp-card[data-kind="deleted"] { transition: opacity 0.4s; }
-.sb-bp-card[data-kind="deleted"] :is(.sb-bp-cover, .sb-bp-meta, .sb-bp-problems) { opacity: 0.6; cursor: default; }
+.sb-bp-card[data-kind="deleted"] :is(.sb-bp-cover, .sb-bp-meta, .sb-bp-extras, .sb-bp-problems) { opacity: 0.6; cursor: default; }
 .sb-bp-card[data-kind="deleted"] > .sb-bp-cover,
 .sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
 /* Files in the folder of an item: in its card, below a parent row or the page title, and as rows in the list. */
 .sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
-.sb-bp :is(.sb-bp-row, .sb-bp-head) > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
+.sb-bp :is(.sb-bp-row, .sb-bp-head, .sb-bp-about) > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
 .sb-bp .sb-bp-row > .sb-bp-files { margin: 0 var(--space-4) var(--space-8) 28px; }
 .sb-bp .sb-bp-head > .sb-bp-files { margin-bottom: var(--space-12); }
-.sb-bp .sb-bp-files .sb-bp-more { min-height: 24px; margin: 0; font-size: var(--text-sm); }
-.sb-bp-list .sb-bp-file-row .sb-bp-more { margin: 0; font-size: var(--text-sm); }
-.sb-bp .sb-bp-files-toggle { margin-right: calc(-1 * var(--space-4)); }
-.sb-bp .sb-bp-meta > .sb-bp-files-toggle { margin-left: auto; }
-.sb-bp .sb-bp-meta > .sb-bp-stage + .sb-bp-files-toggle { margin-left: 0; }
-.sb-bp-files-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.sb-bp-files-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+/* The shared folder is filled. Here it is a line icon, like the one for visuals. */
+.sb-bp-files-toggle > svg:first-child path { fill: none; stroke: currentColor; }
 .sb-bp .sb-bp-file { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; min-height: 24px; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere; }
 .sb-bp .sb-bp-file:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp-file > .sb-tree-type-icon { flex: none; }
 .sb-bp-dir { color: var(--sb-muted); }
 .sb-bp-list .sb-bp-file-row td { padding-block: var(--space-2); }
 /* Wireframes, diagrams and images of the spec. */
-.sb-bp :is(.sb-bp-visuals, .sb-bp-read) { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); margin: calc(-1 * var(--space-2)) 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
-.sb-bp :is(.sb-bp-visuals, .sb-bp-read):hover { background: var(--sb-action-hover); color: var(--sb-link); }
+.sb-bp :is(.sb-bp-visuals, .sb-bp-read) { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); height: 24px; padding: 0 var(--space-6); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; }
+/* It has no icon, so its color shows that it is a link. */
+.sb-bp .sb-bp-read { color: var(--sb-link); }
+.sb-bp :is(.sb-bp-visuals, .sb-bp-read):hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-bp-visuals > .sb-tree-change { margin: 0; padding: 0; }
 .sb-bp-meta,
+.sb-bp-extras,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
+/* No box at rest, so the icon lines up with the text of the card. */
+.sb-bp-extras { margin-left: calc(-1 * var(--space-6)); }
 .sb-bp-meta,
+.sb-bp-extras,
 .sb-bp-problems { flex-wrap: wrap; }
 .sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
@@ -171,7 +188,6 @@
 .sb-bp-item > .sb-bp-dup { flex: none; color: var(--sb-muted); }
 .sb-bp-item > .sb-bp-kind { flex: none; color: var(--sb-muted); font-size: var(--text-sm); }
 .sb-bp .sb-bp-twist { flex: none; display: inline-flex; margin: calc(-1 * var(--space-4)); padding: var(--space-4); border-radius: var(--radius-sm); }
-.sb-bp-twist:hover:not(:disabled) { background: var(--sb-action-hover); }
 .sb-bp .sb-bp-twist:disabled { cursor: default; }
 .sb-bp-name { min-width: 0; }
 .sb-bp button.sb-bp-name:hover { text-decoration: underline; text-underline-offset: 3px; }

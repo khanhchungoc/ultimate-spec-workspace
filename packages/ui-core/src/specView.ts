@@ -360,48 +360,29 @@ export function findDeletedSpecs(before: readonly SpecItem[], now: readonly Spec
   return before.filter((item) => gone.has(item) || (!item.path && above.has(item.key) && !keys.has(item.key)));
 }
 
-/** Every word of the query is in the ID or the title. */
-export function matchesSpec(item: Pick<SpecItem, 'id' | 'title'>, query: string): boolean {
-  const text = `${item.id} ${item.title}`.toLowerCase();
-  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
-}
-
-const isParent = (node: SpecNode): boolean => node.item !== null && node.item.level !== 'story';
-
-/** True if there are initiatives, epics or features below the node. */
-export const hasParents = (node: SpecNode): boolean => node.children.some((child) => isParent(child) || hasParents(child));
-
-export interface ParentMatch {
-  /** Keys of the nodes that stay: each match with everything below it, and the way to it. */
-  shown: ReadonlySet<string>;
-  /** Keys of the nodes that stay only because something below them matches. */
-  way: ReadonlySet<string>;
-}
-
 /**
- * Finds the initiatives, epics and features below a node with every word of the query in the ID or title.
- * Null means no filter: the query is empty, there are no parents, or the node itself is inside a match.
+ * Keys of the items below a node that a search keeps. Each word must be in the ID or title of the item or of something above it.
+ * An item that matches stays with everything below it, and with the way to it. Null means that there is no search.
  */
-export function matchParents(model: SpecModel, node: SpecNode, query: string): ParentMatch | null {
-  if (!query.trim() || !hasParents(node)) return null;
-  const matches = (one: SpecNode): boolean => isParent(one) && matchesSpec(one.item!, query);
-  if ([node, ...ancestorsOf(model, node.key)].some(matches)) return null;
+export function searchSpecs(node: SpecNode, query: string): ReadonlySet<string> | null {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
   const shown = new Set<string>();
-  const way = new Set<string>();
   const addAll = (one: SpecNode): void => {
     shown.add(one.key);
     one.children.forEach(addAll);
   };
-  const walk = (one: SpecNode): boolean => {
-    if (matches(one)) {
+  const walk = (one: SpecNode, above: string): boolean => {
+    const text = one.item ? `${above} ${one.item.id} ${one.item.title}`.toLowerCase() : above;
+    if (words.every((word) => text.includes(word))) {
       addAll(one);
       return true;
     }
-    if (one.children.filter(walk).length === 0) return false;
+    if (one.children.filter((child) => walk(child, text)).length === 0) return false;
     shown.add(one.key);
-    way.add(one.key);
     return true;
   };
-  node.children.forEach(walk);
-  return { shown, way };
+  // The node itself does not count: its title would match everything on its own board.
+  node.children.forEach((child) => walk(child, ''));
+  return shown;
 }
