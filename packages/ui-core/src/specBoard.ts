@@ -88,7 +88,51 @@ export const ABOUT_NAME_RE =
 const RETRO_NAME_RE = /(^|[-_. ])(retrospective|retro)([-_. ]\d[\d_.-]*)?$/i;
 export const ABOUT_FOLDER_RE = /(^|\/)(guides?|tutorials|how-to|retrospectives|reports|reviews|plans|research|examples)(\/|$)/i;
 /** Folders of the tools themselves: their templates, commands and skills are not specs. */
-const TOOL_PATH_RE = /(^|\/)(templates|\.github|\.specify|_bmad|\.bmad-core|\.kiro\/(settings|steering))\/|(^|\/)\.[^/]+\/([^/]+\/)*(commands|skills|agents|rules|prompts|hooks)\//i;
+const TOOL_PATH_RE = /(^|\/)(templates|archive-v6|\.github|\.specify|_bmad|\.bmad-core|\.kiro\/(settings|steering))\/|(^|\/)\.[^/]+\/([^/]+\/)*(commands|skills|agents|rules|prompts|hooks)\//i;
+
+/** A file that BMAD 6 or 7 writes while it builds one story. It is that story, or a part of it. */
+function isBuildRecord(file: ParsedFile): boolean {
+  if (!/^(feature|bugfix|refactor|chore)$/.test(words(file.fields.text('type')))) return false;
+  if (!/^(draft|ready for dev|in progress|in review|built|done|blocked|dropped)$/.test(words(file.fields.text('status')))) return false;
+  // These fields can be empty, so only their names count.
+  return /^(route|ticket|baseline_revision):/m.test(file.text.split(/^---[ \t]*$/m, 2)[1] ?? '');
+}
+/** `spec-1-1-name` and `1-1-name` build story 1.1. */
+const BUILD_ID_RE = /^(?:spec-)?(\d+)-(\d+[a-z]?)(?=-|$)/i;
+const BUILD_KIND: Readonly<Record<string, string>> = { bugfix: 'bug', chore: 'chore' };
+
+/** The retrospective and the context cache of a BMAD epic. */
+const isEpicNote = (file: ParsedFile): boolean => {
+  const stem = stemOf(file.path);
+  if (/^epic-\d+-retro(spective)?([-_]\d[\d-]*)?$/i.test(stem)) return true;
+  return /^epic-\d+-context$/i.test(stem) && /^epic \d+ context\b/i.test(factsOf(file).h1);
+};
+
+/** The project of a file inside `_bmad-output`. Null: not there. One repo can hold several projects. */
+const projectOf = (item: SpecItem): string | null => /^(.*?)_bmad-output\//.exec(item.path ?? item.key)?.[1] ?? null;
+const otherProject = (a: SpecItem, b: SpecItem): boolean => {
+  const [one, two] = [projectOf(a), projectOf(b)];
+  return one !== null && two !== null && one !== two;
+};
+
+/** One card for each story that build files name: the story file, or else the latest build file. */
+function dropOlderBuilds(levels: Map<string, Found>, files: readonly ParsedFile[]): void {
+  const numberOf = (file: ParsedFile): string | null => {
+    const found = BUILD_ID_RE.exec(stemOf(file.path));
+    return found ? `${parentDir(file.path)}/${found[1]}.${found[2]}`.toLowerCase() : null;
+  };
+  const stories = files.filter((file) => levels.get(file.path)?.level === 'story' && numberOf(file) !== null);
+  const written = new Set(stories.filter((file) => !isBuildRecord(file)).map(numberOf));
+  const latest = new Map<string, string>();
+  const builds = stories.filter(isBuildRecord).sort((a, b) => stemOf(a.path).localeCompare(stemOf(b.path), undefined, { numeric: true }));
+  for (const file of builds) {
+    const number = numberOf(file)!;
+    const before = latest.get(number);
+    if (before !== undefined) levels.delete(before);
+    if (written.has(number)) levels.delete(file.path);
+    else latest.set(number, file.path);
+  }
+}
 
 /** CCPM moves finished epics here, `.archived/` before version 2. */
 const CCPM_ARCHIVE_RE = /(^|\/)\.claude\/epics\/\.?archived$/i;
@@ -203,7 +247,7 @@ function* findLevels(
   files: readonly ParsedFile[],
   setup: SpecFolderSetup
 ): Generator<void, { levels: Map<string, Found>; byName: ByName; mains: Map<string, string> }> {
-  const kept = files.filter(({ path }) => isKept(path, setup));
+  const kept = files.filter((file) => isKept(file.path, setup) && !isEpicNote(file));
   const byName: ByName = new Map(kept.map((file) => [nameKey(parentDir(file.path), stemOf(file.path)), file]));
   const mains = findMainFiles(kept, byName, setup);
   const itemFolders = new Set(mains.keys());
@@ -250,8 +294,9 @@ function* findLevels(
     };
 
     const type = typeOf(file);
-    const typed = levelOfType(type);
-    const kind = WORK_KINDS.has(type) ? type : null;
+    const build = isBuildRecord(file);
+    const typed = build ? 'story' : levelOfType(type);
+    const kind = build ? (BUILD_KIND[type] ?? null) : WORK_KINDS.has(type) ? type : null;
     // `story/progress` is a part of a story, so the user's level does not make it a card.
     if (type.includes('/')) continue;
     const suffix = SUFFIX_RE.exec(baseName(path).replace(MARKDOWN_RE, ''))?.[1].toLowerCase();
@@ -268,7 +313,7 @@ function* findLevels(
     if (type && !typed && !kind) continue;
 
     let level = typed ?? (kind ? 'story' : suffix ? LEVEL_BY_SUFFIX[suffix] : undefined);
-    if (type === 'feature' && featureIsKind(folder)) continue;
+    if (type === 'feature' && !build && featureIsKind(folder)) continue;
     if (!level && !type) {
       const fromId = FOLDER_NOTE_RE.test(stem) ? undefined : levelFromId(file, () => (ids.get(folder) ?? 0) > 1);
       level = fromId ?? groupLevel(folderLevel);
@@ -291,6 +336,8 @@ function* findLevels(
     const story = base === undefined ? undefined : byName.get(nameKey(parentDir(path), base));
     if (story && story.path !== path && levels.get(story.path)?.level === 'story' && !chosenByUser.has(path)) levels.delete(path);
   }
+
+  dropOlderBuilds(levels, kept);
 
   // Numbered files next to the main file of an epic or feature are its stories.
   for (const file of kept) {
@@ -398,8 +445,10 @@ function describe(file: ParsedFile, level: SpecLevel, main: boolean, byName: ByN
   const sameLevel = !!headed && levelOfWord(headed[1]) === level;
   // BMAD writes `1-1-name.md` for `Story 1.1`.
   const dashed = sameLevel && headed[2].includes('.') ? headed[2].replace(/\./g, '-') : '';
+  const built = isBuildRecord(file) ? BUILD_ID_RE.exec(stem) : null;
   const id =
     fields.text('id', 'key') ||
+    (built ? `${built[1]}.${built[2]}` : '') ||
     (dashed && new RegExp(`^${dashed}([-_ ]|$)`).test(stem) ? headed![2] : '') ||
     ID_IN_NAME_RE.exec(stem)?.[1] ||
     (sameLevel ? headed[2] : '') ||
@@ -484,7 +533,7 @@ function nearest(same: SameId, from: SpecItem, levels: readonly SpecLevel[]): Sp
     let found: SpecItem | null = null;
     for (const level of levels) {
       for (const item of same.get(level)?.get(folder) ?? []) {
-        if (item === from) continue;
+        if (item === from || otherProject(item, from)) continue;
         if (found) return null;
         found = item;
       }
@@ -546,7 +595,7 @@ function* findHolders(
   let read = 0;
   for (const file of files) {
     if (++read % STEP === 0) yield;
-    if (!isKept(file.path, setup)) continue;
+    if (!isKept(file.path, setup) || isEpicNote(file)) continue;
     const holder = holderOf(file, levels.get(file.path)?.level, byName);
     if (holder) holders.push(holder);
   }
@@ -724,7 +773,7 @@ function mergeTwice(items: Map<string, SpecItem>): void {
     const matches = new Map<SpecItem, SpecItem[]>();
     for (const item of items.values()) {
       if (item.level !== level || item.heading === null || !item.id) continue;
-      let fits = files.get(`${level}:${sameId(item.id)}`)?.filter((file) => file.path !== item.path) ?? [];
+      let fits = files.get(`${level}:${sameId(item.id)}`)?.filter((file) => file.path !== item.path && !otherProject(file, item)) ?? [];
       if (level === 'story' && fits.length > 0) {
         const epic = epicOf(item);
         fits = fits.filter((file) => !epic || !epicOf(file) || epicOf(file) === epic);
