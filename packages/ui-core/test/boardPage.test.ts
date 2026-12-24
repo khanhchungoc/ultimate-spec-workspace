@@ -38,6 +38,12 @@ test('columns: Uncategorized only when the scope needs it, and it is last', () =
   assert.ok(render(data([item('a.md'), item('b.md', { status: 'Shelved' })]), { query: 'a.md' }).includes('data-bp-col="none"'));
 });
 
+test('the three columns always show, also without a card', () => {
+  const html = render({ ...data([item('a.md', { status: 'Shelved' })]), model: buildSpecModel([item('a.md', { status: 'Shelved' })], { shelved: 'closed' }) });
+  for (const column of ['open', 'progress', 'closed']) assert.ok(html.includes(`data-bp-col="${column}"`), column);
+  assert.equal(html.includes('data-bp-col="none"'), false);
+});
+
 test('a card without a status is in Open, for stories and epics', () => {
   const html = render(data([epic, item('a.md', { status: '', parent: epic.key }), item('bare.md', { level: 'epic', title: 'Bare', status: '' })]));
   assert.equal(html.includes('data-bp-col="none"'), false);
@@ -337,6 +343,7 @@ test('controller: search, open, more, sort, scope change', () => {
     openScope: (scope) => calls.push(`scope ${scope}`),
     onSortChange: (sort) => calls.push(`sort ${sort}`),
     onViewChange: (view) => calls.push(`view ${view}`),
+    openColumns: () => calls.push('columns'),
   }, { scrollTop: 40 });
   assert.equal(dom.element.scrollTop, 40);
   const shell = dom.element.innerHTML;
@@ -353,7 +360,8 @@ test('controller: search, open, more, sort, scope change', () => {
   dom.click({ 'data-bp-open': 'not-in-the-model.md' });
   dom.click({ 'data-bp-all': '' });
   dom.type('change', 'sort', 'title');
-  assert.deepEqual(calls, ['file s1.md', `scope ${ALL_SPECS}`, 'sort title']);
+  dom.click({ 'data-bp-columns': '' });
+  assert.deepEqual(calls, ['file s1.md', `scope ${ALL_SPECS}`, 'sort title', 'columns']);
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });

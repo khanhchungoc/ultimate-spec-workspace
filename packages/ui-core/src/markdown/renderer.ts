@@ -17,6 +17,7 @@ export type { FrontmatterEntry, ParsedFrontmatter } from './frontmatter.ts';
 const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
 import { escapeHtml } from './escapeHtml.ts';
+import { statusKey } from '../specStatus.ts';
 export { escapeHtml };
 import { isSafeLocalFileUrl, sanitizeLinkHref } from './linkSafety.ts';
 export { isSafeLocalFileUrl, sanitizeLinkHref };
@@ -596,7 +597,7 @@ function toneKey(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
 }
 
-const STATUS_TONES: Record<string, FrontmatterTone> = {
+export const STATUS_TONES: Record<string, FrontmatterTone> = {
   done: 'done', complete: 'done', completed: 'done', approved: 'done', accepted: 'done', released: 'done', closed: 'done', signed: 'done', 'signed off': 'done',
   ready: 'done', resolved: 'done', fixed: 'done', verified: 'done', passed: 'done', shipped: 'done', deployed: 'done', published: 'done', live: 'done', ga: 'done', merged: 'done', implemented: 'done', final: 'done', finalized: 'done', ratified: 'done', adopted: 'done', launched: 'done', delivered: 'done', certified: 'done', greenlit: 'done',
   blocked: 'blocked', rejected: 'blocked', cancelled: 'blocked', canceled: 'blocked',
@@ -612,9 +613,11 @@ const STATUS_TONES: Record<string, FrontmatterTone> = {
   'ready for review': 'waiting', 'needs review': 'waiting', 'pending review': 'waiting', 'awaiting review': 'waiting', 'awaiting approval': 'waiting', 'needs approval': 'waiting', 'needs info': 'waiting', 'needs changes': 'waiting', 'changes requested': 'waiting',
 };
 
+const TONE_BY_KEY = new Map(Object.entries(STATUS_TONES).map(([word, tone]) => [statusKey(word), tone]));
+
 /** Colour for a status value. Only the words listed here are coloured; anything else stays neutral. */
 export function statusTone(value: string): FrontmatterTone {
-  return STATUS_TONES[toneKey(value)] ?? 'neutral';
+  return TONE_BY_KEY.get(statusKey(value)) ?? 'neutral';
 }
 
 const PRIORITY_TONES: Record<string, FrontmatterTone> = {
