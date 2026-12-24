@@ -54,7 +54,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **Click:** An initiative, epic, or feature opens its board. A story opens its file. A story inside a file opens the file at its heading. In VS Code, it opens in the tab of the board, if there is one, so Back returns to the board. If the file is open in another tab, VS Code goes to that tab. The area from the arrow to the end of the icon only opens or closes the branch.
 - **Folder of the item:** A click on an item or one of its files goes into the folder of the item in the file list above. For a file, this is its parent folder. **All specs** and the groups have no folder, so the file list stays. The view of changes and a filter stay on.
 - **Item folders:** If an initiative, epic, feature, or story has a folder of its own, the other files and subfolders in it show below the item, in the sidebar and in the List tab. These files are no stories, so they do not count in the progress. Files in the folder of a story belong to the story, not to its epic. Other specs, hidden files, and folders that hold two specs of the same level directly do not show this way.
-- **Files on the board:** A card, a parent row, and the title of an item's board show a **Files** button with an arrow on the right. It shows no number. A click lists all files. Stories, and the files in their folders, are not in the list of a parent, because the board below shows them. A click on a file, also in the List tab, shows it in a sheet over the board. **Open in Tab** in the sheet opens the file.
+- **Files on the board:** A card and the title of an item's board show a button with the file count, such as **3 files**. A click lists all files. Stories, and the files in their folders, do not count in the files of a parent.
 - **Change levels:** The window shows the folders as a tree with short names. Story folders side by side are one row, named after the folder above them. A long list starts with only the likely folders open.
 - **Many specs:** A drag changes only the height. The rows are drawn again only if they changed, and the browser skips the rows that are out of sight. The first scan reads three batches of files at the same time.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
@@ -80,21 +80,20 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 | Tab | Content |
 |---|---|
 | Overview | The number of stories in each column, one progress bar, the stories in progress with any blocker, the stories to check, and the progress of each child. It has no total for blocked stories. |
-| Board | One set of columns with all stories below the selected item, in one row for each parent |
+| Board | One set of columns with one card for each item directly below the selected item |
 | List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. The borders between the columns can be moved with the pointer or the arrow keys, and a double click resets them. The widths are saved. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
 
-- **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
-- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow, or a click on the empty space of the row, opens or closes the row. Parent rows in the List tab do the same.
-- **One button for all rows:** In the Board and List tabs, one button closes all rows, then opens those that were open before, then opens all. In the List tab, it stops at the stories, so it does not open their files.
-- **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
-- **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
-- **Items without stories:** An initiative, epic, or feature without stories is a card in the column of its own status. The cards share one row, such as **Epics without stories**, which starts open and stands before the finished rows. If no item has stories, the cards show without a row. The card has the level icon. A click works as on a story card, but opens the board if the item is only a folder. The **Items** button lists the items below it and the files in its folder. An item below it opens its own board. These cards count in the column titles, but not in the progress of the parents. The board of such an item, and the List tab, show "No stories yet" if there is nothing below it.
+- **Board cards:** The cards are the items directly below the selected item: initiatives, epics, features, and stories without a parent at this level. A card is in the column of its own status. The board has no rows.
+- **Parent cards:** A card of an initiative, epic, or feature shows the closed stories, such as "2 of 5 closed". A click on the card opens its board. A click on its title or ID opens its Markdown file.
+- **Items inside a card:** A button with a count, such as **8 stories** or **3 items**, opens the list of the items directly below. A story in the list shows its state and opens in the preview sheet. Another item opens its board.
+- **One button for all lists:** In the Board and List tabs, one button closes all open lists and rows, then opens those that were open before, then opens all. In the List tab, it stops at the stories, so it does not open their files.
+- **First state:** All lists in cards start closed. A search opens the lists with a match and shows only the items that match.
 - **List columns:** The state icon of a story is in the Status column. Rows have room for an arrow only if a row can open. If no row has progress or dependencies, the Progress column goes away and the names get its room.
 - **Names in the List tab:** A click on an initiative, epic, or feature opens its board. A click on a story opens its file.
 
 ### Tabs and the way back
 
-- A click on a row, or on the title or ID of a card, opens in the same tab. A click on the rest of a card shows the preview sheet. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
+- A click on a row, or on the title or ID of a card, opens in the same tab. A click on the rest of a story card shows the preview sheet. A click on the rest of a parent card opens its board. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
 - A right-click on a card or a row shows **Open in New Tab** and **Copy Path**. The path starts at the workspace folder. On hover or keyboard focus, a card, a row, and the title of the board also show a copy button for the path. It turns into a check mark for a moment.
 - **Path bar:** A bar above each open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. It also shows while the Specs section is folded. If a file only has items inside it, the last entry is the file name, and the entries before it are the items above all of them. A file that is not a spec, or that is outside the picked folder, has no bar.
 - **Outline:** Dots beside the scroll bar of an open Markdown file show its headings (H1 to H4). Point at them to see the list, which covers the dots and shows the heading levels with an indent and text weight, and click a heading to go there. The sidebar and **File info** have no Outline.
@@ -103,7 +102,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 
 ### Large repos
 
-- Show 15 cards in each column first, or 5 in a board row, then a small **Show more** text link with an arrow. The column title always shows the full count.
+- Show 15 cards in each column first, then a small **Show more** text link with an arrow. The column title always shows the full count.
 - Show 8 rows in each Overview section first, with the same link.
 - Epics start closed in the sidebar and in the List tab.
 - The folder picker shows a folder with many story folders as one row with a count.
@@ -119,7 +118,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
 
-- A card does not repeat its state, because the column title shows it. A story card has no level icon. Only a card of an item without stories has one.
+- A card does not repeat its state, because the column title shows it. A story card has no level icon. A parent card has one.
 - Color has a fixed meaning. Blue also marks the selected tab, the selected item, and links.
 - Do not use color as the only sign. Each priority and state has its own shape. In the sidebar, the state icon of a story has a text label for screen readers and a hint on hover.
 - Each tab has a small gray icon. It becomes blue when the tab is selected.
@@ -175,7 +174,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - One search box matches the ID and title of the initiatives, epics, features, and stories below the selected item. Every word must match the item or something above it, so a word from the epic and a word from the story work together. A match shows with everything below it, and all rows are open. The title of the selected item does not count. If the search finds nothing, the board offers **Search all specs**.
 - **Sort by** has five options: Priority (default), ID, Title, Last updated, and Blocked first. There is no priority filter.
 - The sort applies to the cards in each column, the Overview sections, and the items below each parent in the List tab. Equal items use the ID order. The sidebar always uses the ID order.
-- **Last updated** puts the newest file change first. A parent uses the newest change of its own file and of all items below it. Finished rows still come after the others on the board.
+- **Last updated** puts the newest file change first. A parent uses the newest change of its own file and of all items below it. 
 - Stories without a priority come last. Save the last sort option for each workspace.
 - If no story matches, the board says so and offers **Clear search**.
 

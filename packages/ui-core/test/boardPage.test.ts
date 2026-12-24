@@ -14,7 +14,7 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
 const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], rows: {}, before: {}, ...state });
+  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], before: {}, ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -48,7 +48,7 @@ test('a card without a status is in Open, for stories and epics', () => {
   const html = render(data([epic, item('a.md', { status: '', parent: epic.key }), item('bare.md', { level: 'epic', title: 'Bare', status: '' })]));
   assert.equal(html.includes('data-bp-col="none"'), false);
   const open = html.split('data-bp-col="open"').slice(1).map((part) => part.split('</section>')[0]).join('');
-  assert.ok(open.includes('Title a.md') && open.includes('>Bare</span></button>'));
+  assert.ok(open.includes('>Book loans</span></button>') && open.includes('>Bare</span></button>'));
 });
 
 test('a column shows 15 cards and names the next batch', () => {
@@ -89,13 +89,12 @@ test('new and changed files have the mark of the file list, and parents have a d
   const d = data([epic, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md')]);
   assert.equal(render(d).includes('sb-tree-change'), false);
   const changes = new Map([['a.md', { kind: 'created', updating: true }], ['b.md', { kind: 'changed', updating: false }]] as const);
-  const html = render({ ...d, changes }, { rows: { [epic.key]: true } });
-  assert.equal(count(html, 'class="sb-bp-card" data-kind='), 2);
-  assert.ok(html.includes('title="New file, updating now"'));
-  assert.ok(html.includes('title="Updated"'));
-  assert.equal(count(html, 'data-kind="folder"'), 1, 'only the row with the changed stories');
-  // A closed row still shows that something in it changed.
-  assert.equal(count(render({ ...d, changes }, { rows: { [epic.key]: false } }), 'data-kind="folder"'), 1);
+  // A closed card still shows that something in it changed.
+  assert.equal(count(render({ ...d, changes }), 'data-kind="folder"'), 1, 'only the card with the changed stories');
+  const open = render({ ...d, changes }, { expanded: [`items ${epic.key}`] });
+  assert.ok(open.includes('title="New file, updating now"'));
+  assert.ok(open.includes('title="Updated"'));
+  assert.equal(count(render({ ...d, changes, scope: epic.key }), 'class="sb-bp-card" data-kind='), 2);
   // The epic file itself changed.
   const own = render({ ...d, view: 'list', changes: new Map([[epic.key, { kind: 'changed', updating: false }]]) });
   assert.ok(own.includes('title="Updated"'));
@@ -105,24 +104,23 @@ test('new and changed files have the mark of the file list, and parents have a d
 test('visuals: the names in the hint, and the mark of a changed wireframe', () => {
   const visual = (name: string, path: string | null) => ({ name, path, line: 1, shown: !path, source: '' });
   const d = { ...data([epic, item('a.md', { parent: epic.key }), item('b.md')]), visuals: new Map([['a.md', [visual('Booking <b>', 'w.html'), visual('Flow', null)]]]) };
-  const html = render(d, { rows: { [epic.key]: true } });
+  const html = render({ ...d, scope: epic.key });
   assert.equal(count(html, 'data-bp-visuals='), 1);
   assert.ok(html.includes('title="Show visuals: Booking &lt;b&gt;, Flow"'));
-  const changed = render({ ...d, changes: new Map([['w.html', { kind: 'changed', updating: false }]]) }, { rows: { [epic.key]: true } });
+  const changes = new Map([['w.html', { kind: 'changed', updating: false }]] as const);
+  const changed = render({ ...d, changes, scope: epic.key });
   assert.equal(count(changed, 'title="Updated"'), 1);
   assert.equal(changed.includes('class="sb-bp-card" data-kind'), false, 'the story file did not change');
-  assert.equal(count(changed, 'data-kind="folder"'), 1);
+  assert.equal(count(render({ ...d, changes }), 'data-kind="folder"'), 1, 'the epic card has a dot');
 });
 
-test('Check parent names both clues; a scope with only stories has no rows', () => {
+test('Check parent names both clues on the board of the parent', () => {
   const other = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
   const story = item('a.md', {
     parent: epic.key, parentReason: 'field', conflict: { parent: other.key, reason: 'folder' },
   });
-  const all = render(data([epic, other, story]), { rows: { [epic.key]: true } });
-  assert.ok(all.includes('Kept &quot;Book loans&quot; from a parent field in the file. But the folder names &quot;Author events&quot;.'));
   const own = render(data([epic, other, story], epic.key));
-  assert.equal(own.includes('sb-bp-row'), false);
+  assert.ok(own.includes('Kept &quot;Book loans&quot; from a parent field in the file. But the folder names &quot;Author events&quot;.'));
   assert.ok(own.includes(`data-bp-scope="${ALL_SPECS}"`));
 });
 
@@ -150,34 +148,33 @@ test('empty, loading and unknown-scope states', () => {
   assert.ok(render(data([story], 'gone.md')).includes('<span>All specs</span>'));
 });
 
-test('board rows: one per parent, open if work is in progress, with a link to the board of the parent', () => {
-  const later = item('empty.md', { level: 'epic', id: 'EP-9', title: 'Later' });
-  const events = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
+test('board: an epic is one card in the column of its own status, and its stories open inside it', () => {
+  const booking = { ...epic, status: 'In Progress' };
   const d = data([
-    epic, later, events,
-    item('a.md', { parent: epic.key, status: 'Doing' }), item('b.md', { parent: epic.key }),
-    item('c.md', { parent: events.key }), item('loose.md'),
+    booking,
+    item('a.md', { parent: epic.key, status: 'Done' }), item('b.md', { parent: epic.key, status: 'Doing', dependsOn: ['loose.md'] }),
+    item('loose.md'),
   ]);
   const html = render(d);
-  assert.equal(count(html, 'class="sb-bp-row"'), 4, 'the epics without stories share one row');
-  assert.ok(html.includes('Title a.md') && html.includes('Title b.md'));
-  assert.equal(html.includes('Title c.md'), false);
-  assert.ok(html.includes(`data-bp-scope="${events.key}"`));
-  assert.ok(html.indexOf('Author events') < html.indexOf('No parent found'));
-  assert.equal(html.includes('sb-bp-parent'), false);
-  // A search opens the rows it finds and hides the others.
-  const found = render(d, { query: 'c.md', rows: { [events.key]: false } });
-  assert.ok(found.includes('Title c.md'));
-  assert.equal(count(found, 'class="sb-bp-row"'), 1);
+  assert.equal(count(html, '<article'), 2, 'the epic and the story without an epic');
+  const progress = html.split('data-bp-col="progress"')[1].split('</section>')[0];
+  assert.ok(progress.includes('>Book loans</span></button>') && progress.includes('1 of 2 closed'));
+  assert.equal(html.includes('Title a.md'), false, 'closed at first');
+  assert.ok(html.includes(`class="sb-bp-cover" data-bp-scope="${epic.key}"`), 'the card opens the board of the epic');
+  assert.ok(html.includes(`data-bp-open="${epic.key}">Book loans</span>`), 'the title opens the file');
+  assert.ok(html.includes('</svg>2 stories<'));
+  const open = render(d, { expanded: [`items ${epic.key}`] });
+  assert.ok(open.includes('data-bp-peek="a.md" title="Done"') && open.includes('data-bp-peek="b.md" title="Doing"'));
+  assert.ok(open.includes('Blocked by'));
+  assert.equal(count(open, '<article'), 2, 'a story inside is not a card');
 });
 
-test('board rows: without work in progress, the first row starts open, and the user can close it', () => {
+test('board: a search opens the cards with a match and shows only the matching stories', () => {
   const second = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Second' });
-  const d = data([epic, second, item('a.md', { parent: epic.key }), item('b.md', { parent: second.key })]);
-  const html = render(d);
-  assert.ok(html.includes('Title a.md'));
-  assert.equal(html.includes('Title b.md'), false);
-  assert.equal(render(d, { rows: { [epic.key]: false } }).includes('Title a.md'), false);
+  const d = data([epic, second, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md', { parent: second.key })]);
+  const found = render(d, { query: 'b.md' });
+  assert.ok(found.includes('Title b.md') && found.includes('aria-expanded="true" disabled'));
+  assert.equal(found.includes('Title a.md') || found.includes('>Second<'), false);
 });
 
 test('list: closed at first, opens in place, and a search opens the way to its stories', () => {
@@ -200,7 +197,7 @@ test('list: closed at first, opens in place, and a search opens the way to its s
   const noStories = data([initiative, { ...empty, parent: 'i.md' }], 'i.md');
   assert.ok(render({ ...noStories, view: 'list' }).includes('Later'));
   const cards = render(noStories);
-  assert.ok(cards.includes('Later') && !cards.includes('sb-bp-row') && !cards.includes('No stories yet'), 'the board shows it as a card');
+  assert.ok(cards.includes('Later') && !cards.includes('No stories yet'), 'the board shows it as a card');
 });
 
 test('board: an epic without stories is a card in the column of its own status', () => {
@@ -212,31 +209,27 @@ test('board: an epic without stories is a card in the column of its own status',
     files: new Map([[planned.key, { folder: 'plan', files: ['plan/notes.md'] }]]),
   };
   const html = render(d);
-  const row = html.split('Epics without stories</span>')[1].split('class="sb-bp-row"')[0];
-  const cell = (column: string) => row.split(`data-bp-col="${column}"`)[1].split('</section>')[0];
+  const cell = (column: string) => html.split(`data-bp-col="${column}"`)[1].split('</section>')[0];
   assert.ok(cell('open').includes('>Planned</span></button>') && cell('closed').includes('>Retired</span></button>'));
-  assert.ok(cell('open').includes(`class="sb-bp-cover" data-bp-peek="${planned.key}"`), 'the card shows the sheet');
+  assert.ok(cell('open').includes(`class="sb-bp-cover" data-bp-scope="${planned.key}"`), 'the card opens the board');
   assert.ok(cell('open').includes(`data-bp-open="${planned.key}">Planned</span>`), 'the title opens the file');
   assert.ok(cell('open').includes('data-spec-tone="epic"'), 'the icon tells it from a story');
-  assert.ok(html.indexOf('Epics without stories') < html.indexOf('Book loans'), 'finished epics come later');
-  assert.equal(count(html, '>Book loans</button>'), 1, 'an epic with stories is only a row');
-  assert.ok(html.includes('0 of 1 closed') === false && html.includes('1 of 1 closed'), 'the progress counts stories only');
-  // The button holds the items below it and the files of its folder.
-  assert.ok(/<\/svg>Items</.test(row));
-  assert.equal(row.includes('notes.md'), false);
-  const open = render(d, { expanded: [`files ${planned.key}`] });
+  assert.ok(html.includes('1 of 1 closed'), 'the progress counts stories only');
+  // One button for the items below it, one for the files of its folder.
+  assert.ok(cell('open').includes('</svg>1 item<') && cell('open').includes('</svg>1 file<'));
+  assert.equal(html.includes('notes.md'), false);
+  const open = render(d, { expanded: [`items ${planned.key}`, `files ${planned.key}`] });
   assert.ok(open.includes('data-bp-scope="f.md"') && open.includes('Calendar &lt;b&gt;') && open.includes('data-bp-file="plan/notes.md"'));
   // An epic that is only a folder has no file, so its card opens its board.
   assert.ok(render(data([{ ...planned, path: null }])).includes(`class="sb-bp-cover" data-bp-scope="${planned.key}"`));
   assert.ok(render(d, { query: 'retired' }).includes('1 item found'));
-  assert.equal(render(d, { rows: { ':all:no-stories': false } }).includes('>Planned</span></button>'), false, 'the row can close');
 });
 
-test('board: epics without stories in the "No initiative" group also show', () => {
+test('board: epics in the "No initiative" group also show', () => {
   const initiative = item('i.md', { level: 'initiative', title: 'Grow' });
   const loose = item('late.md', { level: 'epic', title: 'Later' });
   const html = render(data([initiative, { ...epic, parent: 'i.md' }, item('a.md', { parent: epic.key }), loose]));
-  assert.ok(html.includes('class="sb-bp-cover" data-bp-peek="late.md"'));
+  assert.ok(html.includes('class="sb-bp-cover" data-bp-scope="late.md"'));
 });
 
 test('list: the status icon of a story is in the status column, and the arrow and progress columns need content', () => {
@@ -365,20 +358,19 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], rows: {}, before: {}, scrollTop: 40 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], before: {}, scrollTop: 40 });
   page.update(all);
-  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], rows: {}, before: {}, scrollTop: 0 });
-  // Board rows: the first row starts open if no row has work in progress.
+  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], before: {}, scrollTop: 0 });
+  // All specs: the epic is one card, and its stories open inside it.
   dom.type('input', 'query', '');
-  const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
-  assert.equal(cards(), 5);
-  dom.click({ 'data-bp-row': epic.key });
-  assert.equal(cards(), 0);
-  dom.click({ 'data-bp-row': epic.key });
-  dom.click({ 'data-bp-more': `open ${epic.key}` });
-  assert.equal(cards(), 16);
-  dom.click({ 'data-bp-row': epic.key });
-  assert.equal(cards(), 0);
+  const results = () => dom.parts.get('.sb-bp-results')!.innerHTML;
+  const inside = () => count(results(), 'class="sb-bp-file"');
+  assert.equal(count(results(), '<article'), 1);
+  assert.equal(inside(), 0);
+  dom.click({ 'data-bp-toggle': `items ${epic.key}` });
+  assert.equal(inside(), 16);
+  dom.click({ 'data-bp-toggle': `items ${epic.key}` });
+  assert.equal(inside(), 0);
 
   dom.click({ 'data-bp-view': 'list' });
   dom.click({ 'data-bp-view': 'list' });
@@ -420,7 +412,7 @@ test('items inside a file: the heading opens, only the top item shows a change, 
     changes: new Map([['b.md', { kind: 'changed', updating: false }]]),
     visuals: new Map([[part.key, [visual]]]),
   };
-  const html = render(d, { rows: { [file.key]: true } });
+  const html = render({ ...d, scope: file.key });
   assert.equal(count(html, 'title="Updated"'), 1, 'only the file item shows the mark');
   assert.equal(html.includes('class="sb-bp-card" data-kind'), false);
   assert.ok(html.includes(`data-bp-visuals="${part.key}"`));
@@ -473,9 +465,11 @@ test('one search finds epics, features and stories, also with words from both', 
   const shows = (html: string) => ['pay.md', 'late.md', 'chart.md', 'Reports loose'].filter((name) => html.includes(name));
   // An epic shows with its stories, and a story with the same word shows too.
   assert.deepEqual(shows(render(d, { query: 'REP' })), ['chart.md', 'Reports loose']);
-  assert.deepEqual(shows(render(d, { query: 'ep-1' })), ['pay.md', 'late.md']);
-  // Only the feature matches: its closed epic opens, without the other stories.
-  assert.deepEqual(shows(render(d, { query: 'payments card', rows: { [epic.key]: false } })), ['pay.md']);
+  assert.deepEqual(shows(render(d, { query: 'ep-1' })), ['late.md']);
+  // Only the feature matches: its epic opens and lists it.
+  const byFeature = render(d, { query: 'payments card' });
+  assert.ok(byFeature.includes('data-bp-scope="f.md"'));
+  assert.deepEqual(shows(byFeature), []);
   // One word from the epic and one from the story.
   assert.deepEqual(shows(render(d, { query: 'loans late' })), ['late.md']);
   assert.ok(render(d, { query: 'reports pay' }).includes('No stories match this search.'));
@@ -501,7 +495,8 @@ test('the header has the ID before the title, and the files are in the box', () 
 test('a card, a row and the title copy the path of their file, and a folder copies its own path', () => {
   const d = data([epic, item('a.md', { parent: epic.key })]);
   const path = `data-bp-copy="${epic.path}"`;
-  assert.ok(render(d).includes('data-bp-copy="a.md"') && render(d).includes(path));
+  assert.ok(render(d).includes(path));
+  assert.ok(render({ ...d, scope: epic.key }).includes('data-bp-copy="a.md"'));
   assert.equal(count(render({ ...d, view: 'list' }), path), 1);
   assert.equal(count(render({ ...d, scope: epic.key }), path), 1);
   assert.ok(render(data([{ ...epic, path: null }, item('a.md', { parent: epic.key })], epic.key)).includes(`data-bp-copy="${epic.key}"`));
@@ -523,26 +518,24 @@ test('one button: collapse all, back to what was open, then expand all, in both 
   const two = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Two' });
   const d = data([epic, two, item('a.md', { parent: epic.key }), item('b.md', { parent: two.key })]);
   for (const view of ['board', 'list'] as const) {
+    const key = (one: string): string => (view === 'board' ? `items ${one}` : one);
     const dom = fakeContainer();
-    const page = createBoardPage(dom.element as unknown as HTMLElement, { ...d, view }, { openFile() {}, previewFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {} }, { expanded: [epic.key], rows: { [epic.key]: true, [two.key]: false } });
-    const open = () => {
-      const state = page.getState();
-      return view === 'list' ? [...state.expanded] : Object.keys(state.rows).filter((key) => state.rows[key]);
-    };
+    const page = createBoardPage(dom.element as unknown as HTMLElement, { ...d, view }, { openFile() {}, previewFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {} }, { expanded: [key(epic.key)] });
+    const open = () => [...page.getState().expanded];
     const label = () => /title="([^"]*)"/.exec(dom.parts.get('.sb-bp-actions')!.innerHTML)?.[1];
     const press = () => dom.click({ 'data-bp-expand': '' });
     press();
     assert.deepEqual(open(), [], view);
     assert.equal(label(), 'Expand the rows that were open before');
     press();
-    assert.deepEqual(open(), [epic.key], view);
+    assert.deepEqual(open(), [key(epic.key)], view);
     assert.equal(label(), 'Expand all');
     press();
-    assert.deepEqual(open(), [epic.key, two.key], view);
+    assert.deepEqual(open(), [key(epic.key), key(two.key)], view);
     assert.equal(label(), 'Collapse all');
     press();
     press();
-    assert.deepEqual(open(), [epic.key], `${view}: a full list does not replace the earlier choice`);
+    assert.deepEqual(open(), [key(epic.key)], `${view}: a full list does not replace the earlier choice`);
     page.destroy();
   }
 });
@@ -552,7 +545,7 @@ test('a story that is a folder shows its files on the card and as rows in the li
   const d: BoardPageData = { ...data([item('s/s.md'), item('b.md')]), files };
   const closed = render(d);
   assert.equal(count(closed, 'data-bp-file='), 0);
-  assert.ok(closed.includes('Files<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
+  assert.ok(closed.includes('2 files<span class="sb-sr-only"> in the folder of Title s/s.md'), closed);
   const open = render(d, { expanded: ['s/s.md'] });
   assert.ok(open.includes('data-bp-file="s/plan.md"'));
   assert.ok(open.includes('<span class="sb-bp-dir">&lt;b&gt;/</span>x.md'));

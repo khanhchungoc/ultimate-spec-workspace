@@ -6,7 +6,7 @@ This is sample content in the GitHub Spec Kit layout. It is an example, not an o
 
 ## Try these steps
 
-1. Select **Specs** in the sidebar. Each feature folder is a feature, and each user story is a card.
+1. Select **Specs** in the sidebar. Each feature folder is a feature card, and its user stories are inside it.
 2. Open the [room booking spec](specs/001-room-booking/spec.md).
 3. Tick a box in the [room booking tasks](specs/001-room-booking/tasks.md). The card state changes.
 4. Open the [plan](specs/001-room-booking/plan.md) to see its diagram.

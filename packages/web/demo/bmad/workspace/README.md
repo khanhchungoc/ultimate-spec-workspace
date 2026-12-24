@@ -7,7 +7,7 @@ This is sample content in the BMAD Method layout. It is an example, not an offic
 ## Try these steps
 
 1. Select **Specs** in the sidebar, then select **Booking and Check-in** to open its board.
-2. Open the [epic breakdown](_bmad-output/planning-artifacts/epics.md). Each heading `Story 1.1` is a card.
+2. Open the [epic breakdown](_bmad-output/planning-artifacts/epics.md). Each heading `Story 1.1` is a story card on the board of its epic.
 3. Open the story [1.3 Check in to a booking](_bmad-output/implementation-artifacts/1-3-check-in-to-a-booking.md) and tick a task.
 4. Open the [architecture](_bmad-output/planning-artifacts/architecture.md) to see its diagram.
 

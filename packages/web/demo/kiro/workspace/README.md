@@ -6,7 +6,7 @@ This is sample content in the Kiro specs layout. It is an example, not an offici
 
 ## Try these steps
 
-1. Select **Specs** in the sidebar. Each spec folder is a feature, and each requirement is a card.
+1. Select **Specs** in the sidebar. Each spec folder is a feature card, and its requirements are inside it.
 2. Open the [booking requirements](.kiro/specs/room-booking/requirements.md).
 3. Tick a box in the [booking tasks](.kiro/specs/room-booking/tasks.md). The card state changes.
 4. Open the [booking design](.kiro/specs/room-booking/design.md) to see its diagram.

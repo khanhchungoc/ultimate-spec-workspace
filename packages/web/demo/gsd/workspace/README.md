@@ -6,7 +6,7 @@ This is sample content in the GSD (Get Shit Done) layout. It is an example, not 
 
 ## Try these steps
 
-1. Select **Specs** in the sidebar. Each phase is a feature, and each plan is a card.
+1. Select **Specs** in the sidebar. Each phase is a feature card, and its plans are inside it.
 2. Open the [roadmap](.planning/ROADMAP.md).
 3. Open the plan [03-01](.planning/phases/03-check-in/03-01-PLAN.md).
 4. Open the [project](.planning/PROJECT.md) to see its diagram.
