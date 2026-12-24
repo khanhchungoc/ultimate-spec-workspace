@@ -105,7 +105,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 | Question | Icon | Where |
 |---|---|---|
-| Which level is it? | A teal flag for an initiative, an orange crown with round points for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
+| Which level is it? | A teal flag for an initiative, an orange lightning bolt for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
 | What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the sidebar and the List tab. Progress bars use the same colors, with a lighter gray for Open. |
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
