@@ -291,6 +291,84 @@ test('mountPdfDocument cancels in-flight render and stops remaining pages when d
   }
 });
 
+test('mountPdfDocument puts a text layer over each drawn page, fits it to the panel, and keeps selected pages', async () => {
+  const originalIO = globalThis.IntersectionObserver;
+  let onIntersect!: (entries: Array<{ isIntersecting: boolean; target: unknown }>) => void;
+  let onResize!: () => void;
+  (globalThis as any).IntersectionObserver = class {
+    constructor(cb: typeof onIntersect) {
+      onIntersect = cb;
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  try {
+    const doc = createSimpleDoc();
+    let resizeStopped = 0;
+    let selected: unknown = null;
+    doc.defaultView = {
+      ResizeObserver: class {
+        constructor(cb: () => void) {
+          onResize = cb;
+        }
+        observe() {}
+        disconnect() {
+          resizeStopped++;
+        }
+      },
+    };
+    doc.getSelection = () => ({ containsNode: (node: unknown) => node === selected });
+    const container = doc.createElement('div');
+    const scales: Record<number, string> = {};
+    const cancelled: number[] = [];
+    let made = 0;
+    const pdf: PdfDocument = {
+      numPages: 2,
+      getPage: async () => ({
+        getViewport: ({ scale }) => ({ width: 400 * scale, height: 600 * scale }),
+        render: () => ({ promise: Promise.resolve() }),
+      }),
+    };
+    const handle = mountPdfDocument(container, createPreviewContext(), pdf, undefined, () => {
+      const id = ++made;
+      const div = doc.createElement('div');
+      div.className = 'textLayer';
+      div.style = { setProperty: (name: string, value: string) => name === '--scale-factor' && (scales[id] = value) };
+      return {
+        div,
+        // Page 2 has unreadable text: its drawing must stay.
+        render: () => (id === 2 ? Promise.reject(new Error('bad text')) : Promise.resolve()),
+        cancel: () => cancelled.push(id),
+      };
+    });
+    const slots = container.querySelectorAll('.sb-pdf-page-slot');
+    for (const slot of slots) slot.clientWidth = 800;
+    await flushMicrotasks(20);
+
+    assert.equal(container.querySelectorAll('.textLayer').length, 2);
+    assert.equal(container.querySelectorAll('canvas').length, 2);
+    assert.deepEqual(scales, { 1: '2', 2: '2' });
+
+    for (const slot of slots) slot.clientWidth = 600;
+    onResize();
+    assert.deepEqual(scales, { 1: '1.5', 2: '1.5' });
+
+    // Scrolled away: the page in the selection stays, the other one is released.
+    selected = slots[0];
+    onIntersect(slots.map((target: unknown) => ({ isIntersecting: false, target })));
+    assert.deepEqual(cancelled, [2]);
+    assert.equal(slots[0].children.length, 2);
+    assert.equal(slots[1].children.length, 0);
+
+    handle.destroy();
+    assert.deepEqual(cancelled, [2, 1]);
+    assert.equal(resizeStopped, 1);
+  } finally {
+    (globalThis as any).IntersectionObserver = originalIO;
+  }
+});
+
 test('startPdfWorker runs fetched code from a blob and gives up cleanly when the worker cannot start', async () => {
   const original = { fetch: globalThis.fetch, Worker: (globalThis as any).Worker };
   let outcome: 'message' | 'error' = 'message';
