@@ -122,6 +122,7 @@ export const KNOWN_SPEC_DIRS: readonly string[] = [
   'docs/superpowers',
   'specs',
   '.taskmaster',
+  'backlog',
 ];
 
 /** An ignored spec folder with more files than this stays lazy. */

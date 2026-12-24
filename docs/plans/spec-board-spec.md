@@ -2,7 +2,7 @@
 
 Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
-**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has the decisions behind this design. Weak clues with the question for the levels, and frameworks with one folder for each spec, are not built yet.
+**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has the decisions behind this design. Weak clues with the question for the levels are not built yet.
 
 ## Goal
 
@@ -373,6 +373,28 @@ These files hold no items:
 - A card shows only the visuals below its own heading. A table row shows none.
 - A removed heading goes away at once. A renamed heading is a new item, so a selection of it goes back to **All specs**.
 - Two equal headings in one file give two cards. Both open the first heading.
+
+### Frameworks with one folder for each spec
+
+One table in `specFrameworks.ts` describes these frameworks. The framework folder can be below other folders, such as `packages/shop/openspec/`. One repo can hold several frameworks and normal agile files.
+
+| Framework | Item | Level | Status |
+|---|---|---|---|
+| OpenSpec | `openspec/changes/<name>/proposal.md` | Story | In `changes/archive/`: Archived. Else `tasks.md`. |
+| Superpowers | `docs/superpowers/specs/<date>-<topic>-design.md`, or a plan without a spec | Story | Text label, else the plan |
+| Agent OS | `agent-os/specs/<name>/plan.md` | Story | Text label only |
+| Conductor | `conductor/tracks/<name>/spec.md` | Story | `plan.md`. In `conductor/archive/`: Archived. |
+| GSD | `.planning/phases/<NN-name>/*-PLAN.md` | Story. The phase folder is a feature. | A `-SUMMARY.md` file means Done. Else To Do. |
+| Backlog.md | `backlog/tasks/` and `backlog/completed/` | Story, or feature if it has sub-tasks. A milestone is an epic. | `status` field. A completed task is closed. |
+
+- **Other files.** The other files of an item give no card and no items from headings. This includes design, task, and summary files.
+- **No cards.** The following give no cards: all other files in `openspec/`, `.planning/quick/`, and the archive, draft, document, and decision folders of Backlog.md.
+- **Backlog.md check.** A task needs an `id` such as `task-1`. Without one task, a `backlog/` folder is a normal folder.
+- **Superpowers plans.** A plan joins the spec with the same date and topic. If only one spec has the topic, the dates can differ by 14 days.
+- **Checked work.** If some boxes are checked, they win over a label of the Open column, such as Approved. A label of another column wins over the boxes.
+- **Title.** The `title` field, then the first heading if it is a `#` heading, then the folder or file name. Words such as `Proposal:` and dates are removed. For GSD, the `<objective>` text comes before the heading.
+- **Parent.** GSD and Backlog.md give the parent themselves. An item of another framework gets a parent only from the user, a field, a label, or a link. Folders above it give no parent.
+- **User setup.** An ignored folder gives nothing. If the user chose a level for a folder, the framework rules do not apply in it.
 
 ## Evidence from real specs
 

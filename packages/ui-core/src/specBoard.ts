@@ -8,6 +8,8 @@ import {
   HEADING_ID_RE, LINK_RE, MARKDOWN_RE, SPEC_LEVELS, SUFFIX_RE, WORK_KINDS, factsOf, headingId, levelOfWord, nameId, outlineOf,
   own, parseSpecs, realValue, stemOf, tableRows, tasksOf, words,
 } from './specFile.ts';
+import { readFrameworks } from './specFrameworks.ts';
+import type { FrameworkItem } from './specFrameworks.ts';
 import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
 import { baseName, parentDir } from './ui/fileManage.ts';
 
@@ -176,8 +178,13 @@ function findMainFiles(files: readonly ParsedFile[], byName: ByName, setup: Spec
 
 /** False for templates, the folders of tools and folders that the user left out. */
 function isKept(path: string, setup: SpecFolderSetup): boolean {
+  return !TEMPLATE_RE.test(stemOf(path)) && isKeptFolder(path, setup);
+}
+
+/** The same, for a file whose own name says nothing, such as a task about a template. */
+function isKeptFolder(path: string, setup: SpecFolderSetup): boolean {
   const above = foldersUp(parentDir(path));
-  if (above.some((dir) => own(setup.levels, dir) === 'ignore') || TEMPLATE_RE.test(stemOf(path))) return false;
+  if (above.some((dir) => own(setup.levels, dir) === 'ignore')) return false;
   // The user's own choice brings back the folder of a tool.
   return !TOOL_PATH_RE.test(path) || above.some((dir) => own(setup.levels, dir) !== undefined);
 }
@@ -692,14 +699,18 @@ export function* detectSpecsInSteps(
   cache?: SpecCache
 ): Generator<void, SpecItem[]> {
   const parsed = parseSpecs(files, cache);
-  const { levels, byName, mains } = yield* findLevels(parsed, setup);
+  // A level that the user chose for a folder wins over the framework rules.
+  const free = parsed.filter(({ path }) => isKeptFolder(path, setup) && !foldersUp(parentDir(path)).some((dir) => own(setup.levels, dir)));
+  const framework = yield* readFrameworks(free, (status) => columnOf(status));
+  const others = framework.claimed.size === 0 ? parsed : parsed.filter(({ path }) => !framework.claimed.has(path));
+  const { levels, byName, mains } = yield* findLevels(others, setup);
   yield;
   const sources = new Map(parsed.map((file) => [file.path, file]));
 
-  const holders = yield* findHolders(parsed, levels, byName, setup);
+  const holders = yield* findHolders(others, levels, byName, setup);
   yield;
   // A single note with `type: task` must not turn the board on.
-  if (holders.length === 0 && ![...levels.values()].some((found) => !found.kind)) levels.clear();
+  if (holders.length === 0 && framework.items.length === 0 && ![...levels.values()].some((found) => !found.kind)) levels.clear();
 
   const items = new Map<string, SpecItem>();
   const blank = { heading: null, parent: null, parentReason: null, conflict: null, stages: null };
@@ -712,6 +723,11 @@ export function* detectSpecsInSteps(
     items.set(folder, {
       key: folder, path: null, level, kind: null, id: '', title: baseName(folder), status: '', priority: '', ...blank, dependsOn: [],
     });
+  }
+  const fromFramework = new Map<string, FrameworkItem>();
+  for (const { name, fixed, ...one } of framework.items) {
+    fromFramework.set(one.key, { name, fixed, ...one });
+    items.set(one.key, { ...blank, ...one, dependsOn: [] });
   }
   for (const { file, level, items: found } of holders) {
     const { path } = file;
@@ -806,6 +822,12 @@ export function* detectSpecsInSteps(
     // Items inside a file do not stand for its name or folder.
     if (inside) continue;
     if (item.id) taken.add(id);
+    // A framework item is found by its own name, and its folder gives no parent to others.
+    const named = fromFramework.get(item.key);
+    if (named) {
+      index(bySpecName, named.name.toLowerCase(), item);
+      continue;
+    }
     if (item.path === null) index(bySpecName, baseName(item.key).toLowerCase(), item);
     else {
       const stem = stemOf(item.path);
@@ -855,7 +877,8 @@ export function* detectSpecsInSteps(
   };
 
   const linksOf = new Map<string, BodyLink[]>();
-  for (const path of levels.keys()) {
+  const openToLinks = [...fromFramework.values()].flatMap((one) => (one.path === null || one.fixed ? [] : [one.path]));
+  for (const path of [...levels.keys(), ...openToLinks]) {
     linksOf.set(path, factsOf(sources.get(path)!).links);
   }
   const listedBy = new Map<string, SpecItem[]>();
@@ -905,7 +928,8 @@ export function* detectSpecsInSteps(
     const linked = links.map((link) => link.item).filter((other) => rank(other.level) === lowest);
 
     let inFolder: SpecItem | null = null;
-    for (const dir of foldersUp(folder)) {
+    // Only the framework says where its items belong, not the folders above them.
+    for (const dir of fromFramework.has(item.key) ? [] : foldersUp(folder)) {
       const clue = `${item.level}:${dir}`;
       let answer = folderAnswers.get(clue);
       if (answer === undefined) folderAnswers.set(clue, (answer = single((byFolder.get(dir) ?? []).filter(higher))));
@@ -938,8 +962,11 @@ export function* detectSpecsInSteps(
     let parent: SpecItem | null = null;
     let reason: ParentReason | null = null;
     const others: [ParentReason, SpecItem][] = [];
+    const made = fromFramework.get(item.key);
+    if (made) [parent, reason] = [items.get(made.parent ?? '') ?? null, made.parentReason];
     for (const [why, answer] of answers(item)) {
-      if (!answer) continue;
+      if (!answer || (made?.fixed && why !== 'setup')) continue;
+      if (made?.fixed) [parent, reason] = [null, null];
       // The user's own choice is final. Otherwise a later clue can only make the answer more exact.
       if (!parent || (reason !== 'setup' && isAbove(parent, answer))) [parent, reason] = [answer, why];
       else others.push([why, answer]);

@@ -186,7 +186,7 @@ Ignore an emoji, and text in brackets at the end. `✅ Done (2026-01-01)` is Don
 
 Today, the VS Code file list does not read a folder that Git ignores until the user opens it. This keeps folders such as `node_modules` and build output fast. The code assumes that specs are always kept in Git. That is not always true: GSD has a setting that keeps `.planning/` out of Git.
 
-- Always read these folders, even if Git ignores them: `.planning`, `.kiro/specs`, `.claude/epics`, `.claude/specs`, `_bmad-output`, `aidlc-docs`, `aidlc/spaces`, `openspec`, `agent-os/specs`, `conductor/tracks`, `docs/superpowers`, `specs`, and `.taskmaster`.
+- Always read these folders, even if Git ignores them: `.planning`, `.kiro/specs`, `.claude/epics`, `.claude/specs`, `_bmad-output`, `aidlc-docs`, `aidlc/spaces`, `openspec`, `agent-os/specs`, `conductor/tracks`, `docs/superpowers`, `specs`, `.taskmaster`, and `backlog`.
 - If Git ignores the parent, such as `.claude`, read only the spec folder inside it.
 - Inside these folders, still skip `node_modules`, `dist`, and the other names on the current skip list.
 - A folder that the user excluded in the VS Code search settings stays closed.
@@ -278,7 +278,7 @@ The scenarios of this phase give the expected result, and the speed limits of ph
 ```
 
 - The section uses the place and behavior of the Outline section today: a title row, fold, resize, and saved height.
-- The first height is half of the free space. The file list keeps at least the minimum height that it has today.
+- The first height is half of the free space. The user can drag the divider up until the section fills all of it. The filter row, the divider, and the title rows stay visible, so the user can always drag back.
 - The search field filters files. The Specs title row has a small search icon that filters specs.
 - The title row shows the picked folder. The **x** returns to all specs.
 - If the section is open, **Open in Split View** is not in the folder menu. If a folder split is open and the user opens Specs, the split closes. The app keeps its folder, and shows it again when Specs is folded.
