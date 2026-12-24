@@ -9018,7 +9018,9 @@ button.sb-levels-arrow:focus-visible {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  padding-right: var(--space-4);
+  padding-right: var(--space-8);
+  cursor: pointer;
+  user-select: none;
 }
 
 .sb-fb-specs-toggle,
@@ -9069,6 +9071,18 @@ button.sb-levels-arrow:focus-visible {
 .sb-fb-specs-btn[aria-expanded="true"] {
   background: var(--sb-action-hover);
   color: var(--sb-fg);
+}
+
+.sb-fb-specs-full {
+  width: 20px;
+  height: 20px;
+}
+
+/* Only while the pointer or the keyboard is in the section. Touch screens always show it. */
+@media (hover: hover) {
+  .sb-fb-specs:not(:hover, :focus-within) .sb-fb-specs-full {
+    opacity: 0;
+  }
 }
 
 .sb-fb-specs-toggle:focus-visible,
@@ -9151,7 +9165,23 @@ button.sb-levels-arrow:focus-visible {
   align-items: stretch;
 }
 
-.sb-file-browser.is-files-folded > :is(.sb-drawer-header, .sb-fb-filter, .sb-fb-filter-note, .sb-tree-wrap, .sb-fb-split-pane) {
+.sb-file-browser.is-files-folded > :is(.sb-drawer-header:has(.sb-fb-view-tabs[hidden]), .sb-fb-filter, .sb-fb-filter-note, .sb-tree-wrap, .sb-fb-split-pane) {
+  display: none;
+}
+
+/* The All / Changes tabs stay on top. A click on one brings the files back. */
+.sb-file-browser.is-files-folded > .sb-drawer-header:not(:has(.sb-fb-view-tabs[hidden])) {
+  display: flex;
+  flex: none;
+  order: -2;
+}
+
+.sb-file-browser-view .sb-file-browser.is-files-folded > .sb-drawer-header {
+  padding: 0;
+}
+
+/* It acts on the files, which do not show now. */
+.sb-file-browser.is-files-folded .sb-fb-collapse-all {
   display: none;
 }
 

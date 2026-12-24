@@ -26,11 +26,11 @@ test('renderOpenTabRowHtml escapes dynamic values and renders active/dirty/close
       dirty: true,
     },
     true,
-    false,
   );
   assert.ok(html.includes('is-active'));
   assert.ok(html.includes('aria-current="true"'));
-  assert.ok(html.includes('role="menuitem"'));
+  assert.ok(html.includes('role="none"'));
+  assert.equal(html.match(/role="menuitem"/g)?.length, 2, 'the tab and its close button are both menu items');
   assert.ok(html.includes('sb-open-tab-dirty'));
   assert.ok(html.includes('Flow &lt;1&gt;'));
   assert.ok(html.includes('specs/&lt;team&gt;'));
@@ -39,18 +39,17 @@ test('renderOpenTabRowHtml escapes dynamic values and renders active/dirty/close
   assert.ok(!html.includes('<team>'));
 });
 
-test('renderOpenTabRowHtml omits role and close button when focusgroup is native and close disabled', () => {
-  const html = renderOpenTabRowHtml({ id: 'home', path: '', active: false }, false, true);
+test('renderOpenTabRowHtml omits the close button when close is disabled', () => {
+  const html = renderOpenTabRowHtml({ id: 'home', path: '', active: false }, false);
   assert.ok(html.includes('>Home<'));
-  assert.ok(!html.includes('role="menuitem"'));
   assert.ok(!html.includes('sb-open-tab-close'));
   assert.ok(!html.includes('sb-open-tab-dirty'));
 });
 
 test('renderOpenTabRowHtml omits the close button for a tab the host cannot close', () => {
   const tab = { id: 'remote:1', path: 'a.md', canClose: false };
-  assert.ok(!renderOpenTabRowHtml(tab, true, true).includes('sb-open-tab-close'));
-  assert.ok(renderOpenTabRowHtml({ ...tab, canClose: undefined }, true, true).includes('sb-open-tab-close'));
+  assert.ok(!renderOpenTabRowHtml(tab, true).includes('sb-open-tab-close'));
+  assert.ok(renderOpenTabRowHtml({ ...tab, canClose: undefined }, true).includes('sb-open-tab-close'));
 });
 
 test('settings and tab dropdowns share unified styling and tab dropdown prioritizes full filename', () => {
@@ -60,7 +59,7 @@ test('settings and tab dropdowns share unified styling and tab dropdown prioriti
   assert.match(sharedCss, /\.sb-menu-item\s*\{[\s\S]*?min-height:\s*28px;[\s\S]*?padding:\s*var\(--space-4\)\s+var\(--space-8\);/);
   assert.match(sharedCss, /\.sb-menu-item:focus-visible\s*\{[\s\S]*?outline:\s*2px\s+solid\s+var\(--sb-focus\);/);
   assert.match(historyCss, /\.sb-open-tab-row\.is-active\s*\{[\s\S]*?color-mix\(in srgb,\s*var\(--sb-accent\)\s+14%,\s*transparent\);/);
-  assert.match(historyCss, /\.sb-open-tab-row\.is-active\s+\.sb-nav-menu-label\s*\{[\s\S]*?color:\s*var\(--sb-accent\);/);
+  assert.match(historyCss, /\.sb-open-tab-row\.is-active\s+\.sb-nav-menu-label\s*\{[\s\S]*?color:\s*var\(--sb-fg\);/);
   assert.match(historyCss, /\.sb-open-tabs-menu\s*\{[\s\S]*?max-width:\s*min\(640px,/);
   assert.match(historyCss, /\.sb-nav-menu-label\s*\{[\s\S]*?flex:\s*0\s+0\s+auto;[\s\S]*?max-width:\s*min\(56ch,/);
   assert.match(historyCss, /\.sb-nav-menu-folder\s*\{[\s\S]*?flex:\s*1\s+1\s+0;/);

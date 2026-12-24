@@ -77,7 +77,7 @@ export function markdownLinkFor(target: string, openFile: string): string {
 }
 
 /**
- * Workspace-root-relative Markdown link for sidebar "Cite for Chat", independent
+ * Workspace-root-relative Markdown link for sidebar "Cite to AI", independent
  * of whichever file is currently open.
  */
 export function workspaceMarkdownLink(target: string): string {

@@ -480,7 +480,7 @@
 }
 
 .sb-open-tab-row.is-active .sb-nav-menu-label {
-  color: var(--sb-accent);
+  color: var(--sb-fg);
   font-weight: var(--weight-semibold);
 }
 

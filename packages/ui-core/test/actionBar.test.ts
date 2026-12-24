@@ -165,7 +165,7 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   assert.equal(boldItem?.shortcut, '⌘B');
 
   const citeItem = findItem(groups, 'action:quote');
-  assert.equal(citeItem?.label, 'Cite to Chat');
+  assert.equal(citeItem?.label, 'Cite to AI');
   assert.equal(citeItem?.icon, 'cite');
   assert.equal(citeItem?.iconOnly, true);
 

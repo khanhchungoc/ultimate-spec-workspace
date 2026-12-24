@@ -39,7 +39,7 @@ export function splitTabPath(filePath: string): { base: string; dir: string } {
   };
 }
 
-export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean, useFocusGroup: boolean): string {
+export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean): string {
   const isHome = !tab.path;
   const { base, dir } = isHome ? { base: tab.title || 'Home', dir: '' } : splitTabPath(tab.path);
   const label = tab.title || base || 'Home';
@@ -55,14 +55,13 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean, useFoc
     : '';
   const activeClass = tab.active ? ' is-active' : '';
   const currentAttr = tab.active ? ' aria-current="true"' : '';
-  const roleAttr = useFocusGroup ? '' : ' role="menuitem"';
   const closeHtml = canClose && tab.canClose !== false
-    ? `<button type="button" class="sb-open-tab-close" data-tab-close="${escapeHtml(tab.id)}" aria-label="Close ${escapeHtml(label)}" title="Close tab">${iconSvg('close', 12)}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="sb-open-tab-close" data-tab-close="${escapeHtml(tab.id)}" aria-label="Close ${escapeHtml(label)}" title="Close tab (Delete)">${iconSvg('close', 12)}</button>`
     : '';
 
   return (
-    `<div class="sb-open-tab-row${activeClass}">` +
-    `<button type="button" class="sb-menu-item sb-nav-menu-item sb-open-tab-btn" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(titleAttr)}"${currentAttr}${roleAttr}>` +
+    `<div class="sb-open-tab-row${activeClass}" role="none">` +
+    `<button type="button" role="menuitem" tabindex="-1" class="sb-menu-item sb-nav-menu-item sb-open-tab-btn" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(titleAttr)}"${currentAttr}>` +
     `${iconHtml}` +
     `<span class="sb-nav-menu-label">${escapeHtml(label)}</span>` +
     `${dirtyHtml}` +
@@ -77,6 +76,10 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean, useFoc
  * Attaches an "Open tabs" dropdown switcher menu to `btn`.
  * Uses the native Popover API with CSS Anchor Positioning when available and
  * falls back to fixed viewport-clamped positioning.
+ *
+ * Keyboard: Up/Down/Home/End move between tabs, Right/Left move between a tab
+ * and its close button, Delete closes the tab. Native `focusgroup` is not used,
+ * because it would treat each close button as one more row.
  */
 export function attachOpenTabsMenu(
   btn: HTMLButtonElement,
@@ -86,8 +89,6 @@ export function attachOpenTabsMenu(
   const win = doc.defaultView;
   const supportsPopover =
     typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
-  const supportsFocusGroup =
-    typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
   const supportsAnchorPos =
     typeof CSS !== 'undefined' &&
     typeof CSS.supports === 'function' &&
@@ -168,19 +169,50 @@ export function attachOpenTabsMenu(
     btn.setAttribute('aria-label', badge.label);
   }
 
+  /** A menu must hold menu items, so the list is not a menu while it shows a message. */
+  function showMessage(listEl: HTMLElement | null, text: string): void {
+    if (!listEl) return;
+    const hadFocus = listEl.contains(doc.activeElement);
+    listEl.removeAttribute('role');
+    listEl.innerHTML = `<div class="sb-open-tabs-empty" role="status">${text}</div>`;
+    if (hadFocus) btn.focus();
+  }
+
+  /** Drawing the rows again removes the focused one: go back to it, or to its neighbor if that tab closed. */
+  function keepFocus(listEl: HTMLElement, draw: () => void): void {
+    const focused = listEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
+    const rows = () => Array.from(listEl.querySelectorAll<HTMLElement>('.sb-open-tab-row'));
+    const tabIdOf = (row: HTMLElement) => row.querySelector<HTMLElement>('.sb-open-tab-btn')?.dataset.tabId;
+    const oldRow = focused?.closest<HTMLElement>('.sb-open-tab-row') ?? null;
+    const oldIdx = oldRow ? rows().indexOf(oldRow) : -1;
+    const oldId = oldRow ? tabIdOf(oldRow) : undefined;
+    const onClose = Boolean(focused?.classList.contains('sb-open-tab-close'));
+    draw();
+    if (oldIdx < 0) return;
+    const now = rows();
+    const same = now.find((row) => tabIdOf(row) === oldId);
+    const row = same ?? now[Math.min(oldIdx, now.length - 1)];
+    const target =
+      (same && onClose ? row?.querySelector<HTMLElement>('.sb-open-tab-close') : null) ??
+      row?.querySelector<HTMLElement>('.sb-open-tab-btn');
+    target?.focus();
+  }
+
   function renderTabs(menu: HTMLElement, tabs: OpenTabItem[]): void {
     updateCountBadge(tabs.length);
     const listEl = menu.querySelector('.sb-open-tabs-list') as HTMLElement | null;
     if (!listEl) return;
     if (tabs.length === 0) {
-      listEl.innerHTML = `<div class="sb-open-tabs-empty">No open tabs</div>`;
+      showMessage(listEl, 'No open tabs');
       positionMenu(menu);
       return;
     }
     const headerHtml = `<div class="sb-open-tabs-header" aria-hidden="true">Open tabs (${tabs.length})</div>`;
     const canClose = typeof opts.onCloseTab === 'function';
-    listEl.innerHTML =
-      headerHtml + tabs.map((tab) => renderOpenTabRowHtml(tab, canClose, supportsFocusGroup)).join('');
+    listEl.setAttribute('role', 'menu');
+    keepFocus(listEl, () => {
+      listEl.innerHTML = headerHtml + tabs.map((tab) => renderOpenTabRowHtml(tab, canClose)).join('');
+    });
     positionMenu(menu);
     if (focusFirstOnLoad) {
       focusFirstOnLoad = false;
@@ -197,7 +229,7 @@ export function attachOpenTabsMenu(
     try {
       result = opts.getTabs();
     } catch {
-      if (listEl) listEl.innerHTML = `<div class="sb-open-tabs-empty">Could not load open tabs</div>`;
+      showMessage(listEl, 'Could not load open tabs');
       positionMenu(menu);
       return;
     }
@@ -208,7 +240,7 @@ export function attachOpenTabsMenu(
     }
 
     if (listEl && !listEl.querySelector('.sb-open-tab-row')) {
-      listEl.innerHTML = `<div class="sb-open-tabs-empty">Loading open tabs…</div>`;
+      showMessage(listEl, 'Loading open tabs…');
     }
     positionMenu(menu);
 
@@ -219,7 +251,7 @@ export function attachOpenTabsMenu(
       },
       () => {
         if (destroyed || seq !== requestSeq || activeMenu !== menu) return;
-        if (listEl) listEl.innerHTML = `<div class="sb-open-tabs-empty">Could not load open tabs</div>`;
+        showMessage(listEl, 'Could not load open tabs');
         positionMenu(menu);
       },
     );
@@ -239,11 +271,6 @@ export function attachOpenTabsMenu(
 
     const listEl = doc.createElement('div');
     listEl.className = 'sb-open-tabs-list';
-    if (supportsFocusGroup) {
-      listEl.setAttribute('focusgroup', 'menu nomemory');
-    } else {
-      listEl.setAttribute('role', 'menu');
-    }
     listEl.setAttribute('aria-label', 'Open tabs');
     menu.appendChild(listEl);
 
@@ -319,15 +346,22 @@ export function attachOpenTabsMenu(
         close(false);
         return;
       }
-      if (supportsFocusGroup) {
-        if (!['Home', 'End'].includes(e.key)) return;
-      } else if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      // The trigger already handled this key press (it opened or entered the menu).
+      if (e.defaultPrevented) return;
+      const row = (doc.activeElement as HTMLElement | null)?.closest<HTMLElement>('.sb-open-tab-row');
+      if (row && menu.contains(row) && ['ArrowRight', 'ArrowLeft', 'Delete'].includes(e.key)) {
+        e.preventDefault();
+        const closeBtn = row.querySelector<HTMLButtonElement>('.sb-open-tab-close');
+        if (e.key === 'Delete') closeBtn?.click();
+        else if (e.key === 'ArrowRight') closeBtn?.focus();
+        else row.querySelector<HTMLButtonElement>('.sb-open-tab-btn')?.focus();
         return;
       }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
       const items = getFocusableItems(menu);
       if (items.length === 0) return;
       e.preventDefault();
-      const activeIdx = items.indexOf(doc.activeElement as HTMLButtonElement);
+      const activeIdx = items.findIndex((el) => row?.contains(el));
       let nextIdx = 0;
       if (e.key === 'Home') nextIdx = 0;
       else if (e.key === 'End') nextIdx = items.length - 1;
