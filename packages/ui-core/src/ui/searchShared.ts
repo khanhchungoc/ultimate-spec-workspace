@@ -128,7 +128,7 @@ export function renderRecentSearchesHtml(queries: readonly string[]): string {
 /** Banner shown when search is limited to a single folder. */
 export function renderWithinBannerHtml(within: string): string {
   if (!within) return '';
-  return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path">In <b>${escapeHtml(within)}</b></span></div>`;
+  return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path sb-truncate">In <b>${escapeHtml(within)}</b></span></div>`;
 }
 
 /** Toggle switch between Spec files (off) and All files (on). */

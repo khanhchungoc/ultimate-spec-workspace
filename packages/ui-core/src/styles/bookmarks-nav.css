@@ -260,13 +260,6 @@
   outline-offset: 1px;
 }
 
-.sb-addr-within-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sb-addr-within-path b {
   color: var(--sb-fg);
   font-weight: 600;
@@ -370,19 +363,11 @@
 .sb-addr-item-label {
   flex: 0 0 auto;
   max-width: calc(100% - 24px);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: var(--weight-medium);
 }
 
 .sb-addr-item-detail {
   flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--sb-muted);
   text-align: right;
@@ -853,10 +838,6 @@
 
 .sb-bm-label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sb-bm-actions {
@@ -1140,18 +1121,10 @@
 
 .sb-home-row-label {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sb-home-row-detail {
   flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--sb-muted);
   text-align: right;

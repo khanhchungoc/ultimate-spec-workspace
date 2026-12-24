@@ -190,13 +190,9 @@
 
 .sb-fb-repos-summary {
   flex: 1 1 auto;
-  min-width: 0;
   color: var(--sb-muted);
   font-size: var(--text-xs);
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .sb-fb-repos-summary[hidden] {
@@ -293,13 +289,6 @@
 .sb-fb-repo-toggle:focus-visible {
   outline: 2px solid var(--sb-accent);
   outline-offset: 1px;
-}
-
-.sb-fb-repo-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sb-fb-repo-count {

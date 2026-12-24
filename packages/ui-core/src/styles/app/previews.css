@@ -228,9 +228,6 @@
 .sb-lightbox-title {
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sb-lightbox-controls {

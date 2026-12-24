@@ -48,7 +48,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Home">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${homeIconSvg(14)}</span>` +
-      `<span class="sb-nav-menu-label">Home</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Home</span>` +
       `</button>`
     );
   }
@@ -57,7 +57,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Browsing History">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('reopen', 14)}</span>` +
-      `<span class="sb-nav-menu-label">Browsing History</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Browsing History</span>` +
       `</button>`
     );
   }
@@ -66,7 +66,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Search">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
-      `<span class="sb-nav-menu-label">Search</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Search</span>` +
       `</button>`
     );
   }
@@ -76,7 +76,7 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
     return (
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="${label}">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('spec-initiative', 14)}</span>` +
-      `<span class="sb-nav-menu-label">${label}</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">${label}</span>` +
       `</button>`
     );
   }
@@ -84,16 +84,16 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
   const { base, dir } = splitNavPath(entry.path);
   const fullTarget = entry.headingSlug ? `${entry.path}#${entry.headingSlug}` : entry.path;
   const slugHtml = entry.headingSlug
-    ? `<span class="sb-nav-menu-slug">#${escapeHtml(entry.headingSlug)}</span>`
+    ? `<span class="sb-nav-menu-slug sb-truncate">#${escapeHtml(entry.headingSlug)}</span>`
     : '';
   const folderHtml = dir
-    ? `<span class="sb-nav-menu-folder"><bdi>${escapeHtml(dir)}</bdi></span>`
+    ? `<span class="sb-nav-menu-folder sb-truncate"><bdi>${escapeHtml(dir)}</bdi></span>`
     : '';
 
   return (
     `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="${escapeHtml(fullTarget)}">` +
     `<span class="sb-nav-menu-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(entry.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(entry.path), 14)}</span>` +
-    `<span class="sb-nav-menu-label">${escapeHtml(base)}</span>` +
+    `<span class="sb-nav-menu-label sb-truncate">${escapeHtml(base)}</span>` +
     `${slugHtml}` +
     `${folderHtml}` +
     `</button>`
@@ -176,7 +176,7 @@ export function attachNavHistoryMenu(
       `<hr class="sb-menu-sep" />` +
       `<button type="button" class="sb-menu-item sb-nav-menu-item sb-nav-menu-full" role="menuitem" data-nav-full-history="true">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('reopen', 14)}</span>` +
-      `<span class="sb-nav-menu-label">Show full history (Alt+H)</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Show full history (Alt+H)</span>` +
       `</button>`;
 
     const hostEl =

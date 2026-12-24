@@ -88,7 +88,7 @@ export function renderHistoryHtml(
 ): string {
   const scopeBar = scope
     ? `<div class="sb-history-scope-bar">` +
-        `<span class="sb-history-scope-label">${escapeHtml(scope.label)}</span>` +
+        `<span class="sb-history-scope-label sb-truncate">${escapeHtml(scope.label)}</span>` +
         `<button type="button" class="sb-btn sb-btn-compact sb-history-whole-file" data-history-act="whole-file">Show whole file</button>` +
       `</div>`
     : '';

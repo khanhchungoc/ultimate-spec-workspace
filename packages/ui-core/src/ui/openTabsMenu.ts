@@ -51,7 +51,7 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean): strin
     ? `<span class="sb-open-tab-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes"></span>`
     : '';
   const folderHtml = dir
-    ? `<span class="sb-nav-menu-folder"><bdi>${escapeHtml(dir)}</bdi></span>`
+    ? `<span class="sb-nav-menu-folder sb-truncate"><bdi>${escapeHtml(dir)}</bdi></span>`
     : '';
   const activeClass = tab.active ? ' is-active' : '';
   const currentAttr = tab.active ? ' aria-current="true"' : '';
@@ -63,7 +63,7 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean): strin
     `<div class="sb-open-tab-row${activeClass}" role="none">` +
     `<button type="button" role="menuitem" tabindex="-1" class="sb-menu-item sb-nav-menu-item sb-open-tab-btn" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(titleAttr)}"${currentAttr}>` +
     `${iconHtml}` +
-    `<span class="sb-nav-menu-label">${escapeHtml(label)}</span>` +
+    `<span class="sb-nav-menu-label sb-truncate">${escapeHtml(label)}</span>` +
     `${dirtyHtml}` +
     `${folderHtml}` +
     `</button>` +

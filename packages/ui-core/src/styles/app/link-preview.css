@@ -132,14 +132,6 @@
   cursor: pointer;
 }
 
-.sb-link-modal-folder,
-.sb-link-modal-file {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* In a narrow header the folder gets shorter first, so the file name stays readable. */
 .sb-link-modal-folder {
   flex: 0 1000 auto;

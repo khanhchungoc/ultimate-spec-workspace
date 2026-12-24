@@ -224,7 +224,7 @@ export function renderSuggestionsHtml(
             return (
               `<div id="${escapeHtml(optId)}" class="sb-addr-item sb-addr-tree-row sb-addr-tree-dir${activeCls}${hiddenCls}" role="option" aria-selected="${active}" aria-expanded="${row.expanded}" data-addr-idx="${idx}" style="--sb-depth:${row.depth}" title="${escapeHtml(row.path)}">` +
               `${toggleHtml}${iconHtml}` +
-              `<span class="sb-addr-item-label">${escapeHtml(row.label)}</span>` +
+              `<span class="sb-addr-item-label sb-truncate">${escapeHtml(row.label)}</span>` +
               `${searchBtn}` +
               `</div>${emptyHtml}`
             );
@@ -235,7 +235,7 @@ export function renderSuggestionsHtml(
             return (
               `<div id="${escapeHtml(optId)}" class="sb-addr-item sb-addr-tree-row sb-addr-tree-file${activeCls}${hiddenCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}" style="--sb-depth:${row.depth}" title="${escapeHtml(row.path)}">` +
               `${TREE_SPACER_HTML}${iconHtml}` +
-              `<span class="sb-addr-item-label">${escapeHtml(row.label)}</span>` +
+              `<span class="sb-addr-item-label sb-truncate">${escapeHtml(row.label)}</span>` +
               `</div>`
             );
           }
@@ -266,8 +266,8 @@ export function renderSuggestionsHtml(
           return (
             `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}"${expandedAttr} data-addr-idx="${idx}"${titleAttr}>` +
             `${toggleHtml}${itemIconHtml(item, isExpanded)}` +
-            `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
-            (detailHtml ? `<span class="sb-addr-item-detail">${detailHtml}</span>` : '') +
+            `<span class="sb-addr-item-label sb-truncate">${highlightHtml(item.label, query)}</span>` +
+            (detailHtml ? `<span class="sb-addr-item-detail sb-truncate">${detailHtml}</span>` : '') +
             (opts.folderSearch && item.kind === 'dir' && !item.missing
               ? `<button type="button" class="sb-addr-folder-search sb-icon-btn is-sm" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`
               : '') +

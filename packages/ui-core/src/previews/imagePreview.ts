@@ -263,7 +263,7 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   bar.className = 'sb-lightbox-bar';
 
   const titleEl = doc.createElement('span');
-  titleEl.className = 'sb-lightbox-title';
+  titleEl.className = 'sb-lightbox-title sb-truncate';
   titleEl.textContent = opts.title || opts.alt || '';
   bar.appendChild(titleEl);
 

@@ -49,7 +49,7 @@ test('rows show name and folder separately, no line rows or chevrons', () => {
   assert.ok(html.includes('<bdi>specs/orders</bdi>'));
   assert.ok(html.includes('title="specs/orders/a.md"'));
   assert.ok(html.includes('aria-label="Open specs/orders/a.md"'));
-  assert.equal((html.match(/sb-changes-folder"/g) ?? []).length, 1, 'no folder line for root file');
+  assert.equal((html.match(/sb-changes-folder /g) ?? []).length, 1, 'no folder line for root file');
   for (const bad of ['sb-changes-lines', 'chevron', 'toggle-file', 'data-act="jump"', 'accept-line', 'reject-line'])
     assert.ok(!html.includes(bad), bad);
   assert.ok(html.includes('aria-label="2 changes">2<'));

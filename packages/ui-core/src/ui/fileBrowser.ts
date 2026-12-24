@@ -317,7 +317,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-tree-wrap">
       <div class="sb-fb-changes-bar" hidden>
         <div class="sb-fb-changes-bar-actions">
-          <span class="sb-fb-repos-summary" hidden></span>
+          <span class="sb-fb-repos-summary sb-truncate" hidden></span>
           <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push" aria-label="Commit & Push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
           <button class="sb-btn sb-btn-compact sb-fb-discard-all-btn" type="button" title="Discard all uncommitted changes" aria-label="Discard all uncommitted changes">${iconSvg('undo', 13)}</button>
           <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
@@ -2175,7 +2175,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             `<div class="sb-fb-repo-header">` +
               `<button class="sb-fb-repo-toggle" type="button" data-repo-toggle="${escRoot}" aria-expanded="${String(!isCollapsed)}">` +
                 `${treeChevronHtml(!isCollapsed)}` +
-                `<span class="sb-fb-repo-name" title="${escName}">${escName}</span>` +
+                `<span class="sb-fb-repo-name sb-truncate" title="${escName}">${escName}</span>` +
                 `<span class="sb-fb-repo-count">${group.totalCount}</span>` +
               `</button>` +
               `<div class="sb-fb-repo-actions">${commitBtnHtml}${discardBtnHtml}</div>` +

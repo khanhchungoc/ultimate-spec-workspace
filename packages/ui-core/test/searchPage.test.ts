@@ -523,7 +523,7 @@ test('searchPage and addressBar render heading trails without line numbers and d
     true
   ).html;
 
-  assert.match(pageHtml, /sb-sp-hit-heading">… › Checkout › <mark class="sb-search-highlight">Refund<\/mark> rules</);
+  assert.match(pageHtml, /sb-sp-hit-heading sb-truncate">… › Checkout › <mark class="sb-search-highlight">Refund<\/mark> rules</);
   assert.equal(pageHtml.includes('L42'), false);
   assert.equal(pageHtml.includes('L9'), false);
   assert.match(pageHtml, /sb-path-shared">docs\/features\/</);

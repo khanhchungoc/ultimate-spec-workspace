@@ -114,7 +114,7 @@ function renderHomeTreeNodes(
           `<button type="button" class="sb-home-tree-row sb-home-tree-folder" data-home-action="toggle-folder" data-bm-kind="folder" data-folder-id="${escapeHtml(folder.id)}" draggable="true" style="padding-left:${pad}px">` +
           `<span class="sb-home-chevron" aria-hidden="true">${chevron}</span>` +
           `<span class="sb-home-item-icon" aria-hidden="true">${folderIcon}</span>` +
-          `<span class="sb-home-row-label">${escapeHtml(folder.name)}</span>` +
+          `<span class="sb-home-row-label sb-truncate">${escapeHtml(folder.name)}</span>` +
           `</button>` +
           `${children}` +
           `</li>`
@@ -139,9 +139,9 @@ function renderHomeTreeNodes(
           `<button type="button" class="sb-home-tree-open" data-home-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>` +
           `<span class="sb-home-spacer" aria-hidden="true"></span>` +
           `${bookmarkIconHtml(bm)}` +
-          `<span class="sb-home-row-label">${escapeHtml(bm.label)}</span>` +
+          `<span class="sb-home-row-label sb-truncate">${escapeHtml(bm.label)}</span>` +
           (opensAsSpecs(bm) ? '<span class="sb-bm-tag">Specs</span>' : '') +
-          `<span class="sb-home-row-detail">${escapeHtml(detail)}</span>` +
+          `<span class="sb-home-row-detail sb-truncate">${escapeHtml(detail)}</span>` +
           `</button>` +
           `${actions}` +
           `</div>` +
@@ -204,9 +204,9 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
           return (
             `<li><button type="button" class="sb-home-file-row" data-home-action="open-file" data-rel-path="${escapeHtml(relPath)}" title="${escapeHtml(relPath)}">` +
             `<span class="sb-home-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(relPath)}" aria-hidden="true">${iconSvg(getFileTreeIconName(relPath), 15)}</span>` +
-            `<span class="sb-home-row-label">${escapeHtml(base)}</span>` +
+            `<span class="sb-home-row-label sb-truncate">${escapeHtml(base)}</span>` +
             editedBadge +
-            (dir ? `<span class="sb-home-row-detail">${escapeHtml(dir)}</span>` : '') +
+            (dir ? `<span class="sb-home-row-detail sb-truncate">${escapeHtml(dir)}</span>` : '') +
             `</button></li>`
           );
         })

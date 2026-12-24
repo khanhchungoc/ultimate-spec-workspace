@@ -7,6 +7,7 @@
  *   .sb-menu-sep    line between groups
  *   .sb-select      a <select> with the same list
  *   .sb-seg         switch between views, made of .sb-seg-btn
+ *   .sb-truncate    one line of text, cut with "…" at the end
  *   .sb-icon-btn    a small button with only an icon: 22px, .is-sm 20px, .is-lg 24px
  */
 
@@ -271,6 +272,14 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+/* Text that is cut in only some layouts keeps its own rule. */
+.sb-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Clear at rest, a soft wash on hover. The feature class comes first and adds position and fades.

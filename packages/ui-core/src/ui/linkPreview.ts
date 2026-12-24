@@ -135,11 +135,11 @@ async function mountLinkPreviewBody(
 
 /** Title of the sheet: the folder is quiet and gets shorter first, so the file name stays readable. */
 function sheetTitleHtml(parsed: ParsedLocalLink): string {
-  if (parsed.visuals) return `<span class="sb-link-modal-file">${escapeHtml(parsed.visuals.title)}</span>`;
+  if (parsed.visuals) return `<span class="sb-link-modal-file sb-truncate">${escapeHtml(parsed.visuals.title)}</span>`;
   const cut = parsed.targetPath.lastIndexOf('/') + 1;
   const folder = parsed.targetPath.slice(0, cut);
   const file = formatLinkTargetLabel(parsed).slice(cut);
-  return `${folder ? `<span class="sb-link-modal-folder">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file">${escapeHtml(file)}</span>`;
+  return `${folder ? `<span class="sb-link-modal-folder sb-truncate">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file sb-truncate">${escapeHtml(file)}</span>`;
 }
 
 /** Says for each visual whether it is a linked file or a drawing in the spec, next to a button that opens exactly that. */

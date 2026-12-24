@@ -148,7 +148,7 @@ function renderWorkspaceChildren(
           `<button type="button" class="sb-bm-open" data-bm-action="toggle-pinned-dir" data-pinned-key="${escapeHtml(key)}" data-ws-dir-path="${escapeHtml(child.path)}" aria-label="${isExpanded ? 'Collapse' : 'Expand'} ${escapeHtml(child.name)}">` +
           `${treeChevronHtml(isExpanded)}` +
           `${bookmarkFolderIconHtml(isExpanded)}` +
-          `<span class="sb-bm-label">${escapeHtml(child.name)}</span>` +
+          `<span class="sb-bm-label sb-truncate">${escapeHtml(child.name)}</span>` +
           `</button>` +
           `</div>` +
           `${childrenHtml}` +
@@ -162,7 +162,7 @@ function renderWorkspaceChildren(
           `${TREE_SPACER_HTML}` +
           `<button type="button" class="sb-bm-open" data-bm-action="open-ws-file" data-ws-file-path="${escapeHtml(child.path)}"${isActive ? ' aria-current="page"' : ''}>` +
           `${treeFileIconHtml(child.path)}` +
-          `<span class="sb-bm-label">${escapeHtml(child.name)}</span>` +
+          `<span class="sb-bm-label sb-truncate">${escapeHtml(child.name)}</span>` +
           `</button>` +
           `</div>` +
           `</li>`
@@ -208,7 +208,7 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
 
       const labelHtml = isEditing
         ? `<input type="text" class="sb-bm-inline-input" data-bm-edit-kind="folder" data-bm-edit-id="${escapeHtml(folder.id)}" value="${escapeHtml(opts.editing!.value)}" aria-label="Rename folder" />`
-        : `<span class="sb-bm-label">${escapeHtml(folder.name)}</span>`;
+        : `<span class="sb-bm-label sb-truncate">${escapeHtml(folder.name)}</span>`;
 
       const actionsHtml = isEditing
         ? ''
@@ -260,7 +260,7 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
           : `<button type="button" class="sb-bm-open" data-bm-action="toggle-pinned-dir" data-pinned-key="${escapeHtml(pinnedKey)}" data-ws-dir-path="${escapeHtml(res.relPath)}"${titleAttr}>` +
             `${treeChevronHtml(isExpanded)}` +
             `${bookmarkFolderIconHtml(isExpanded)}` +
-            `<span class="sb-bm-label">${escapeHtml(bm.label)}</span>` +
+            `<span class="sb-bm-label sb-truncate">${escapeHtml(bm.label)}</span>` +
             `</button>`;
         const actionsHtml = isEditing
           ? ''
@@ -292,7 +292,7 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
 
       const labelHtml = isEditing
         ? `<input type="text" class="sb-bm-inline-input" data-bm-edit-kind="bookmark" data-bm-edit-id="${escapeHtml(bm.id)}" value="${escapeHtml(opts.editing!.value)}" aria-label="Rename bookmark" />`
-        : `<button type="button" class="sb-bm-open" data-bm-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>${iconHtml}<span class="sb-bm-label">${escapeHtml(bm.label)}</span>${tag}</button>`;
+        : `<button type="button" class="sb-bm-open" data-bm-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>${iconHtml}<span class="sb-bm-label sb-truncate">${escapeHtml(bm.label)}</span>${tag}</button>`;
 
       const actionsHtml = isEditing
         ? ''

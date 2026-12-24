@@ -95,13 +95,13 @@ function fileRowHtml(item: ChangesListItem, active: boolean): string {
   const lock = item.changing ? STILL_CHANGING : undefined;
   const { name, folder } = splitPath(s.path);
   const folderHtml = folder
-    ? `<span class="sb-changes-folder" title="${escapeHtml(folder)}"><bdi>${escapeHtml(folder)}</bdi></span>`
+    ? `<span class="sb-changes-folder sb-truncate" title="${escapeHtml(folder)}"><bdi>${escapeHtml(folder)}</bdi></span>`
     : '';
   return (
     `<li class="sb-changes-file${active ? ' is-active' : ''}${item.changing ? ' is-changing' : ''}">` +
     `<div class="sb-changes-file-row">` +
     `<div class="sb-changes-path-wrap">` +
-    `<button type="button" class="sb-changes-path" data-act="open-file" ${pathAttr} title="${p}" aria-label="Open ${p}">${escapeHtml(name)}</button>` +
+    `<button type="button" class="sb-changes-path sb-truncate" data-act="open-file" ${pathAttr} title="${p}" aria-label="Open ${p}">${escapeHtml(name)}</button>` +
     folderHtml +
     `</div>` +
     (item.changing ? `<span class="sb-changes-updating">Updating…</span>` : '') +
