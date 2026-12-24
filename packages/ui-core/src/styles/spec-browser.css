@@ -5451,6 +5451,10 @@ th:focus-within .sb-col-handle-btn,
   display: block;
 }
 
+.sb-diagram-card iframe.sb-diagram-page-iframe {
+  background: var(--sb-checker-bg);
+}
+
 .sb-diagram-card.sb-diagram-fitted {
   margin-inline: auto;
 }

@@ -713,7 +713,8 @@ function mountHtmlDiagram(
   let source = initialContent ?? '';
   const isUltimate = isUltimateDiagramHtml(source);
   const iframe = doc.createElement('iframe');
-  iframe.className = isUltimate ? 'sb-diagram-iframe sb-diagram-ultimate-iframe' : 'sb-diagram-iframe';
+  // A plain page looks as it does in the full page view: on white, and with its own scripts. It stays in the sandbox, without network access.
+  iframe.className = `sb-diagram-iframe ${isUltimate ? 'sb-diagram-ultimate-iframe' : 'sb-diagram-page-iframe'}`;
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
   iframe.setAttribute('allow', 'clipboard-write');
@@ -723,7 +724,7 @@ function mountHtmlDiagram(
     doc,
     null,
     !callbacks.standalone,
-    isUltimate
+    true
   ));
   if (!callbacks.standalone) hideUntilReady(iframe);
 
@@ -803,6 +804,7 @@ function mountHtmlDiagram(
       source = nextContent;
       const nextUltimate = isUltimateDiagramHtml(nextContent);
       iframe.classList?.toggle?.('sb-diagram-ultimate-iframe', nextUltimate);
+      iframe.classList?.toggle?.('sb-diagram-page-iframe', !nextUltimate);
       if (!nextUltimate) {
         card.style.maxWidth = '';
         card.classList?.remove?.('sb-diagram-fitted', 'sb-diagram-portrait');
@@ -814,7 +816,7 @@ function mountHtmlDiagram(
         doc,
         null,
         !callbacks.standalone,
-        nextUltimate
+        true
       ));
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
