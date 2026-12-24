@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mountPdfDocument,
+  startPdfWorker,
   type PdfDocument,
   type PdfPage,
   type PdfRenderTask,
@@ -199,7 +200,20 @@ test('mountPdfDocument renders only initial pages lazily with IntersectionObserv
     assert.deepEqual(renderedPages, [1, 2, 5]);
     assert.deepEqual(cleanedPages, [1, 2, 5]);
     assert.equal(container.querySelectorAll('canvas').length, 3);
-    assert.equal(observedTargets.has(slots[4]), false);
+
+    // The page is only the drawing: no page strip, card, or buttons.
+    assert.equal(slots[4].children.length, 1);
+    assert.equal(slots[4].children[0].getAttribute('aria-label'), 'Page 5');
+    assert.equal(container.querySelectorAll('button').length, 0);
+
+    // Scrolling page 5 away frees its canvas; scrolling back draws it again.
+    assert.equal(observedTargets.has(slots[4]), true);
+    observerState.callback?.([{ isIntersecting: false, target: slots[4] }]);
+    assert.equal(container.querySelectorAll('canvas').length, 2);
+    observerState.callback?.([{ isIntersecting: true, target: slots[4] }]);
+    await flushMicrotasks();
+    assert.deepEqual(renderedPages, [1, 2, 5, 5]);
+    assert.equal(container.querySelectorAll('canvas').length, 3);
 
     // Destroy disconnects observer, destroys PDF document once, and clears container.
     handle.destroy();
@@ -274,5 +288,39 @@ test('mountPdfDocument cancels in-flight render and stops remaining pages when d
     assert.equal(container.innerHTML, '');
   } finally {
     (globalThis as any).IntersectionObserver = originalIO;
+  }
+});
+
+test('startPdfWorker runs fetched code from a blob and gives up cleanly when the worker cannot start', async () => {
+  const original = { fetch: globalThis.fetch, Worker: (globalThis as any).Worker };
+  let outcome: 'message' | 'error' = 'message';
+  const urls: string[] = [];
+  let terminated = 0;
+  (globalThis as any).Worker = class extends EventTarget {
+    constructor(url: string) {
+      super();
+      urls.push(url);
+      setTimeout(() => this.dispatchEvent(new Event(outcome)));
+    }
+    terminate() {
+      terminated++;
+    }
+  };
+  try {
+    globalThis.fetch = (async () => new Response('/* worker */')) as typeof fetch;
+    assert.ok(await startPdfWorker('https://host/pdf.worker.min.mjs'));
+    assert.match(urls[0], /^blob:/);
+    assert.equal(terminated, 0);
+
+    outcome = 'error';
+    assert.equal(await startPdfWorker('https://host/pdf.worker.min.mjs'), null);
+    assert.equal(terminated, 1);
+
+    globalThis.fetch = (async () => new Response('', { status: 404 })) as typeof fetch;
+    assert.equal(await startPdfWorker('https://host/pdf.worker.min.mjs'), null);
+    assert.equal(urls.length, 2);
+  } finally {
+    globalThis.fetch = original.fetch;
+    (globalThis as any).Worker = original.Worker;
   }
 });

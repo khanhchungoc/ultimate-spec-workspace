@@ -457,7 +457,7 @@ try {
   await scrollToHeading(page, '3. Business Rules', 'center');
   await page.waitForTimeout(900);
   await page.screenshot({ path: path.join(SHOTS_DIR, '10-tables.png') });
-  await clickLocator(page, page.locator('.sb-table-ctx-menu .sb-ctx-item', { hasText: 'Open in Spotlight' }).first(), 2200, null, 1.1);
+  await clickLocator(page, page.locator('.sb-table-ctx-menu .sb-menu-item', { hasText: 'Open in Spotlight' }).first(), 2200, null, 1.1);
   const closeSpot = page.locator('.sb-table-spotlight-close').first();
   if (await closeSpot.isVisible().catch(() => false)) await clickLocator(page, closeSpot, 500, null, 1.3);
 

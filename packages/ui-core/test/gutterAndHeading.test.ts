@@ -111,7 +111,7 @@ test('move menu is mounted inside its themed root and closes normally', () => {
         stopPropagation() {},
       });
       assert.equal(children.length, 1);
-      assert.equal(children[0].className, 'sb-move-menu');
+      assert.equal(children[0].className, 'sb-menu sb-move-menu');
       assert.equal(tabEl.getAttribute('aria-expanded'), 'true');
       closeActiveMoveMenu();
       assert.equal(tabEl.getAttribute('aria-expanded'), 'false');

@@ -254,7 +254,7 @@ export function mountTableEditor(
   dropLineEl.style.display = 'none';
 
   const ctxMenu = document.createElement('div');
-  ctxMenu.className = 'sb-table-ctx-menu';
+  ctxMenu.className = 'sb-menu sb-table-ctx-menu';
   ctxMenu.setAttribute('role', 'menu');
   ctxMenu.style.position = 'absolute';
   ctxMenu.style.display = 'none';
@@ -1047,17 +1047,17 @@ export function mountTableEditor(
     menuState = { kind, idx, sel };
     const { lo, hi, n } = selSummary(sel);
     const moveTableUpHtml = callbacks.onMoveUp
-      ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-up" ${callbacks.canMoveUp?.() === false ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>`
+      ? `<button type="button" class="sb-menu-item" data-menu-act="table-move-up" ${callbacks.canMoveUp?.() === false ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>`
       : '';
     const moveTableDownHtml = callbacks.onMoveDown
-      ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-down" ${callbacks.canMoveDown?.() === false ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
+      ? `<button type="button" class="sb-menu-item" data-menu-act="table-move-down" ${callbacks.canMoveDown?.() === false ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
       : '';
     const deleteTableHtml = callbacks.onDelete
-      ? `<button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${ICON_TRASH}<span>Delete table</span></button>`
+      ? `<button type="button" class="sb-menu-item is-danger" data-menu-act="table-del">${ICON_TRASH}<span>Delete table</span></button>`
       : '';
     const tableSectionHtml = `
-      <div class="sb-ctx-sep" role="separator"></div>
-      <button type="button" class="sb-ctx-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
+      <div class="sb-menu-sep" role="separator"></div>
+      <button type="button" class="sb-menu-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
       ${moveTableUpHtml}
       ${moveTableDownHtml}
       ${deleteTableHtml}
@@ -1075,23 +1075,23 @@ export function mountTableEditor(
       const targetFreezeRows = hi + 2;
       const freezeBtnHtml =
         hi >= 0 && freezeRows !== targetFreezeRows
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="row-freeze">${ICON_PIN}<span>Freeze up to row ${hi + 1}</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="row-freeze">${ICON_PIN}<span>Freeze up to row ${hi + 1}</span></button>`
           : '';
       const unfreezeBtnHtml =
         freezeRows > 1
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="row-unfreeze">${ICON_PIN}<span>Unfreeze rows</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="row-unfreeze">${ICON_PIN}<span>Unfreeze rows</span></button>`
           : '';
       ctxMenu.innerHTML = `
-        <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${ICON_PLUS}<span>Insert Above</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${ICON_PLUS}<span>Insert Below</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="row-dup">${ICON_COPY}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="row-insert-above">${ICON_PLUS}<span>Insert Above</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="row-insert-below">${ICON_PLUS}<span>Insert Below</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="row-dup">${ICON_COPY}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
         ${freezeBtnHtml}
         ${unfreezeBtnHtml}
-        <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
-        <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
+        <button type="button" class="sb-menu-item is-danger" data-menu-act="row-del">${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
         ${tableSectionHtml}
       `;
     } else {
@@ -1105,26 +1105,26 @@ export function mountTableEditor(
       const targetFreezeCols = hi + 1;
       const freezeBtnHtml =
         freezeCols !== targetFreezeCols
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="col-freeze">${ICON_PIN}<span>Freeze up to col ${targetFreezeCols}</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="col-freeze">${ICON_PIN}<span>Freeze up to col ${targetFreezeCols}</span></button>`
           : '';
       const unfreezeBtnHtml =
         freezeCols > 1
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${ICON_PIN}<span>Unfreeze columns</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="col-unfreeze">${ICON_PIN}<span>Unfreeze columns</span></button>`
           : '';
       const resetWidthsHtml =
         widthsPersisted && callbacks.onResetWidths
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
           : '';
       ctxMenu.innerHTML = `
-        <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${ICON_PLUS}<span>Insert Left</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${ICON_PLUS}<span>Insert Right</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="col-dup">${ICON_COPY}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="col-insert-left">${ICON_PLUS}<span>Insert Left</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="col-insert-right">${ICON_PLUS}<span>Insert Right</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="col-dup">${ICON_COPY}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
         ${freezeBtnHtml}
         ${unfreezeBtnHtml}
-        <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
+        <button type="button" class="sb-menu-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
         ${resetWidthsHtml}
-        <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${!callbacks.onDelete && headers.length - n < 1 ? 'disabled' : ''}>${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
+        <button type="button" class="sb-menu-item is-danger" data-menu-act="col-del" ${!callbacks.onDelete && headers.length - n < 1 ? 'disabled' : ''}>${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
         ${tableSectionHtml}
       `;
     }

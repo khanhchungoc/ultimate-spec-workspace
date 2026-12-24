@@ -299,19 +299,11 @@
   max-height: 75vh;
   max-height: 75dvh;
   overflow-y: auto;
-  background: var(--sb-popover-bg);
-  border: 1px solid var(--sb-popover-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--sb-shadow-lg);
-  padding: var(--space-4) 0;
+  padding-inline: 0;
 }
 
 .sb-addr-dropdown:has(> .sb-addr-footer) {
   padding-bottom: 0;
-}
-
-.sb-addr-dropdown[hidden] {
-  display: none;
 }
 
 .sb-addr-within-bar {
@@ -669,7 +661,7 @@
   gap: var(--space-8);
   padding: var(--space-8) var(--space-12);
   border-top: 1px solid var(--sb-border);
-  background: var(--sb-bg);
+  background: var(--sb-pop-bg);
   font-size: var(--text-sm);
   color: var(--sb-muted);
 }

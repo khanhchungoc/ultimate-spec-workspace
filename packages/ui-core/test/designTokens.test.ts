@@ -95,6 +95,19 @@ test('every --sb-* variable referenced in CSS is defined and no removed ultimate
   assert.deepEqual(forbidden, [], `Removed ultimate-tokens.css variables still referenced:\n${forbidden.join('\n')}`);
 });
 
+test('menus take their surface from .sb-menu, and every menu in the UI has that class', () => {
+  const uiDir = fileURLToPath(new URL('../src/ui/', import.meta.url));
+  const missing: string[] = [];
+  for (const name of readdirSync(uiDir)) {
+    const source = readFileSync(join(uiDir, name), 'utf8');
+    const names = [...source.matchAll(/(?:class="|className = ')([^"'$]*)/g)].map((m) => m[1]);
+    for (const cls of names) {
+      if (/(^| )sb-[a-z-]*(-menu|-dropdown)( |$)/.test(cls) && !/(^| )sb-(menu|actionbar-menu)( |$)/.test(cls)) missing.push(`${name}: ${cls}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
 test('Markdown viewer uses compact horizontal side padding tokens and unified block gutter width', () => {
   const layoutCss = readFileSync(join(STYLES_DIR, 'tokens/layout.css'), 'utf8');
   const specCss = readFileSync(join(STYLES_DIR, 'spec-browser.css'), 'utf8');
