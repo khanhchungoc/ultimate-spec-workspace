@@ -8,6 +8,8 @@ import {
   type BookmarkTreeNode,
 } from '../bookmarks.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
+import type { SpecModel } from '../specView.ts';
+import { progressHtml } from './boardPage.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 
 export interface HomePageHost {
@@ -32,8 +34,8 @@ export interface HomePageData {
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
   hintText?: string;
-  /** The workspace has specs, so the board has something to show. */
-  hasSpecs?: boolean;
+  /** The specs of the workspace. Without items, Home shows no link to the board. */
+  specs?: SpecModel | null;
 }
 
 export interface HomePageRenderOptions {
@@ -144,6 +146,21 @@ function renderHomeTreeNodes(
   return parts.join('');
 }
 
+/** The card that opens the spec board, with its progress. Empty if there are no specs. */
+export function homeBoardHtml(specs: SpecModel | null | undefined): string {
+  if (!specs?.items.size) return '';
+  const progress = progressHtml(specs, specs.all);
+  return (
+    `<button type="button" class="sb-home-board" data-home-action="open-board">` +
+    `<span class="sb-home-board-icon" aria-hidden="true">${iconSvg('board', 20)}</span>` +
+    `<span class="sb-home-board-text"><span class="sb-home-board-title">Spec board</span> ` +
+    `<span class="sb-home-board-hint">See your specs by status</span></span> ` +
+    (progress ? `<span class="sb-home-board-progress">${progress}</span>` : '') +
+    `<span class="sb-home-board-arrow" aria-hidden="true">${iconSvg('chevron-right', 16)}</span>` +
+    `</button>`
+  );
+}
+
 /** Pure, XSS-safe HTML renderer for the Home page. */
 export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptions = {}): string {
   const recentFiles = data.knownPaths.size > 0
@@ -160,9 +177,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
     `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
     `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search folders, files, bookmarks, or text…" aria-label="Search folders, files, bookmarks, or text" autocomplete="off" />` +
     `</div>` +
-    (data.hasSpecs
-      ? `<button type="button" class="sb-btn sb-home-board" data-home-action="open-board">${iconSvg('spec-initiative', 14)}<span>Board</span></button>`
-      : '') +
+    homeBoardHtml(data.specs) +
     `</header>`;
 
   const bookmarksBody = tree.length === 0

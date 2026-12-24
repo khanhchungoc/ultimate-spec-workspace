@@ -100,6 +100,7 @@ export type IconName =
   | 'eye'
   | 'eye-off'
   | 'locate'
+  | 'board'
   | 'spec-initiative'
   | 'spec-epic'
   | 'spec-feature'
@@ -243,6 +244,7 @@ const ICON_PATHS: Record<IconName, string> = {
     '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
   locate:
     '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',
+  board: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>',
   'spec-initiative': '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
   'spec-epic': '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   'spec-feature': '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5" fill="none"/><path d="m2 17 10 5 10-5" fill="none"/>',

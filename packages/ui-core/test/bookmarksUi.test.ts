@@ -7,7 +7,9 @@ import {
   defaultBookmarksHeight,
   renderBookmarkTreeHtml,
 } from '../src/ui/bookmarksPane.ts';
-import { mountHomePage, renderHomePageHtml } from '../src/ui/homePage.ts';
+import type { SpecItem } from '../src/specBoard.ts';
+import { buildSpecModel } from '../src/specView.ts';
+import { homeBoardHtml, mountHomePage, renderHomePageHtml } from '../src/ui/homePage.ts';
 import {
   buildSuggestSections,
   createAddressBar,
@@ -149,6 +151,20 @@ test('renderHomePageHtml puts missing bookmarks last and marks rows draggable', 
   assert.ok(html.indexOf('data-bookmark-id="b-ok"') < html.indexOf('data-bookmark-id="b-miss"'));
   assert.match(html, /sb-home-tree-folder"[^>]*draggable="true"/);
   assert.match(html, /sb-home-tree-bookmark"[^>]*draggable="true"/);
+});
+
+test('homeBoardHtml shows progress, and nothing without specs', () => {
+  const item = (key: string, level: SpecItem['level'], status: string) =>
+    ({ key, id: key, title: key, level, status, path: `${key}.md`, heading: null, parent: null, priority: '' }) as SpecItem;
+  assert.equal(homeBoardHtml(null), '');
+  assert.equal(homeBoardHtml(buildSpecModel([])), '');
+  const html = homeBoardHtml(buildSpecModel([item('US-1', 'story', 'Done'), item('US-2', 'story', 'Draft')]));
+  assert.match(html, /data-home-action="open-board"/);
+  assert.match(html, /1 of 2 closed/);
+  // Epics alone have no stories to count.
+  const epics = homeBoardHtml(buildSpecModel([item('EP-1', 'epic', 'Draft')]));
+  assert.match(epics, /Spec board/);
+  assert.doesNotMatch(epics, /closed/);
 });
 
 test('renderHomePageHtml omits Recent Files when empty', () => {

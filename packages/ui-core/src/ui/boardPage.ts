@@ -182,7 +182,8 @@ function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNod
   return `<span class="sb-bp-change${own.cls}"${item?.path ? ` data-bp-open="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
-function progressHtml(model: SpecModel, node: SpecNode): string {
+/** The bar with the stories per column, and the count of closed stories. */
+export function progressHtml(model: SpecModel, node: SpecNode): string {
   if (node.stories.length === 0) return '';
   const counts = columnCounts(model, node.stories);
   const parts = (['closed', 'progress', 'open', 'none'] as const)

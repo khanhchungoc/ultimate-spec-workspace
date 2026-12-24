@@ -69,7 +69,7 @@ import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
 import { extractSelectionMarkdown } from '../markdown/selectionToMarkdown.ts';
 import { nearestBlockIndex } from './caretFromPoint.ts';
 import { LruCache } from './lruCache.ts';
-import { mountHomePage, type HomePageData } from './homePage.ts';
+import { homeBoardHtml, mountHomePage, type HomePageData } from './homePage.ts';
 import { renderMissingFilePrompt } from './missingFilePrompt.ts';
 import {
   classifyDiagramEmbed,
@@ -1030,7 +1030,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths,
       hintText: homeHintText(),
-      hasSpecs: Boolean(boardModel?.items.size),
+      specs: boardModel,
     };
   }
 
@@ -1386,6 +1386,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
   }
 
+  function setBoardModel(items: readonly SpecItem[]) {
+    const before = homeBoardHtml(boardModel);
+    boardModel = buildSpecModel(items, settings.specStatuses);
+    // Home is drawn again only if its card changes, so other edits do not move the keyboard focus.
+    if (homeBoardHtml(boardModel) !== before) activeHomePage?.update(buildHomePageData());
+  }
+
   async function refreshSpecs() {
     // Before the first file list, an empty result would look like "the item on the board is gone".
     if (!specSource || treeStale || !lastTreeFetchMs || !showsSpecs()) return;
@@ -1410,7 +1417,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== knownFiles) renderBoardView();
       return;
     }
-    const hadSpecs = Boolean(boardItems?.length);
     const known = new Set(knownFiles);
     for (const item of items) if (item.path) known.add(item.path);
     const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
@@ -1443,12 +1449,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     boardItems = items;
     boardStatuses = statuses;
-    boardModel = buildSpecModel([...items, ...boardDeleted], settings.specStatuses);
+    setBoardModel([...items, ...boardDeleted]);
     boardFailed = false;
     // The item on the board is outside the picked folder, or gone.
-    if (boardScope !== ALL_SPECS && !boardModel.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
+    if (boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
-    else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
     scheduleStickyUpdate();
     updateNavUi();
   }
@@ -1503,7 +1508,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       deletedTimer = setTimeout(() => {
         deletedTimer = null;
         boardDeleted = [];
-        boardModel = buildSpecModel(boardItems ?? [], settings.specStatuses);
+        setBoardModel(boardItems ?? []);
         if (activePath === BOARD_VIEW_PATH) renderBoardView();
         fade(false);
       }, FADE_MS);

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Home page: if the folder has specs, a large **Spec board** card replaces the small **Board** button. It shows a progress bar and how many stories are closed.
 - Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
 - Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.

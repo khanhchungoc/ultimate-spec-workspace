@@ -628,7 +628,12 @@ test.describe('@web spec board', () => {
 
   test('sidebar, board, search, and Back', async ({ page }) => {
     await openFolder(page, SPECS);
-    await expect(page.locator('.sb-home-board')).toBeVisible();
+    const homeBoard = page.getByRole('button', { name: /^Spec board/ });
+    await expect(homeBoard).toContainText('6 of 40 closed');
+    await homeBoard.click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(homeBoard).toBeVisible();
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
     // Only the Specs section has level icons; the file list keeps its normal icons.
     await expect(page.locator('.sb-tree-item:not([data-spec-key]) [data-spec-tone]')).toHaveCount(0);
