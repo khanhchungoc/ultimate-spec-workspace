@@ -14,14 +14,26 @@ Works in VS Code, Cursor, Kiro and Antigravity.
 
 ## Get started
 
-![Click the Ultimate Spec Explorer button, pick a spec from the list, or search for one](docs/media/readme/01-get-started.gif)
+![Click the highlighted Ultimate Spec Explorer icon in the left bar, pick a spec from the list, or search for one](docs/media/readme/01-get-started.gif)
 
 1. **Install** the extension from the Visual Studio Marketplace.
 2. **Open the folder** that holds your specifications.
-3. **Click the Ultimate Spec Explorer button** in the bar on the far left. Your files appear in the list next to it.
+3. **Click the Ultimate Spec Explorer icon** in the bar on the far left. Your files appear in the list next to it.
 4. **Pick a spec**, or start from the **Home** page: your bookmarks, recent files and a search box.
 
 Markdown files open here automatically. To see the raw text, choose **⋯ → View raw**.
+
+## Open it from anywhere in VS Code
+
+![The three buttons that open Spec Explorer, highlighted one by one: the left bar, the bottom bar, and above an open file](docs/media/readme/01-open-anywhere.gif)
+
+| Button | Where it is | What it opens |
+|---|---|---|
+| **Ultimate Spec Explorer** icon | The bar on the far left | Your list of files |
+| **Spec Browser** button | The bar at the bottom | The file you have open, or the **Home** page if no file is open |
+| **Ultimate Spec Explorer** icon | The top right, when a file tab is open | The file in that tab |
+
+If Spec Explorer cannot show the open file, such as program code, the last two buttons open the **Home** page.
 
 ## Find any spec in seconds
 
@@ -43,9 +55,9 @@ When you move or rename a spec, links to it from other specs are updated for you
 
 ## See your epics and stories on a board
 
-![Switching the file list to Specs, opening an epic as a board, and opening a story from its card](docs/media/readme/04-board.gif)
+![Switching the file list to Specs, opening an epic as a board, switching to the list view, and opening a story from its card](docs/media/readme/04-board.gif)
 
-If your folder holds epics, features or user stories, a **Files / Specs** switch appears above the file list. **Specs** shows them as a tree, with how many stories are closed. Click an epic to see its stories in three columns: Open, In progress and Closed.
+If your folder holds epics, features or user stories, a **Files / Specs** switch appears above the file list. **Specs** shows them as a tree, with how many stories are closed. Click an epic to see its stories in three columns: Open, In progress and Closed. Choose **List** to see the same stories as rows, with their status, priority and progress.
 
 The board reads the Markdown files you already have. It never changes them. [Try it with sample specs](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 

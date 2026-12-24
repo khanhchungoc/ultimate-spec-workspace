@@ -14,14 +14,26 @@ Hoạt động trên VS Code, Cursor, Kiro và Antigravity.
 
 ## Bắt đầu
 
-![Nhấn nút Ultimate Spec Explorer, chọn một đặc tả trong danh sách, hoặc tìm kiếm](docs/media/readme/01-get-started.gif)
+![Nhấn biểu tượng Ultimate Spec Explorer được làm nổi bật ở thanh bên trái, chọn một đặc tả trong danh sách, hoặc tìm kiếm](docs/media/readme/01-get-started.gif)
 
 1. **Cài đặt** tiện ích từ Visual Studio Marketplace.
 2. **Mở thư mục** chứa các đặc tả của bạn.
-3. **Nhấn nút Ultimate Spec Explorer** trên thanh ngoài cùng bên trái. Các tệp của bạn hiện trong danh sách bên cạnh.
+3. **Nhấn biểu tượng Ultimate Spec Explorer** trên thanh ngoài cùng bên trái. Các tệp của bạn hiện trong danh sách bên cạnh.
 4. **Chọn một đặc tả**, hoặc bắt đầu từ trang **Home**: các mục đánh dấu, tệp gần đây và ô tìm kiếm.
 
 Tệp Markdown tự động mở tại đây. Để xem văn bản thô, chọn **⋯ → View raw**.
+
+## Mở từ bất kỳ đâu trong VS Code
+
+![Ba nút mở Spec Explorer, lần lượt được làm nổi bật: thanh bên trái, thanh dưới cùng, và phía trên tệp đang mở](docs/media/readme/01-open-anywhere.gif)
+
+| Nút | Vị trí | Mở ra |
+|---|---|---|
+| Biểu tượng **Ultimate Spec Explorer** | Thanh ngoài cùng bên trái | Danh sách tệp của bạn |
+| Nút **Spec Browser** | Thanh dưới cùng | Tệp bạn đang mở, hoặc trang **Home** nếu không có tệp nào đang mở |
+| Biểu tượng **Ultimate Spec Explorer** | Góc trên bên phải, khi có một tab tệp đang mở | Tệp trong tab đó |
+
+Nếu Spec Explorer không hiển thị được tệp đang mở, chẳng hạn mã nguồn, hai nút cuối sẽ mở trang **Home**.
 
 ## Tìm bất kỳ đặc tả nào trong vài giây
 
@@ -43,9 +55,9 @@ Khi bạn di chuyển hoặc đổi tên một đặc tả, các liên kết đ�
 
 ## Xem epic và story trên một bảng
 
-![Chuyển danh sách tệp sang Specs, mở một epic dưới dạng bảng và mở một story từ thẻ của nó](docs/media/readme/04-board.gif)
+![Chuyển danh sách tệp sang Specs, mở một epic dưới dạng bảng, chuyển sang dạng danh sách và mở một story từ thẻ của nó](docs/media/readme/04-board.gif)
 
-Nếu thư mục của bạn có epic, feature hoặc user story, nút chuyển **Files / Specs** sẽ xuất hiện phía trên danh sách tệp. **Specs** hiển thị chúng dưới dạng cây, kèm số story đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed.
+Nếu thư mục của bạn có epic, feature hoặc user story, nút chuyển **Files / Specs** sẽ xuất hiện phía trên danh sách tệp. **Specs** hiển thị chúng dưới dạng cây, kèm số story đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ.
 
 Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổi chúng. [Dùng thử với đặc tả mẫu](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 

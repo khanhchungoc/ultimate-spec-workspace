@@ -76,8 +76,18 @@ class Stage {
     this.frames = [];
     this.marks = {};
   }
-  wait(ms) {
-    return this.page.waitForTimeout(ms);
+  async wait(ms) {
+    // The screencast keeps every third frame only. Repaint a still page, or its last change is lost.
+    if (ms >= 200) {
+      await this.page.evaluate(async () => {
+        const el = document.getElementById('clip-cursor');
+        for (let i = 0; el && i < 6; i++) {
+          el.style.opacity = i % 2 ? '1' : '.99';
+          await new Promise(requestAnimationFrame);
+        }
+      });
+    }
+    await this.page.waitForTimeout(ms);
   }
   async prepare() {
     fs.rmSync(this.dir, { recursive: true, force: true });
@@ -158,6 +168,53 @@ class Stage {
     await this.page.mouse.click(this.x, this.y, { button });
     await this.wait(after);
   }
+  /** Draws a pulsing frame around each target, until the next call. No target clears them. */
+  async ring(...targets) {
+    const boxes = [];
+    for (const target of targets) boxes.push((await this.spot(target)).b);
+    await this.page.evaluate((list) => {
+      document.querySelectorAll('.clip-frame').forEach((el) => el.remove());
+      for (const b of list) {
+        const el = document.createElement('div');
+        el.className = 'clip-frame';
+        el.style.cssText = `position:fixed;z-index:99996;left:${b.x - 4}px;top:${b.y - 4}px;width:${b.width + 8}px;height:${b.height + 8}px;border:3px solid #f97316;border-radius:9px;pointer-events:none`;
+        document.body.appendChild(el);
+        el.animate([{ boxShadow: '0 0 0 0 rgba(249,115,22,.6)' }, { boxShadow: '0 0 0 12px rgba(249,115,22,0)' }], { duration: 1000, iterations: Infinity });
+      }
+    }, boxes);
+  }
+  /** Shows the VS Code window without the Spec Explorer file list, or brings the list back. */
+  async sidebar(shown) {
+    await this.page.evaluate((on) => {
+      document.querySelector('.ide-shell').classList.toggle('clip-no-sidebar', !on);
+      document.querySelector('.act-icon[title="Ultimate Spec Explorer"]').classList.toggle('is-active', on);
+    }, shown);
+  }
+  /**
+   * Shows plain VS Code in the editor area: the raw text of a file, or no open file (`null`).
+   * `false` removes it, so that Spec Explorer is visible.
+   */
+  async plainEditor(relPath) {
+    await this.page.evaluate(
+      (n) => {
+        document.getElementById('clip-plain')?.remove();
+        const [tab, second] = document.querySelectorAll('.ide-tab');
+        const plain = n !== false;
+        second.style.display = 'none';
+        tab.style.display = n === null ? 'none' : '';
+        document.querySelector('.ide-tab-action').style.visibility = n === null ? 'hidden' : '';
+        tab.querySelectorAll('img, .ide-tab-badge').forEach((el) => (el.style.display = plain ? 'none' : ''));
+        if (!plain) return;
+        if (n) document.getElementById('ide-active-tab-name').textContent = n.split('/').pop();
+        const el = document.createElement('pre');
+        el.id = 'clip-plain';
+        el.style.cssText = 'position:absolute;inset:34px 0 0;z-index:9000;margin:0;overflow:hidden;background:#fff;color:#334155;font:13px/1.6 Consolas,monospace;' + (n ? 'padding:12px 24px;white-space:pre-wrap' : 'display:grid;place-items:center;color:#94a3b8;background:#f8fafc');
+        el.textContent = n ? window.__DEMO__.rawSpec(n) : 'No file is open';
+        document.querySelector('.ide-editor').appendChild(el);
+      },
+      relPath
+    );
+  }
   async drag(from, to) {
     await this.move(from.x, from.y);
     await this.page.mouse.down();
@@ -210,7 +267,12 @@ class Stage {
 // Keeps the mock window still when a scene scrolls the page, and drops the frame that Cite for Chat
 // draws around its own window: here it would run around the whole mock editor.
 const SHELL = '.ide-shell,.ide-body,.ide-editor{overflow:clip!important}.sb-root.sb-review-mode::after{display:none!important}';
-const HIDE_CHAT = '.ide-chat{display:none!important}.ide-body{grid-template-columns:44px 250px minmax(0,1fr)!important}#spec-editor-host .sb-link-modal-backdrop{left:294px!important;right:0!important}';
+const HIDE_CHAT = '.ide-chat{display:none!important}.ide-body{grid-template-columns:44px 250px minmax(0,1fr)!important}#spec-editor-host .sb-link-modal-backdrop{left:294px!important;right:0!important}.clip-no-sidebar .ide-sidebar{display:none!important}.clip-no-sidebar .ide-body{grid-template-columns:44px minmax(0,1fr)!important}';
+const BUTTONS = {
+  sidebar: '.act-icon[title="Ultimate Spec Explorer"]',
+  tab: '.ide-tab-action',
+  status: '.ide-status-spec',
+};
 const closePanel = async (s) => {
   await s.page.click('#sb-right-panel-btn');
   await s.wait(400);
@@ -222,16 +284,66 @@ const CLIPS = {
     file: '01-get-started',
     async setup(s) {
       await closePanel(s);
+      await s.sidebar(false);
+      await s.plainEditor(null);
     },
     async play(s) {
-      await s.say('1. Click the Ultimate Spec Explorer button');
-      await s.click('.act-icon[title="Ultimate Spec Explorer"]', 1300);
+      await s.say('1. Click the Ultimate Spec Explorer icon');
+      await s.ring(BUTTONS.sidebar);
+      await s.wait(1300);
+      await s.click(BUTTONS.sidebar, 200);
+      await s.sidebar(true);
+      await s.wait(500);
+      await s.ring();
+      await s.wait(700);
       await s.say('2. Pick a spec from the list');
-      await s.click(s.row('specs/password-rules.md'), 2200);
+      await s.click(s.row('specs/password-rules.md'), 0);
+      await s.wait(300);
+      await s.plainEditor(false);
+      await s.wait(2000);
       await s.say('3. Or search for one');
       await s.click('.sb-addr-input', 300);
       await s.type('glossary', 80);
       await s.wait(1800);
+    },
+  },
+  open: {
+    file: '01-open-anywhere',
+    url: `${IDE}?home`,
+    async setup(s) {
+      await s.sidebar(false);
+      await s.plainEditor('specs/password-rules.md');
+    },
+    async play(s) {
+      await s.say('Three buttons open Spec Explorer');
+      await s.ring(BUTTONS.sidebar, BUTTONS.tab, BUTTONS.status);
+      await s.wait(2800);
+      await s.say('Left bar: opens your list of files');
+      await s.ring(BUTTONS.sidebar);
+      await s.wait(1300);
+      await s.click(BUTTONS.sidebar, 200);
+      await s.sidebar(true);
+      await s.ring();
+      await s.wait(1700);
+      await s.plainEditor(null);
+      await s.say('Bottom bar, no file open: opens the Home page');
+      await s.ring(BUTTONS.status);
+      await s.wait(1500);
+      await s.click(BUTTONS.status, 200);
+      await s.plainEditor(false);
+      await s.page.evaluate(() => (document.getElementById('ide-active-tab-name').textContent = 'Ultimate Spec Explorer'));
+      await s.ring();
+      await s.wait(2200);
+      await s.plainEditor('specs/password-rules.md');
+      await s.say('Above an open file: opens that file');
+      await s.ring(BUTTONS.tab);
+      await s.wait(1500);
+      await s.click(BUTTONS.tab, 100);
+      await s.page.evaluate(() => window.__DEMO__.openSpec('specs/password-rules.md'));
+      await s.wait(400);
+      await s.plainEditor(false);
+      await s.ring();
+      await s.wait(2400);
     },
   },
   find: {
@@ -288,6 +400,9 @@ const CLIPS = {
       s.mark();
       await s.say('See every epic and story by status');
       await s.click(s.page.locator('.sb-tree-item[data-spec-key]', { hasText: 'Room Booking' }).locator('.sb-tree-item-label'), 2600);
+      await s.say('Or read them as a list');
+      await s.click(s.page.locator('[data-bp-view="list"]'), 2000);
+      await s.click(s.page.locator('[data-bp-view="board"]'), 700);
       await s.say('Click a story to open its file');
       await s.click(s.page.locator('.sb-bp-cover', { hasText: 'Check in to a booking' }), 2400);
     },
@@ -517,7 +632,7 @@ async function recordClip(browser, name) {
   const stage = new Stage(page, name);
   try {
     await page.goto(clip.url ?? IDE);
-    await page.waitForSelector('#sb-doc h1', { timeout: 40000 });
+    await page.waitForSelector(clip.url?.endsWith('?home') ? '#sb-doc > *' : '#sb-doc h1', { timeout: 40000 });
     await page.addStyleTag({ content: SHELL });
     if (!clip.chat && clip.url !== WEB_DEMO) await page.addStyleTag({ content: HIDE_CHAT });
     await page.waitForTimeout(2000);

@@ -71,7 +71,8 @@ async function prepareScreensPng(): Promise<void> {
 }
 const pngReady = prepareScreensPng();
 
-let activePath = README_ACTIVE_PATH;
+// `?home` starts on the Home page, with no file open.
+let activePath = new URLSearchParams(location.search).has('home') ? '' : README_ACTIVE_PATH;
 let settings: UserSettings = {
   fontSize: 'medium',
   fontFamily: 'inter',
@@ -569,6 +570,11 @@ const cameraEvents: Array<{ t: number; x: number; y: number; zoom: number; label
 let cameraT0 = 0;
 
 const demoApi = {
+  openSpec: (p: string) => {
+    void adapter.openFile!(p);
+    switchFileListeners.forEach((cb) => cb(p, null));
+  },
+  rawSpec: (p: string) => files.get(p)?.content ?? '',
   getClipboard: () => lastClipboardText,
   startCameraLog: () => {
     cameraEvents.length = 0;
