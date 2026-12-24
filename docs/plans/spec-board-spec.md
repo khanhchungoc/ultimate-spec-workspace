@@ -2,7 +2,7 @@
 
 Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
-**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has newer decisions for the sidebar switch, the Outline, and the folder menu. Items inside one file are built. The rules are in [Items inside one file](#items-inside-one-file).
+**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has the decisions behind this design. Weak clues with the question for the levels, and frameworks with one folder for each spec, are not built yet.
 
 ## Goal
 

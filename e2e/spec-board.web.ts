@@ -286,7 +286,8 @@ test.describe('@web spec board', () => {
     await openFolder(page, {
       'docs/backlog.md': `# Backlog\n\n## Epic 1: Rooms\n\n### Story 1.1: Pick a date\n\nStatus: In Progress\n\n${filler}\n\n### Story 1.2: See free rooms\n\nStatus: In Progress\n\nThe last story.\n\n${filler}\n`,
     });
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    const specs = page.locator('.sb-fb-specs');
+    await specs.locator('[data-spec-key]', { hasText: 'All specs' }).click();
     const card = page.getByRole('button', { name: 'See free rooms', exact: true }).last();
     await card.click();
     await expect(page.locator('#sb-doc')).toContainText('The last story.');
@@ -295,5 +296,9 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc h3', { hasText: 'Pick a date' })).not.toBeInViewport();
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp-card')).toHaveCount(2);
+
+    // The row in the sidebar opens the same place. Its branch is open already.
+    await specs.locator('[data-spec-story]', { hasText: 'See free rooms' }).click();
+    await expect(heading).toBeInViewport();
   });
 });

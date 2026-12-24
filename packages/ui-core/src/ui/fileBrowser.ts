@@ -2947,9 +2947,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** The arrow opens a branch. The rest of the row opens the item's board, or a story's file. */
   function activateSpecRow(row: HTMLElement, rawTarget: HTMLElement) {
-    const { toggleDir, specKey, specPath, specStory } = row.dataset;
+    const { toggleDir, specKey, specPath, specStory, specHeading } = row.dataset;
     if (toggleDir && rawTarget.closest('.sb-tree-chevron')) toggleSpecNode(toggleDir);
-    else if (specStory && specPath) activateFile(specPath, null);
+    else if (specStory && specPath) activateFile(specPath, specHeading ?? null);
     else {
       setBoardScope(specKey || ALL_SPECS);
       host.specs?.openBoard(specKey || ALL_SPECS);
@@ -2991,8 +2991,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       e.preventDefault();
       e.stopPropagation();
       fileActivity.markSeen(path);
-      if (host.openInNewTab) void host.openInNewTab(path, null);
-      else activateFile(path, null);
+      const heading = row!.dataset.specHeading ?? null;
+      if (host.openInNewTab) void host.openInNewTab(path, heading);
+      else activateFile(path, heading);
     });
     if (typeof ResizeObserver !== 'undefined') {
       // Bookmarks that open, close or resize change the room for the section.
