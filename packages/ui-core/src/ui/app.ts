@@ -117,7 +117,6 @@ import { createJumpPillController, diffActionButtonsHtml, pickNextDiffIndex, ren
 import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
-import { showSpecColumns } from './specColumns.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
 import { findBrokenLocalLinkTarget, parseLocalMarkdownLink, resolveWorkspaceFallbackPath, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
@@ -192,21 +191,16 @@ import {
 import { createReviewMode } from './reviewMode.ts';
 import { createCompareView } from './compareView.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
+import { createSpecBoard } from './specBoardView.ts';
 import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import { wantsNewTab } from './contextMenu.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
-import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
-import { mergeStatuses, statusRows, type SpecItem } from '../specBoard.ts';
-import { headingSections } from '../specFile.ts';
-import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
-import { createSpecSource } from '../specSource.ts';
+import type { SpecItem } from '../specBoard.ts';
 import { isSpecInput } from '../specSidecars.ts';
-import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
-import { specFolders, specFiles, type SpecFiles } from './specTree.ts';
-import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
-import { collectTreeFilePaths } from './fileActivity.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, specFilePath, type SpecModel } from '../specView.ts';
+import { specFolders } from './specTree.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
@@ -293,8 +287,8 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
-import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
-import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
+import { findSpecVisuals } from '../markdown/specVisuals.ts';
+import { fileChangeState, isInGitRepo } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
 import { createWorkbookSearch, mergeTextHits } from '../workbookSearch.ts';
@@ -752,6 +746,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   `;
 
   const rootEl = container.querySelector('.sb-root') as HTMLElement;
+  const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const MAX_HOT_MOUNTED_DIAGRAMS = 8;
   const diagramParkHostEl = document.createElement('div');
   diagramParkHostEl.className = 'sb-diagram-park';
@@ -857,7 +852,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (before.length !== session.knownFiles.length || before.some((file, i) => file !== session.knownFiles[i])) {
       refreshDetailsTable?.();
     }
-    void refreshSpecs();
+    void board.refresh();
   }
 
   function homeHintText(): string {
@@ -894,9 +889,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths: session.knownPaths,
       // No hint while the specs are read: the facts about them take its place.
-      hintText: specSource && !boardModel && !boardFailed ? undefined : homeHintText(),
+      hintText: board.isLoading() ? undefined : homeHintText(),
       // The map waits for the times, so that its rows do not change places right after they show.
-      map: boardModel && boardTimesReady ? { specs: boardModel, changes: readBoardChanges(), times: boardTimes } : null,
+      map: board.homeMap(),
     };
   }
 
@@ -1068,419 +1063,46 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // ---- Spec board -----------------------------------------------------------------
 
-  /** Shared by the file drawer and the board page. */
-  const specSource = adapter.readMarkdownFiles ? createSpecSource((paths) => adapter.readMarkdownFiles!(paths), { saved: adapter.savedSpecs }) : null;
-  let activeBoardPage: BoardPageController | null = null;
-  let boardScope = ALL_SPECS;
-  /** Search, cards shown and scroll position, for Back. */
-  let savedBoard: { scope: string; state: BoardPageState } | null = null;
-  let boardModel: SpecModel | null = null;
-  /** What `boardModel` was made of. */
-  let boardItems: SpecItem[] | null = null;
-  let boardStatuses = '';
-  let boardFailed = false;
-  /** The same change marks as in the file list, by path. A new map only if a mark changed. */
-  let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
-  let boardVisuals: ReadonlyMap<string, readonly SpecVisual[]> = new Map();
-  /** The items that `boardVisuals` was made of. */
-  let boardVisualsOf: readonly SpecItem[] | null = null;
-  /** Specs changed while this tab was hidden. */
-  let specsStale = false;
-  /** The files in the folders of stories, and what they were made of. */
-  let boardFiles: SpecFiles = new Map();
-  let boardFilesOf: readonly unknown[] = [];
-  /** When the Markdown files last changed, for Home and for the sort by last update. A new map only if a time changed. */
-  let boardTimes: ReadonlyMap<string, number> = new Map();
-  let boardTimesLoading = false;
-  let boardTimesStale = false;
-  /** The times were read once, or cannot be read. */
-  let boardTimesReady = false;
-  /** Specs that were just deleted. They stay on the board for a moment, crossed out. */
-  let boardDeleted: SpecItem[] = [];
-  let deletedTimer: ReturnType<typeof setTimeout> | null = null;
-  let boardSeq = 0;
-  let boardTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const boardLabel = (scope: string): string => {
-    const node = boardModel?.nodes.get(scope);
-    return node ? `Board: ${node.title}` : 'Board';
-  };
-
-  function saveSpecSetting(patch: Partial<UserSettings>) {
-    session.settings = { ...session.settings, ...patch };
-    void adapter.saveSettings(session.settings);
-  }
-
-  /** Marks the item in the file drawer, and in the VS Code sidebar through the saved setting. */
-  function setBoardScope(scope: string) {
-    boardScope = scope;
-    fileBrowser.setBoardScope?.(scope);
-    if (session.settings.specScope !== scope) saveSpecSetting({ specScope: scope });
-  }
-
-  function openBoardView(scope: string) {
-    if (session.activePath === BOARD_VIEW_PATH && boardScope === scope) return;
-    void loadFile(BOARD_VIEW_PATH, scope);
-  }
-
-  const openBoardInNewTab = adapter.openInNewTab
-    ? (scope: string) => void adapter.openInNewTab!(BOARD_VIEW_PATH, scope)
-    : undefined;
-
-  function destroyBoardPage() {
-    if (!activeBoardPage) return;
-    savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
-    activeBoardPage.destroy();
-    activeBoardPage = null;
-    saveSpecSetting({ specScope: '' });
-  }
-
-  function readBoardChanges(): typeof boardChanges {
-    const next = new Map<string, FileChangeState>();
-    const read = (path: string | null) => {
-      const change = path ? fileBrowser.changeOf(path) : null;
-      if (change) next.set(path!, change);
-    };
-    for (const { path } of boardItems ?? []) read(path);
-    for (const visuals of boardVisuals.values()) for (const { path } of visuals) read(path);
-    for (const { path } of boardDeleted) if (path) next.set(path, { kind: 'deleted', updating: false });
-    if (JSON.stringify([...next]) !== JSON.stringify([...boardChanges])) boardChanges = next;
-    return boardChanges;
-  }
-
-  /** The summary and metadata of the item on the board. Null for a group, a folder, a table row, or an item without text. */
-  function boardAbout(): { summary: string; facts: SpecFact[] } | null {
-    const item = boardModel?.items.get(boardScope);
-    if (!item?.path || item.row || boardDeleted.includes(item)) return null;
-    const text = specSource?.textOf(item.path) ?? '';
-    const own = item.heading === null ? text : headingSections(text).get(item.heading) ?? '';
-    // A heading alone says nothing more than the title.
-    if (!own.replace(/^\s*#.*/, '').trim()) return null;
-    const inside = new Set<string>();
-    for (const other of boardModel!.items.values()) {
-      if (other.path === item.path && other !== item && other.heading !== null && !other.row) inside.add(other.heading);
-    }
-    // The fields of a file are about the whole file, not about an item inside it.
-    return { summary: specSummary(own, inside), facts: item.heading === null ? specFacts(own) : [] };
-  }
-
-  /** Reads the times only while Home or the board uses them. Calls during a read lead to one more read. */
-  async function refreshBoardTimes() {
-    boardTimesStale = true;
-    if (boardTimesLoading) return;
-    boardTimesLoading = true;
-    try {
-      while (boardTimesStale && adapter.getFileMtimes && (!session.activePath || (session.activePath === BOARD_VIEW_PATH && session.settings.specSort === 'updated'))) {
-        boardTimesStale = false;
-        const found = Object.entries(await adapter.getFileMtimes()).filter(([path, time]) => isMarkdownFile(path) && Number.isFinite(time));
-        if (found.length === boardTimes.size && found.every(([path, time]) => boardTimes.get(path) === time)) continue;
-        boardTimes = new Map(found);
-        if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
-        else if (boardTimesReady) activeHomePage?.update(buildHomePageData());
+  const board = createSpecBoard(session, {
+    adapter,
+    docEl,
+    rootEl,
+    scroller: {
+      get scrollTop() {
+        return isContainerScroller ? container.scrollTop : window.scrollY;
+      },
+      set scrollTop(top) {
+        if (isContainerScroller) container.scrollTop = top;
+        else window.scrollTo(0, top);
+      },
+    },
+    get fileBrowser() {
+      return fileBrowser;
+    },
+    get linkController() {
+      return linkController;
+    },
+    clearPage() {
+      addressBar.setBookmarked(false, false);
+      addressBar.setPath('');
+      filepathEl.textContent = '';
+      releaseCurrentDiagramsForNavigation();
+      clearDocumentView();
+      if (activeHistoryPage) {
+        activeHistoryPage.destroy();
+        activeHistoryPage = null;
       }
-    } catch {
-      // The last known times stay. Without any, the board uses the ID order.
-    } finally {
-      boardTimesLoading = false;
-      if (!boardTimesReady) {
-        boardTimesReady = true;
-        activeHomePage?.update(buildHomePageData());
-      }
-    }
-  }
-
-  function readBoardFiles(): SpecFiles {
-    if (boardFilesOf[0] !== boardItems || boardFilesOf[1] !== session.knownFiles) {
-      boardFilesOf = [boardItems, session.knownFiles];
-      const next = specFiles(boardItems ?? [], session.knownFiles);
-      if (JSON.stringify([...next]) !== JSON.stringify([...boardFiles])) boardFiles = next;
-    }
-    return boardFiles;
-  }
-
-  /** Column widths of the list, next to those of the tables. */
-  const BOARD_WIDTHS = BOARD_VIEW_PATH;
-  function saveBoardWidths(widths: number[] | undefined) {
-    const { [BOARD_WIDTHS]: _old, ...others } = session.settings.tableColWidths ?? {};
-    saveSpecSetting({ tableColWidths: widths ? { ...others, [BOARD_WIDTHS]: widths } : others });
-  }
-
-  /** In the same tab, so that Back returns to the board. */
-  const openFromBoard = (path: string, heading: string | null) => void loadFile(path, heading);
-
-  function renderBoardView() {
-    addressBar.setBookmarked(false, false);
-    addressBar.setPath('');
-    filepathEl.textContent = '';
-    releaseCurrentDiagramsForNavigation();
-    clearDocumentView();
-    if (activeHistoryPage) {
-      activeHistoryPage.destroy();
-      activeHistoryPage = null;
-    }
-    destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes : undefined, view: session.settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(), widths: session.settings.tableColWidths?.[BOARD_WIDTHS] };
-    if (activeBoardPage) {
-      activeBoardPage.update(data);
-    } else {
-      activeBoardPage = createBoardPage(
-        docEl,
-        data,
-        {
-          openFile: openFromBoard,
-          previewFile: (path) => {
-            linkController.preview(path, undefined, () => docEl.querySelector(`[data-bp-file="${CSS.escape(path)}"]`));
-            fileBrowser.markSeen(path);
-          },
-          openVisuals: (key) => {
-            const visuals = boardVisuals.get(key);
-            const item = boardModel?.items.get(key);
-            if (!visuals || !item?.path) return;
-            linkController.previewVisuals(
-              item.path,
-              visualsMarkdown(visuals),
-              { title: `Visuals in ${item.title}`, level: item.level, parts: visuals },
-              () => docEl.querySelector(`[data-bp-visuals="${CSS.escape(key)}"]`),
-              openFromBoard
-            );
-            for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
-          },
-          openPreview: (key) => {
-            const item = boardModel?.items.get(key);
-            if (item?.path) linkController.previewSection(item.path, item.heading, () => docEl.querySelector(`[data-bp-preview="${CSS.escape(key)}"]`));
-          },
-          peekSpec: (path, heading, findOpener) => {
-            linkController.previewSection(path, heading, findOpener, openFromBoard);
-            fileBrowser.markSeen(path);
-          },
-          openScope: openBoardView,
-          openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
-          openScopeInNewTab: openBoardInNewTab,
-          copyPath: (path) => {
-            void adapter.copyToClipboard(path, path);
-            flashStatus('Copied path');
-          },
-          onSortChange: (specSort) => {
-            saveSpecSetting({ specSort });
-            void refreshBoardTimes();
-          },
-          onViewChange: (specView) => saveSpecSetting({ specView }),
-          openColumns: () => void openColumns(),
-          onWidthsChange: saveBoardWidths,
-        },
-        savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
-        {
-          get scrollTop() {
-            return isContainerScroller ? container.scrollTop : window.scrollY;
-          },
-          set scrollTop(top) {
-            if (isContainerScroller) container.scrollTop = top;
-            else window.scrollTo(0, top);
-          },
-        }
-      );
-    }
-    renderBoardFolder();
-    scheduleStickyUpdate();
-  }
-
-  /** Home, the Board and the path of an open spec need the specs. */
-  const showsSpecs = () =>
-    session.activePath === BOARD_VIEW_PATH || !session.activePath || isMarkdownFile(session.activePath);
-
-  function showCurrentSpecs() {
-    if (!specSource) return;
-    // A new file list calls `refreshSpecs`.
-    if (treeStale || !lastTreeFetchMs) void refreshWorkspaceTree().catch(() => specsFailed());
-    else void refreshSpecs();
-  }
-
-  function specsFailed() {
-    if (boardModel) return;
-    boardFailed = true;
-    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
-    activeHomePage?.update(buildHomePageData());
-  }
-
-  function setBoardModel(items: readonly SpecItem[]) {
-    boardModel = buildSpecModel(items, session.settings.specStatuses);
-    activeHomePage?.update(buildHomePageData());
-  }
-
-  /** What the card of each item can show. It needs the texts of the files. */
-  function findBoardVisuals(items: readonly SpecItem[]): Map<string, SpecVisual[]> {
-    const visuals = new Map<string, SpecVisual[]>();
-    /** Items inside one file share its sections. */
-    const sections = new Map<string, Map<string, string>>();
-    /** The wireframes of linked Markdown files. Another spec shows its own on its own card. */
-    const wireframes = new Map<string, string>(items.map(({ path }) => [path ?? '', '']));
-    const linkedWireframes = (path: string): string => {
-      let found = wireframes.get(path);
-      if (found === undefined) wireframes.set(path, (found = wireframesMarkdown(specSource!.textOf(path) ?? '', path)));
-      return found;
-    };
-    for (const { key, path, heading, row } of items) {
-      // A table row has no section of its own.
-      if (!path || row) continue;
-      let text = specSource!.textOf(path) ?? '';
-      if (heading !== null) {
-        let found = sections.get(path);
-        if (!found) sections.set(path, (found = headingSections(text)));
-        text = found.get(heading) ?? '';
-      }
-      const found = findSpecVisuals(text, path, linkedWireframes);
-      if (found.length > 0) visuals.set(key, found);
-    }
-    return visuals;
-  }
-
-  function setBoardVisuals(items: readonly SpecItem[]) {
-    boardVisuals = findBoardVisuals(items);
-    boardVisualsOf = items;
-  }
-
-  async function readBoardTexts(items: readonly SpecItem[], seq: number) {
-    if (session.activePath !== BOARD_VIEW_PATH || boardVisualsOf === items) return;
-    // Without the texts, the board works as before, only without visuals and summary.
-    await specSource!.readTexts().catch(() => undefined);
-    if (seq !== boardSeq || !specSource!.hasTexts()) return;
-    setBoardVisuals(items);
-    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
-  }
-
-  async function refreshSpecs() {
-    // Before the first file list, an empty result would look like "the item on the board is gone".
-    if (!specSource || treeStale || !lastTreeFetchMs || !showsSpecs()) return;
-    void refreshBoardTimes();
-    const seq = ++boardSeq;
-    let items: SpecItem[];
-    try {
-      const root = session.settings.specFolders?.roots?.[0];
-      if (root && session.knownPaths.size > 0 && isFolderGone(root, session.knownPaths, new Set(session.knownLazyDirs))) {
-        saveSpecSetting({ specFolders: { ...session.settings.specFolders, roots: [] } });
-        fileBrowser.setSpecState?.(session.settings);
-      }
-      items = await specSource.load(await boardPaths(), session.settings.specFolders);
-    } catch {
-      if (seq === boardSeq) specsFailed();
-      return;
-    }
-    if (seq !== boardSeq) return;
-    const statuses = JSON.stringify(session.settings.specStatuses ?? null);
-    if (items === boardItems && statuses === boardStatuses) {
-      // A file that is no spec can still be in the folder of a story.
-      if (session.activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== session.knownFiles) renderBoardView();
-      void readBoardTexts(items, seq);
-      return;
-    }
-    const known = new Set(session.knownFiles);
-    for (const item of items) if (item.path) known.add(item.path);
-    const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
-    if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
-    boardDeleted = gone;
-    // Saved specs come without texts: the board shows first, and gets the visuals and summary after that.
-    if (items !== boardItems && specSource.hasTexts()) setBoardVisuals(items);
-    boardItems = items;
-    boardStatuses = statuses;
-    setBoardModel([...items, ...boardDeleted]);
-    boardFailed = false;
-    // The item on the board is outside the picked folder, or gone.
-    if (boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
-    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
-    scheduleStickyUpdate();
-    updateNavUi();
-    void readBoardTexts(items, seq);
-  }
-
-  /** The Markdown files of the workspace, plus those of a picked folder that is not read yet. */
-  async function boardPaths(): Promise<string[]> {
-    const paths = session.knownFiles.filter(isSpecInput);
-    const root = session.settings.specFolders?.roots?.[0];
-    if (root && adapter.listDir && isInLazy(root, new Set(session.knownLazyDirs))) {
-      const inside = await readFolderTree((dir) => adapter.listDir!(dir), root);
-      for (const path of collectTreeFilePaths(inside)) if (isSpecInput(path)) paths.push(path);
-    }
-    return [...new Set(paths)].sort();
-  }
-
-  /** Asks which column each status belongs to. The choice counts for the whole workspace, so a picked folder does not narrow the list. */
-  async function openColumns() {
-    if (!specSource) return;
-    let items: SpecItem[];
-    try {
-      items = await specSource.load(await boardPaths(), { ...session.settings.specFolders, roots: [] });
-    } catch {
-      flashStatus('Could not read the specs');
-      return;
-    }
-    const answer = await showSpecColumns(rootEl, statusRows(items, session.settings.specStatuses));
-    if (!answer) return;
-    saveSpecSetting({ specStatuses: mergeStatuses(session.settings.specStatuses, answer.columns, answer.reset) });
-    fileBrowser.setSpecState?.(session.settings);
-    await refreshSpecs();
-    // The board was drawn again, so the new button takes the focus.
-    docEl.querySelector<HTMLElement>('[data-bp-columns]')?.focus();
-  }
-
-  /** Narrows the sidebar and the board to this folder ('' for all specs). */
-  function pickSpecFolder(dir: string) {
-    saveSpecSetting({
-      specFolders: { ...session.settings.specFolders, roots: dir ? [dir] : [] },
-      ...(dir ? { specsOpen: true } : {}),
-    });
-    fileBrowser.setSpecState?.(session.settings);
-    void refreshSpecs();
-  }
-
-  /** Above the board: which folder it shows, and the way back to all specs. */
-  function renderBoardFolder() {
-    docEl.querySelector('.sb-bp-folder')?.remove();
-    const root = session.settings.specFolders?.roots?.[0];
-    if (!root) return;
-    const bar = document.createElement('div');
-    bar.className = 'sb-bp-folder';
-    bar.innerHTML = `${iconSvg('folder', 14)}<span></span><button type="button" class="sb-btn sb-btn-compact">Show all specs</button>`;
-    const label = bar.querySelector('span');
-    if (label) label.textContent = `Folder: ${root}`;
-    bar.querySelector('button')?.addEventListener('click', () => {
-      pickSpecFolder('');
-      if (session.activePath === BOARD_VIEW_PATH) renderBoardFolder();
-    });
-    docEl.prepend?.(bar);
-  }
-
-  /** Fades the deleted cards out, then draws the board without them. */
-  function scheduleDeletedOut() {
-    const DELETED_MS = 5000;
-    const FADE_MS = 400;
-    if (deletedTimer) clearTimeout(deletedTimer);
-    const fade = (on: boolean) => docEl.querySelector('.sb-bp')?.classList.toggle('is-clearing', on);
-    fade(false);
-    deletedTimer = setTimeout(() => {
-      fade(true);
-      deletedTimer = setTimeout(() => {
-        deletedTimer = null;
-        boardDeleted = [];
-        setBoardModel(boardItems ?? []);
-        if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
-        fade(false);
-      }, FADE_MS);
-    }, DELETED_MS);
-  }
-
-  /** New and deleted files also change the file list, which refreshes the specs by itself. */
-  function noteSpecChanges(paths: readonly string[]) {
-    const changed = paths.filter(isSpecInput);
-    if (!specSource || changed.length === 0) return;
-    specSource.drop(changed);
-    if (boardTimer) clearTimeout(boardTimer);
-    boardTimer = setTimeout(() => {
-      boardTimer = null;
-      // Many hidden tabs must not all read the files again after one change.
-      if (isPageHidden()) specsStale = true;
-      else void refreshSpecs();
-    }, 300);
-  }
+      destroySearchPage();
+    },
+    loadFile: (path, headingSlug) => loadFile(path, headingSlug),
+    updateHome: () => activeHomePage?.update(buildHomePageData()),
+    flashStatus,
+    scheduleStickyUpdate,
+    updateNavUi,
+    isFileListStale: () => treeStale || !lastTreeFetchMs,
+    refreshWorkspaceTree: () => refreshWorkspaceTree(),
+    isPageHidden: () => isPageHidden(),
+  });
 
   function updateAddressBarBookmark() {
     if (session.activePath === HISTORY_VIEW_PATH) {
@@ -1492,7 +1114,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (session.activePath === BOARD_VIEW_PATH) {
-      renderBoardView();
+      board.render();
       return;
     }
 
@@ -1710,7 +1332,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function showFolderSpecs(relPath: string) {
     if (adapter.capabilities.sidebarFileBrowser) {
       // The VS Code sidebar is another page: it follows the saved setting.
-      pickSpecFolder(relPath);
+      board.pickFolder(relPath);
       void adapter.revealFolder?.(relPath);
       return;
     }
@@ -1847,7 +1469,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * False: the result opens as anywhere else.
    */
   async function openSearchResultInSpecs(item: SuggestItem): Promise<boolean> {
-    if (!specSource || session.activePath !== BOARD_VIEW_PATH) return false;
+    if (!board.source || session.activePath !== BOARD_VIEW_PATH) return false;
     const bm = item.group === 'bookmarks' ? (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
     const resolved = bm && resolveBookmark(bm, workspaceRoot, session.knownPaths);
     if (resolved?.status === 'missing' || (bm && opensAsSpecs(bm))) return false;
@@ -1860,7 +1482,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (inFile && path === session.activePath && !item.line) return false;
     if (!inFile) {
       const from = activeLoadSeq;
-      const items = await specSource
+      const items = await board.source
         .load(session.knownFiles.filter(isSpecInput).sort(), session.settings.specFolders)
         .catch((): SpecItem[] => []);
       // The user opened something else in the meantime.
@@ -1868,7 +1490,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const spec = isDir ? specFolders(items).get(path) : items.find((found) => found.key === path);
       if (!spec || (spec.level === 'story' && !spec.path)) return false;
       if (bm) recordRecentBookmark(bm.id);
-      if (spec.level !== 'story') openBoardView(spec.key);
+      if (spec.level !== 'story') board.open(spec.key);
       else if (spec.path !== session.activePath) void loadFile(spec.path!);
       return true;
     }
@@ -2249,16 +1871,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onActivityChange: () => updateFileActivityUi(),
       onAddFileNote: (path, anchor) =>
         review.openComposer({ path, kind: 'file', snippet: '' }, anchor),
-      specs: specSource
+      specs: board.source
         ? {
-            source: specSource,
+            source: board.source,
             openBoard: (scope) => {
               if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
-              openBoardView(scope);
+              board.open(scope);
             },
             save: (patch) => {
-              saveSpecSetting(patch);
-              if (patch.specFolders) void refreshSpecs();
+              board.saveSetting(patch);
+              if (patch.specFolders) void board.refresh();
             },
           }
         : undefined,
@@ -2284,7 +1906,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const breadcrumbsEl = container.querySelector('#sb-spec-path') as HTMLElement;
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-spec-path-inner') as HTMLElement;
   const mainLayoutEl = container.querySelector('#sb-main-layout') as HTMLElement;
-  const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const outlineDots = createOutlineDots(container.querySelector('#sb-dots') as HTMLElement, (blockId) => {
     const target = docEl.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
     if (!target) return;
@@ -2455,8 +2076,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Header "Updating" badge for the open file (markers live in the file browser). */
   function updateFileActivityUi() {
     fileActivityEl.hidden = !session.activePath || !fileBrowser.isUpdating(session.activePath);
-    if (activeBoardPage && session.activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
-    if (boardModel) activeHomePage?.update(buildHomePageData());
+    board.updateChangeMarks();
+    if (board.model()) activeHomePage?.update(buildHomePageData());
   }
 
   function setFilepath(path: string) {
@@ -2485,7 +2106,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         : p === SEARCH_VIEW_PATH
           ? 'Search'
           : p === BOARD_VIEW_PATH
-            ? boardLabel(headingSlug ?? '')
+            ? board.label(headingSlug ?? '')
             : p || 'Home';
     const backEntry = navHistory.peekBack();
     const forwardEntry = navHistory.peekForward();
@@ -3742,16 +3363,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       lastReportedDirty = false;
       adapter.dirtyStateChanged?.(leaving);
     }
-    const fromBoard = session.activePath === BOARD_VIEW_PATH ? boardScope : undefined;
+    const fromBoard = session.activePath === BOARD_VIEW_PATH ? board.scope() : undefined;
     session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
-    if (relPath !== BOARD_VIEW_PATH) destroyBoardPage();
+    if (relPath !== BOARD_VIEW_PATH) board.destroyPage();
     // Now, so that the bar does not move the page after its scroll place is set.
     renderSpecPath();
     fileBrowser.setActivePath(relPath);
-    if (isMarkdownFile(relPath)) showCurrentSpecs();
+    if (isMarkdownFile(relPath)) board.showCurrent();
     session.editingBlockId = null;
     session.activeEditor = null;
     session.activeEditorDirty = false;
@@ -3775,9 +3396,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const isBoard = relPath === BOARD_VIEW_PATH;
       if (isBoard) {
         pendingHeadingSlug = null;
-        setBoardScope(headingSlug || boardScope);
+        board.setScope(headingSlug || board.scope());
       }
-      if (options?.recordHistory !== false) navHistory.push(relPath, isBoard ? boardScope : undefined);
+      if (options?.recordHistory !== false) navHistory.push(relPath, isBoard ? board.scope() : undefined);
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
@@ -3801,8 +3422,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         window.scrollTo(0, 0);
       }
       // No file is open now: the host forgets the last one, so a click on it opens it again.
-      if (!relPath || isBoard) void adapter.openFile('', isBoard ? { boardScope } : undefined).catch(() => {});
-      if (!relPath || isBoard) showCurrentSpecs();
+      if (!relPath || isBoard) void adapter.openFile('', isBoard ? { boardScope: board.scope() } : undefined).catch(() => {});
+      if (!relPath || isBoard) board.showCurrent();
       return;
     }
 
@@ -4482,6 +4103,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Shows for each open spec, also while the Specs section is folded. Only a change of the page or the specs changes the path, not a scroll. */
   function renderSpecPath() {
+    const boardModel = board.model();
     if (specPathFor?.model === boardModel && specPathFor.path === session.activePath) return;
     specPathFor = { model: boardModel, path: session.activePath };
     const path = boardModel && isMarkdownFile(session.activePath) ? specFilePath(boardModel, session.activePath) : [];
@@ -4508,8 +4130,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const onSpecPathClick = (e: MouseEvent) => {
     const scope = (e.target as HTMLElement).closest<HTMLElement>('[data-spec-scope]')?.dataset.specScope;
     if (!scope || e.button > 1) return;
-    if (openBoardInNewTab && wantsNewTab(e)) openBoardInNewTab(scope);
-    else if (e.button === 0) openBoardView(scope);
+    if (board.openInNewTab && wantsNewTab(e)) board.openInNewTab(scope);
+    else if (e.button === 0) board.open(scope);
   };
   breadcrumbsInnerEl.addEventListener('click', onSpecPathClick);
   breadcrumbsInnerEl.addEventListener('auxclick', onSpecPathClick);
@@ -8883,7 +8505,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (session.activePath === BOARD_VIEW_PATH) {
-      renderBoardView();
+      board.render();
       return;
     }
 
@@ -8912,7 +8534,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath, heading = null) => openLinkedPath(relPath, heading),
           onOpenHistory: () => openHistoryView(),
-          onOpenBoard: openBoardView,
+          onOpenBoard: board.open,
           onOpenSearch: (query) => openSearchView(query ? { query } : undefined),
           onSearchFolder: searchInFolder,
           onRenameBookmark: (id, name) => {
@@ -10266,7 +9888,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (session.activePath === BOARD_VIEW_PATH) {
-      renderBoardView();
+      board.render();
       return;
     }
 
@@ -10622,7 +10244,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       await adapter.refreshFiles().catch(() => undefined);
       return;
     }
-    specSource?.drop();
+    board.source?.drop();
     await fileBrowser.reload();
   }
 
@@ -10742,14 +10364,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   attachNavHistoryMenu(navBackBtnEl, {
     direction: 'back',
     getItems: () => navHistory.getBackList(),
-    boardLabel,
+    boardLabel: board.label,
     onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
   attachNavHistoryMenu(navForwardBtnEl, {
     direction: 'forward',
     getItems: () => navHistory.getForwardList(),
-    boardLabel,
+    boardLabel: board.label,
     onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
@@ -13257,18 +12879,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   if (adapter.onFileActivityBatch) {
     adapter.onFileActivityBatch((events, changedDirs) => {
       fileBrowser.recordActivityBatch(events, changedDirs);
-      noteSpecChanges(events.map((ev) => ev.path));
+      board.noteChanges(events.map((ev) => ev.path));
     });
   } else {
     adapter.onFileActivity?.((path, kind = 'changed') => {
       fileBrowser.recordActivity(path, kind);
-      noteSpecChanges([path]);
+      board.noteChanges([path]);
     });
   }
   adapter.onFilesRewritten?.((paths) => {
     fileBrowser.noteRewrittenFiles?.(paths);
-    if (paths) noteSpecChanges(paths);
-    else specSource?.drop();
+    if (paths) board.noteChanges(paths);
+    else board.source?.drop();
   });
   adapter.onTreeChanged?.(() => {
     treeStale = true;
@@ -13284,7 +12906,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Asked for while the page still opens its first file. */
   let startupBoard: string | null = null;
   adapter.onOpenBoard?.((scope) => {
-    if (startupSettled) openBoardView(scope || ALL_SPECS);
+    if (startupSettled) board.open(scope || ALL_SPECS);
     else startupBoard = scope || ALL_SPECS;
   });
   adapter.onSettingsChanged?.((next) => {
@@ -13318,9 +12940,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specScope: next.specScope ?? session.settings.specScope,
     };
     fileBrowser.setSpecState?.(session.settings);
-    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
+    if (session.activePath === BOARD_VIEW_PATH) board.render();
     scheduleStickyUpdate();
-    void refreshSpecs();
+    void board.refresh();
     applyRootTheme(rootEl, session.settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === session.settings.fontSize))
@@ -13538,10 +13160,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   function catchUpAfterHidden() {
     if (changesStartRequested && !changesStarted) scheduleChangesStart();
-    if (specsStale) {
-      specsStale = false;
-      void refreshSpecs();
-    }
+    board.catchUpAfterHidden();
     // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
     if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
       void refreshWorkspaceTree().catch(() => {});
@@ -13856,7 +13475,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   })().then(
     (needsStartupResync) => {
       startupSettled = true;
-      if (startupBoard) openBoardView(startupBoard);
+      if (startupBoard) board.open(startupBoard);
       viewStateReady = true;
       scheduleViewStateSave();
       adapter.viewReady?.();
