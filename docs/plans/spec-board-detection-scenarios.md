@@ -1,6 +1,6 @@
 # Spec Board: detection scenarios and rule proposal
 
-Status: draft for review. No code has changed. The current rules are in [spec-board-spec.md](spec-board-spec.md).
+Status: decisions made, build not started. No code has changed. The current rules are in [spec-board-spec.md](spec-board-spec.md).
 
 ## Result
 
@@ -18,6 +18,41 @@ Three causes explain most failures:
 1. **One file is one item.** Many layouts put all stories in one file, as headings.
 2. **Only front matter is read.** Many files write `Status: Done` or `**Epic:** EP-01` as normal text.
 3. **Names are too strict.** The detector does not know `epic_id`, `epic.md`, `US-01-login.md`, or `ready-for-dev`.
+
+## Decisions from the review on 2026-12-24
+
+These replace the matching parts of [spec-board-spec.md](spec-board-spec.md).
+
+| Topic | Decision |
+|---|---|
+| Order | Build detection first, then the sidebar. |
+| Specs section | A permanent section at the bottom of the sidebar replaces the **Files / Specs** switch. The user can fold and resize it. It is hidden if the repo has no specs. |
+| Default content | All specs in the repo. A picked folder narrows it. One click returns to all specs. |
+| Board | The board in the main area follows the picked folder. Children in other folders that link to its items still appear. |
+| Outline | It moves from the sidebar to the right panel, at the top of **File info**. In narrow windows, the short outline at the top of the document stays. |
+| Folder split | It is not available while the Specs section is open. |
+| Folder menu | The option to open a folder as specs appears if the folder has clear specs or weak clues. It does not appear if there are no clues. |
+| Unsure detection | Clear specs open directly. With weak clues only, the app asks which subfolders are epics, features, or stories. |
+| Memory | The picked folder opens again after a restart. A bookmark is made only if the user asks for one, and it opens the folder as specs. |
+| Bugs, spikes, and tasks | They are cards at the story level, with a type label. They count in the progress. |
+
+**Assumption:** "Open" means not folded. If the user folds the Specs section, the folder split is available again.
+
+**CAUTION:** The outline moved to the sidebar on purpose in [deep-tree-and-outline-plan.md](deep-tree-and-outline-plan.md). This decision reverses that choice. Check the result in a narrow VS Code pane before release.
+
+### What detection must return for this
+
+- **A confidence for each item:** clear or weak. Clear means a `type` field, a file ending such as `.us.md`, a known framework layout, or two clues that agree. Weak means one clue, such as only a file name.
+- The repo view shows only clear items. The folder menu uses both kinds.
+- **The original work type** of each card: story, bug, spike, or task.
+
+### Build order
+
+1. Step 1 below, with confidence and work type.
+2. Step 2 below: several stories in one file.
+3. The sidebar: Specs section, Outline move, folder menu, question for the levels, and bookmark.
+4. Step 3 below: layouts with one folder for each spec.
+5. Step 4 below, only if users ask for it.
 
 ## A. Agile layouts
 

@@ -2,6 +2,8 @@
 
 Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
+**Planned changes:** [spec-board-detection-scenarios.md](spec-board-detection-scenarios.md) has newer decisions for detection, the sidebar switch, the Outline, and the folder menu. They are not built yet.
+
 ## Goal
 
 Show the initiatives, epics, features, and user stories of a repo on a board, as Jira and Azure DevOps (ADO) do. The board reads the Markdown files that already exist. It needs no new metadata.
