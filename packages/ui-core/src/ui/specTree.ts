@@ -5,7 +5,7 @@
  */
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { SPEC_LEVELS, columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
+import { columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
 import { ALL_SPECS, matchesSpec, type SpecModel, type SpecNode } from '../specView.ts';
 import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, type IconName } from './icons.ts';
 import { baseName, parentDir } from './fileManage.ts';
@@ -99,9 +99,6 @@ export function specIconHtml(icon: SpecRow['icon']): string {
   return `<span class="sb-tree-type-icon sb-tree-spec-icon" data-spec-tone="${icon.tone}" aria-hidden="true">${iconSvg(icon.name, TREE_ICON)}</span>${label}`;
 }
 
-/** Icon of a file or folder in the normal file list that the board knows. */
-export const specLevelIconHtml = (level: SpecLevel): string => specIconHtml(levelIcon(level));
-
 /** What stands before the title: the arrow, the icon and the ID. */
 export function specRowLeadHtml(spec: SpecRow, expanded: boolean | null): string {
   const id = spec.id ? `<span class="sb-tree-spec-id">${escapeHtml(spec.id)}</span>` : '';
@@ -139,26 +136,4 @@ export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
     if (named && folderLevel(folder) === undefined && !folders.has(folder)) folders.set(folder, item);
   }
   return folders;
-}
-
-/**
- * Files and folders of the normal file list that get a spec icon: each item's file, the folder
- * named after an item, and group folders such as `epics`.
- */
-export function specIconLevels(items: readonly SpecItem[]): Map<string, SpecLevel> {
-  const levels = new Map<string, SpecLevel>();
-  for (const [folder, { level }] of specFolders(items)) levels.set(folder, level);
-  for (const { key, path, heading, level } of items) {
-    const file = path ?? key;
-    // A file with only items inside it shows the highest of their levels.
-    const shown = heading === null ? undefined : levels.get(file);
-    if (!shown || SPEC_LEVELS.indexOf(level) < SPEC_LEVELS.indexOf(shown)) levels.set(file, level);
-    for (let folder = parentDir(file); folder; folder = parentDir(folder)) {
-      if (folderLevel(folder) === level) {
-        levels.set(folder, level);
-        break;
-      }
-    }
-  }
-  return levels;
 }

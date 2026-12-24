@@ -2207,9 +2207,11 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 [data-spec-tone="closed"] { color: var(--sb-spec-closed); }
 [data-spec-tone="none"] { color: var(--sb-spec-none); }
 
-/* Like normal folders in the file list: solid when closed, lighter when open. */
-.sb-tree-dir:not([data-spec-key]) .sb-tree-spec-icon path[d] { fill: currentColor; fill-opacity: 0.35; }
-.sb-tree-dir[aria-expanded="true"]:not([data-spec-key]) .sb-tree-spec-icon path[d] { fill-opacity: 0; }
+/* Parents in the Specs section, like folders in the file list: solid when closed, lightly tinted when open. */
+.sb-tree-dir[data-spec-key] :is([data-spec-tone="initiative"], [data-spec-tone="epic"], [data-spec-tone="feature"]) path:not([fill="none"]) {
+  fill: currentColor;
+}
+.sb-tree-dir[data-spec-key][aria-expanded="true"] [data-spec-tone] path:not([fill="none"]) { fill-opacity: 0.25; }
 
 .sb-tree-spec-id,
 .sb-tree-spec-count {
