@@ -552,6 +552,8 @@ export function createFileOps(deps: FileOpsDeps) {
       }
       case 'clipboard':
         clipboard = { abs: op.paths.map(mustResolveNonRoot), cut: op.cut };
+        // Replaces files copied in the OS, so a paste takes whichever copy came last.
+        await vscode.env.clipboard.writeText(clipboard.abs.join('\n'));
         return { paths: [] };
       case 'paste': {
         const target = mustResolveEditable(op.targetDir);

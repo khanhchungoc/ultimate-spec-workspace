@@ -296,11 +296,13 @@ function createTreeHarness(
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
   }
+  const docEvents = new StubElement('#document');
   const doc = {
     activeElement: null as StubElement | null,
     defaultView: { addEventListener: () => {} },
     createElement: (tag: string) => new StubElement(tag),
-    addEventListener: () => {},
+    addEventListener: (type: string, fn: (e: unknown) => void) => docEvents.addEventListener(type, fn),
+    execCommand: (_command: string) => false,
   };
   const hostEl = new StubElement('div');
   const treeWrapEl = new StubElement('div');
@@ -393,6 +395,7 @@ function createTreeHarness(
     return {
       ctrl,
       doc,
+      docEvents,
       hostEl,
       treeEl,
       stickyEl,
@@ -798,6 +801,18 @@ test('dragging near top or bottom of file tree auto-scrolls treeEl and stops on 
     callbacks.delete(id2);
     cb2(32);
     assert.ok(treeAny.scrollTop > afterUp, `expected scrollTop to increase from ${afterUp}, got ${treeAny.scrollTop}`);
+
+    // Past the edge, over another part of the sidebar: keeps scrolling. Back inside: stops.
+    h.hostEl.dispatch('dragover', { dataTransfer: dt, clientY: 540 });
+    const beforePast = treeAny.scrollTop;
+    const [[id3, cb3]] = [...callbacks.entries()];
+    callbacks.delete(id3);
+    cb3(48);
+    assert.ok(treeAny.scrollTop > beforePast);
+    h.hostEl.dispatch('dragover', { dataTransfer: dt, clientY: 300 });
+    assert.equal(callbacks.size, 0);
+    h.hostEl.dispatch('dragover', { dataTransfer: dt, clientY: 540 });
+    assert.equal(callbacks.size, 1);
 
     // Dragend cancels any pending rAF
     h.treeEl.dispatch('dragend', {});
@@ -1361,4 +1376,86 @@ test('no split view entry while it is not available, and the native menu gets th
   assert.equal(context.canSplit, false);
   native.ctrl.runMenuAction('openAsSpecs', 'docs');
   assert.deepEqual(native.specsRun, ['open docs']);
+});
+
+const copiedFile = {
+  types: ['Files'],
+  items: [
+    {
+      kind: 'file',
+      webkitGetAsEntry: () => ({
+        isFile: true,
+        isDirectory: false,
+        name: 'new.md',
+        file: (ok: (f: File) => void) => ok(new File(['alpha'], 'new.md')),
+      }),
+    },
+  ],
+};
+const importedInto = (targetDir: string) => ({
+  op: 'import',
+  targetDir,
+  files: [{ name: 'new.md', base64: Buffer.from('alpha').toString('base64') }],
+});
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test('Ctrl+V leaves the key to the browser, and the paste event imports files copied on the computer', async () => {
+  const h = await createTreeHarness(true);
+  const key = h.fileA.dispatch('keydown', { key: 'v', ctrlKey: true });
+  assert.deepEqual(key, { prevented: false, stopped: false });
+  assert.deepEqual(h.ops, []);
+
+  h.doc.activeElement = h.fileA;
+  let stopped = 0;
+  const pasted = h.docEvents.dispatch('paste', {
+    clipboardData: copiedFile,
+    stopImmediatePropagation: () => { stopped++; },
+  });
+  await settle();
+  assert.equal(pasted.prevented, true);
+  assert.equal(stopped, 1, 'the open document must not get the paste too');
+  assert.deepEqual(h.ops, [importedInto('docs')]);
+});
+
+test('paste without copied files pastes the items copied in the list', async () => {
+  const h = await createTreeHarness(true);
+  h.doc.activeElement = h.dirRow;
+  // A screenshot has a loose image file without an entry.
+  const picture = {
+    types: ['Files'],
+    items: [{ kind: 'file', webkitGetAsEntry: () => null, getAsFile: () => new File(['x'], 'image.png') }],
+  };
+  for (const clipboardData of [{ types: ['text/plain'], items: [] }, picture]) {
+    h.docEvents.dispatch('paste', { clipboardData, stopImmediatePropagation: () => {} });
+  }
+  await settle();
+  assert.deepEqual(h.ops, [{ op: 'paste', targetDir: 'docs' }, { op: 'paste', targetDir: 'docs' }]);
+});
+
+test('paste outside the file list or in a text box is left alone', async () => {
+  for (const native of [true, false]) {
+    const h = await createTreeHarness(native);
+    const input = h.doc.createElement('input');
+    h.hostEl.append(input);
+    // In the full app, focus on the page itself belongs to the open document.
+    for (const active of [input, h.doc.createElement('div'), ...(native ? [] : [null])]) {
+      h.doc.activeElement = active;
+      assert.equal(h.docEvents.dispatch('paste', { clipboardData: copiedFile }).prevented, false);
+    }
+    await settle();
+    assert.deepEqual(h.ops, []);
+  }
+});
+
+test('menu Paste imports copied files into the clicked folder when the host allows it', async () => {
+  const h = await createTreeHarness(true);
+  h.doc.execCommand = (command: string) => {
+    assert.equal(command, 'paste');
+    assert.equal(h.docEvents.dispatch('beforepaste').prevented, true);
+    h.docEvents.dispatch('paste', { clipboardData: copiedFile, stopImmediatePropagation: () => {} });
+    return true;
+  };
+  h.ctrl.runMenuAction('paste', 'docs');
+  await settle();
+  assert.deepEqual(h.ops, [importedInto('docs')]);
 });

@@ -67,6 +67,8 @@ Click the **bookmark icon** in the search box to keep a spec, or a single sectio
 
 Right-click a folder and choose **Open in Split View**. The file list now shows two places at once, so you can compare them or drag specs from one to the other.
 
+To bring in files from your computer, copy them in Windows Explorer or Finder, click a folder in the file list, and press **Ctrl+V** (**Cmd+V** on a Mac). You can also drag them in, but VS Code needs you to hold **Shift** while you drop.
+
 When you move or rename a spec, links to it from other specs are updated for you. You see which files will change before anything moves.
 
 ## See your epics and stories on a board
