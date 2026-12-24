@@ -360,7 +360,7 @@ test('review and diff focus modes mute markdown decoration tokens while keeping 
 
 test('citation mode clips expanded tray text, frames tab and sidebar, and toggles nav button label', () => {
   const reviewCss = readFileSync(new URL('../src/styles/review-mode.css', import.meta.url), 'utf8');
-  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const reviewModeTs = readFileSync(new URL('../src/ui/reviewMode.ts', import.meta.url), 'utf8');
   const fbViewTs = readFileSync(new URL('../src/ui/fileBrowserView.ts', import.meta.url), 'utf8');
   const reviewTrayTs = readFileSync(new URL('../src/ui/reviewTray.ts', import.meta.url), 'utf8');
   const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
@@ -372,12 +372,12 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
   assert.match(reviewCss, /\.sb-review-composer\s*\{[\s\S]*position:\s*absolute;/);
   assert.match(reviewCss, /\.sb-root\.sb-review-mode\s+\.sb-drawer\.open/);
   assert.match(fbViewTs, /rootEl\.classList\.toggle\('sb-review-mode',\s*active\)/);
-  assert.match(appTs, /on \? 'Exit citing' : 'Cite to AI'/);
+  assert.match(reviewModeTs, /on \? 'Exit citing' : 'Cite to AI'/);
   assert.doesNotMatch(reviewTrayTs, /Send to Chat/);
   assert.match(reviewTrayTs, /'Add to Chat'/);
   assert.match(fbTs, /reviewAddBtnHtml\(n\.path,\s*true\)/);
   assert.match(fbTs, /p === path \|\| p\.startsWith\(prefix\)/);
-  assert.match(appTs, /onAddFileNoteRequest\?\.\(\(path,\s*anchor\)/);
+  assert.match(reviewModeTs, /onAddFileNoteRequest\?\.\(\(path,\s*anchor\)/);
 });
 
 test('navbar hides undo/redo buttons and moves History + Settings submenu under 3-dots menu', () => {
@@ -541,10 +541,11 @@ test('pickCrumbTail keeps the whole path when it fits and otherwise the longest 
 
 test('navbar uses Cite to AI label, address bar reveals copy button on hover, and bottom sheet enhances wireframe and Gherkin blocks', () => {
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const reviewModeTs = readFileSync(new URL('../src/ui/reviewMode.ts', import.meta.url), 'utf8');
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
 
   assert.match(appTs, /id="sb-review-btn"[\s\S]*?<span>Cite to AI<\/span>/);
-  assert.match(appTs, /on \? 'Exit citing' : 'Cite to AI'/);
+  assert.match(reviewModeTs, /on \? 'Exit citing' : 'Cite to AI'/);
   assert.match(navCss, /\.sb-addr-hint-slot\s*\{[\s\S]*?display:\s*inline-grid;/);
   assert.match(navCss, /\.sb-addr-field:hover\s+\.sb-addr-copy:not\(\[hidden\]\)/);
   assert.match(appTs, /afterRender:\s*\(bodyEl,\s*markdown,\s*targetPath\)\s*=>\s*\{[\s\S]*?enhancePreviewCodeBlocks\(bodyEl,\s*markdown,\s*targetPath\);/);
