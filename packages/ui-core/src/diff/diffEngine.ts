@@ -729,6 +729,7 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
     oldBlock.type === 'heading' ||
     oldBlock.type === 'list' ||
     oldBlock.type === 'blockquote' ||
+    oldBlock.type === 'tagged' ||
     oldBlock.type === 'code'
   ) {
     const wordTokens = computeWordDiff(extractTextForWordDiff(oldBlock), extractTextForWordDiff(newBlock));

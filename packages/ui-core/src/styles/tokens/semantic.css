@@ -35,8 +35,13 @@
   --sb-danger-fg: #ffffff;
   --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(37, 99, 235, 0.14));
   --sb-toggle-border: var(--sb-ide-toggle-border, rgba(37, 99, 235, 0.55));
-  --sb-toggle-fg: var(--sb-ide-toggle-fg, var(--sb-fg));
   --sb-focus: var(--sb-ide-focus, var(--sb-accent));
+
+  /* "On" state of every button: a fill from the text colour, so it shows in any theme.
+     The border is visible only in high-contrast themes. */
+  --sb-on-bg: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+  --sb-on-bg-hover: color-mix(in srgb, var(--sb-fg) 20%, transparent);
+  --sb-on-border: var(--sb-contrast-active-border);
 
   /* Code & quotes */
   --sb-code-bg: var(--sb-ide-code-bg, rgba(15, 23, 42, 0.07));
@@ -274,6 +279,7 @@ body.vscode-high-contrast-light {
   --sb-popover-border: var(--sb-ide-contrast-border, currentColor);
   --sb-input-border: var(--sb-ide-contrast-border, currentColor);
   --sb-accent-border: var(--sb-ide-contrast-border, currentColor);
+  --sb-on-border: var(--sb-ide-contrast-active-border, currentColor);
   --sb-focus: var(--sb-ide-contrast-active-border, var(--sb-ide-focus, var(--sb-accent)));
   --sb-muted: var(--sb-fg);
   --sb-secondary: var(--sb-fg);

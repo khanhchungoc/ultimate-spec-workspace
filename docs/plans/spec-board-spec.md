@@ -42,7 +42,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - The user can change the height with the pointer or with the Up and Down arrow keys. The fold state and the height are saved for each workspace.
 - The default height is half of the free space. The user can drag it over the whole file list. The header, the filter, and Bookmarks stay visible. A saved full height stays full when the window gets taller.
 - The section always shows, and it is open by default. If the user folds it, it stays folded, also after a restart and when the first specs appear. An old saved sidebar mode gives an open section.
-- **Files** is the file list. Files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
+- **Files** is the file list, with normal file and folder icons. Only the Specs section shows the icon of each level.
 - **The section** shows initiatives, epics, features, and stories, each below its parent. The hover hint of an item with children shows its closed stories, such as "2 of 5 closed". Each row has one line, whatever the user selected for the file names. A long name ends in "…".
 - **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the last part. For example, `ep-00-lib-002` becomes `002`, also if another epic ends in `002`. The full ID is in the hover hint and below the page title. Sort and search use the full ID.
 - **No specs found:** The section is only as high as its content. It shows **No specs found** and **Set up specs…**. A workspace without Markdown files has no button.
@@ -105,7 +105,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 | Question | Icon | Where |
 |---|---|---|
-| Which level is it? | A teal flag for an initiative, an orange crown with round points for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
+| Which level is it? | A teal flag for an initiative, an orange lightning bolt for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
 | What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the sidebar and the List tab. Progress bars use the same colors, with a lighter gray for Open. |
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |

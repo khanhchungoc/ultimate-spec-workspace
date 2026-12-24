@@ -237,6 +237,12 @@ test.describe('@web spec board', () => {
     await expect(path.locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'Room booking', 'See free rooms 1']);
     const bar = (await path.boundingBox())!;
     expect((await page.locator('#sb-doc').boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    // The side panel starts beside the bar, at the toolbar, and ends at the bottom of the window.
+    const panel = (await page.locator('#sb-right-panel').boundingBox())!;
+    const toolbar = (await page.locator('.sb-toolbar').boundingBox())!;
+    expect(Math.abs(panel.y - (toolbar.y + toolbar.height))).toBeLessThanOrEqual(1);
+    expect(Math.abs(panel.y + panel.height - page.viewportSize()!.height)).toBeLessThanOrEqual(1);
+    expect(bar.x + bar.width).toBeLessThanOrEqual(panel.x + 1);
     const board = context.waitForEvent('page');
     await path.getByRole('button', { name: 'Room booking' }).click({ button: 'middle' });
     await expect((await board).locator('.sb-bp h1')).toContainText('Room booking');
@@ -375,6 +381,8 @@ test.describe('@web spec board', () => {
     await openFolder(page, SPECS);
     await expect(page.locator('.sb-home-board')).toBeVisible();
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
+    // Only the Specs section has level icons; the file list keeps its normal icons.
+    await expect(page.locator('.sb-tree-item:not([data-spec-key]) [data-spec-tone]')).toHaveCount(0);
 
     await allSpecs(page).click();
     // Home gives way to the full board.

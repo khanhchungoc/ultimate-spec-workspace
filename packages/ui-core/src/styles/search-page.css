@@ -194,9 +194,9 @@
 
 .sb-sp-tab.is-active,
 .sb-sp-tab[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
-  border-color: color-mix(in srgb, var(--sb-accent) 38%, var(--sb-border));
+  background: var(--sb-on-bg);
+  color: var(--sb-fg);
+  border-color: var(--sb-on-border);
 }
 
 .sb-sp-tab.is-empty:not(.is-active) {

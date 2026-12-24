@@ -41,7 +41,6 @@
   --sb-ide-link: var(--vscode-textLink-foreground);
   --sb-ide-toggle-bg: var(--vscode-inputOption-activeBackground);
   --sb-ide-toggle-border: var(--vscode-inputOption-activeBorder);
-  --sb-ide-toggle-fg: var(--vscode-inputOption-activeForeground);
   --sb-ide-focus: var(--vscode-focusBorder);
   --sb-ide-input-bg: var(--vscode-input-background);
   --sb-ide-input-fg: var(--vscode-input-foreground);
@@ -127,7 +126,6 @@
   --sb-ide-link: initial;
   --sb-ide-toggle-bg: initial;
   --sb-ide-toggle-border: initial;
-  --sb-ide-toggle-fg: initial;
   --sb-ide-focus: initial;
   --sb-ide-input-bg: initial;
   --sb-ide-input-fg: initial;

@@ -7,7 +7,7 @@ import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
   ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, matchesSpec, shortenIds, sortSpecs, specFilePath,
 } from '../src/specView.ts';
-import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
+import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
 const file = (path: string, fields: Record<string, string>): SpecFile => ({
   path,
@@ -114,13 +114,7 @@ test('sidebar rows: synthetic paths, counts, state icons and escaped text', () =
   assert.deepEqual(buildSpecTree(model()), []);
 });
 
-test('spec icons cover the file, its own folder and the group folder, not other folders', () => {
-  const levels = specIconLevels(detectSpecs([epic, file('user-stories/drafts/s1.us.md', { id: 'US-1' })]));
-  assert.equal(levels.get(epic.path), 'epic');
-  assert.equal(levels.get('epics/booking'), 'epic');
-  assert.equal(levels.get('epics'), 'epic');
-  assert.equal(levels.get('user-stories'), 'story');
-  assert.equal(levels.has('user-stories/drafts'), false);
+test('a spec folder is named after its item; group folders and other folders are not', () => {
   const folders = specFolders(detectSpecs([epic, file('user-stories/drafts/s1.us.md', { id: 'US-1' })]));
   assert.deepEqual([...folders].map(([folder, found]) => [folder, found.key]), [['epics/booking', epic.path]]);
 });
@@ -219,14 +213,12 @@ test('a renamed or removed heading does not fade; a deleted file does', () => {
   assert.equal(buildSpecModel(renamed).nodes.has('docs/epics/x.md#story-11-a'), false);
 });
 
-test('tree rows of items inside a file open the file at the heading; folders and icons use the path', () => {
+test('tree rows of items inside a file open the file at the heading; no folder is named after them', () => {
   const found = detectSpecs([backlog(STORIES)]);
   const [all] = buildSpecTree(buildSpecModel(found));
   const [top] = buildSpecTree(buildSpecModel(found)).slice(1);
   const row = (top.children as typeof all[])[0];
   assert.deepEqual([row.spec.target, row.spec.heading], [{ path: 'docs/epics/x.md', isDir: false }, 'story-11-a']);
   assert.ok(specRowAttrs(row.spec).includes('data-spec-path="docs/epics/x.md" data-spec-heading="story-11-a"'));
-  assert.equal(specIconLevels(found).get('docs/epics/x.md'), 'epic');
-  assert.equal(specIconLevels(found).size, 2);
   assert.deepEqual([...specFolders(found).keys()], []);
 });

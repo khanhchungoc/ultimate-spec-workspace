@@ -4,6 +4,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { isRenderableHtmlBlock, normalizeListIndentationForParsing, parseSpecBlocks, parseTableAstNode, type LinkDefinitions, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
+import { ALLOWED_RENDERABLE_TAGS, FORBIDDEN_CONTAINER_TAGS, parseTaggedHtml, type TaggedNode } from './taggedHtml.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
 import { highlightCode } from './codeHighlight.ts';
@@ -44,21 +45,16 @@ export function sanitizeImageSrc(url: string): string {
   return cleaned;
 }
 
-const ALLOWED_RENDERABLE_TAGS = [
-  'img', 'picture', 'figure', 'figcaption', 'video', 'audio', 'source',
-  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'blockquote', 'pre', 'code',
-  'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'p', 'hr', 'br', 'kbd', 'sub', 'sup', 'mark', 'del', 'ins', 'a',
-  'strong', 'em', 'b', 'i', 'u', 's', 'details', 'summary',
-];
 const ALLOWED_RENDERABLE_TAG_SET = new Set(ALLOWED_RENDERABLE_TAGS);
 const ALLOWED_RENDERABLE_ATTRS = [
   'src', 'href', 'alt', 'title', 'width', 'height', 'colspan', 'rowspan',
   'align', 'start', 'type', 'controls', 'open', 'class',
 ];
 const ALLOWED_RENDERABLE_ATTR_SET = new Set(ALLOWED_RENDERABLE_ATTRS);
-const FORBIDDEN_CONTAINER_RE =
-  /<(script|style|iframe|object|embed|svg|math|textarea|title|noembed|xmp|noscript|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const FORBIDDEN_CONTAINER_RE = new RegExp(
+  `<(${FORBIDDEN_CONTAINER_TAGS.join('|')})\\b[\\s\\S]*?(?:<\\/\\1\\s*>|$)`,
+  'gi'
+);
 
 function decodeHtmlAttrEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (m, body: string) => {
@@ -694,6 +690,64 @@ function renderFrontmatter(block: SpecBlock): string {
   return `<div class="spec-frontmatter"><div class="spec-frontmatter-body">${bodyHtml}</div></div>`;
 }
 
+/** Removes the indentation that a text inside tags shares, so Markdown does not read it as code. */
+function dedentTaggedText(text: string): string {
+  const [first, ...rest] = text.split('\n');
+  const indents = rest.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)![0].length);
+  const shared = indents.length > 0 ? Math.min(...indents) : 0;
+  return [first.trimStart(), ...rest.map((l) => l.slice(shared))].join('\n');
+}
+
+/** Markdown inside custom tags. `line` is the text's 0-based first line inside `owner`. */
+function renderTaggedText(text: string, line: number, owner: SpecBlock): string {
+  return parseSpecBlocks(dedentTaggedText(text))
+    .map((parsed) => {
+      const offset = line + parsed.startLine - 1;
+      const inner: SpecBlock = {
+        ...parsed,
+        startLine: owner.startLine + offset,
+        endLine: owner.startLine + line + parsed.endLine - 1,
+        linkDefinitions: { ...owner.linkDefinitions, ...parsed.linkDefinitions },
+      };
+      switch (inner.type) {
+        case 'heading': {
+          // No collapse or copy buttons: this heading is not a section of the document.
+          const depth = Math.min(6, Math.max(1, inner.depth ?? 1));
+          const title = inner.raw.trim().replace(/^#{1,6}\s+/, '');
+          return `<h${depth} class="spec-h${depth}">${renderInlineMarkdown(title, false, inner.linkDefinitions)}</h${depth}>`;
+        }
+        case 'diagram':
+          if (inner.diagram?.source === 'fence') return renderCodeBlockHtml(inner.value ?? '', inner.lang);
+          return renderBlockHtml(inner);
+        case 'htmlComment':
+          return sanitizeRenderableHtml(inner.raw);
+        case 'tagged':
+          // Only odd input gets here (a tag that appears once a comment is removed): show it as plain text.
+          return `<p>${renderInlineMarkdown(inner.raw)}</p>`;
+        case 'list':
+          // A checkbox click counts lines from the start of the whole block.
+          return renderBlockHtml(inner).replace(
+            / data-task-line="(\d+)"/g,
+            (_m, n: string) => ` data-task-line="${Number(n) + offset}"`
+          );
+        default:
+          return renderBlockHtml(inner);
+      }
+    })
+    .join('');
+}
+
+function renderTaggedNodes(nodes: TaggedNode[], owner: SpecBlock): string {
+  return nodes
+    .map((node) => {
+      if (node.kind === 'text') return node.text.trim() ? renderTaggedText(node.text, node.line, owner) : '';
+      const isShort = node.children.length === 1 && node.children[0].kind === 'text' && !node.children[0].text.includes('\n');
+      // The label is drawn by CSS from `data-tag`, so it is never part of a selection, a quote or a copy.
+      return `<div class="spec-tag${isShort ? ' spec-tag-short' : ''}"><span class="spec-tag-label" data-tag="${escapeHtml(node.label)}"></span><div class="spec-tag-body">${renderTaggedNodes(node.children, owner)}</div></div>`;
+    })
+    .join('');
+}
+
 export function renderBlockHtml(block: SpecBlock): string {
   switch (block.type) {
     case 'frontmatter':
@@ -717,6 +771,8 @@ export function renderBlockHtml(block: SpecBlock): string {
       if (block.details) return '';
       if (!parseCommentBlockRaw(block.raw) && !isRenderableHtmlBlock(block.raw)) return '';
       return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">${escapeHtml(formatCommentPillLabel(block.raw))}</div>`;
+    case 'tagged':
+      return renderTaggedNodes(parseTaggedHtml(block.raw), block);
     case 'table':
       return renderTable(block);
     case 'htmlDiagram':

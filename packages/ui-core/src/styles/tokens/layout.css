@@ -12,7 +12,6 @@
   --sb-doc-pad-bottom: var(--space-48);
   --sb-doc-pad-left: 36px; /* outline dots (15px), then the block gutter */
   --sb-doc-max-width: 1100px;
-  --sb-layout-max-width: 1420px;
   --sb-drawer-width-default: 280px;
   --sb-right-panel-width-default: 280px;
 }
