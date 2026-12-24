@@ -46,7 +46,7 @@ import {
   mergeDeletedFiles,
   type FileActivityKind,
 } from './fileActivity.ts';
-import { underRoots, type SpecFolderSetup, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
+import { underRoots, type SpecFolderSetup, type SpecItem, type StatusSetup } from '../specBoard.ts';
 import { foldersOfFiles, isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
 import { findClues, levelRows, mergeLevels, type LevelChoices, type WeakFile } from '../specClues.ts';
 import { showSpecLevels, type LevelsMode } from './specLevels.ts';
@@ -60,8 +60,6 @@ import {
   findSpecRows,
   isSpecPath,
   specFilterScore,
-  specIconLevels,
-  specLevelIconHtml,
   specRowAttrs,
   specRowLeadHtml,
   type SpecRow,
@@ -661,8 +659,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let specModel: SpecModel | null = null;
   let specTree: SpecTreeNode[] = [];
   let specDirPaths: string[] = [];
-  /** Files and folders of the normal list that are specs. */
-  let specLevels = new Map<string, SpecLevel>();
   /** Item whose board is open ('' while a file is open). */
   let boardScope = '';
   const specOf = (node: FileTreeNode): SpecRow | undefined => (node as Partial<SpecTreeNode>).spec;
@@ -1596,12 +1592,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
       const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
       const spec = specOf(n);
-      const level = specLevels.get(n.path);
       const folderIcon = spec
         ? specRowLeadHtml(spec, !isCollapsed)
-        : level
-          ? specLevelIconHtml(level)
-          : `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
+        : `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
       const symlinkCls = n.symlink ? ' is-symlink' : '';
       const symlinkIcon = n.symlink
         ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
@@ -1643,8 +1636,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(marker.html)}</div>`;
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
-    const level = specLevels.get(n.path);
-    const fileIcon = level ? specLevelIconHtml(level) : treeFileIconHtml(n.path);
+    const fileIcon = treeFileIconHtml(n.path);
     const symlinkCls = n.symlink ? ' is-symlink' : '';
     const symlinkIcon = n.symlink
       ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
@@ -2764,7 +2756,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     specModel = buildSpecModel(specItems, specState.specStatuses);
     specTree = buildSpecTree(specModel);
     specDirPaths = collectDirPaths(specTree);
-    specLevels = specIconLevels(allSpecs);
     openSpecParents();
     render();
   }

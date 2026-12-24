@@ -381,6 +381,8 @@ test.describe('@web spec board', () => {
     await openFolder(page, SPECS);
     await expect(page.locator('.sb-home-board')).toBeVisible();
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
+    // Only the Specs section has level icons; the file list keeps its normal icons.
+    await expect(page.locator('.sb-tree-item:not([data-spec-key]) [data-spec-tone]')).toHaveCount(0);
 
     await allSpecs(page).click();
     // Home gives way to the full board.
