@@ -234,6 +234,22 @@ export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort): Spe
   return rows;
 }
 
+/**
+ * Specs of `before` whose file is gone, with the folders above them that are gone too, so they keep their place.
+ * A file that was moved is not deleted: a new file has its name, or its ID and title.
+ */
+export function findDeletedSpecs(before: readonly SpecItem[], now: readonly SpecItem[], files: ReadonlySet<string>): SpecItem[] {
+  const keys = new Set(now.map((item) => item.key));
+  const old = new Set(before.map((item) => item.key));
+  const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  const added = now.filter((item) => item.path && !old.has(item.key));
+  const moved = (item: SpecItem): boolean =>
+    added.some((other) => other.level === item.level && (nameOf(other.path!) === nameOf(item.path!) || (item.id !== '' && other.id === item.id && other.title === item.title)));
+  const gone = before.filter((item) => item.path && !keys.has(item.key) && !files.has(item.path) && !moved(item));
+  const above = new Set(gone.map((item) => item.parent));
+  return before.filter((item) => gone.includes(item) || (!item.path && above.has(item.key) && !keys.has(item.key)));
+}
+
 /** Every word of the query is in the ID or the title. */
 export function matchesSpec(item: Pick<SpecItem, 'id' | 'title'>, query: string): boolean {
   const text = `${item.id} ${item.title}`.toLowerCase();

@@ -1,17 +1,27 @@
 /** The Board and List views of the read-only spec board. Every title, ID, status and path is untrusted text. */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
+import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
 import type { SpecModel, SpecNode, SpecSort, SpecView } from '../specView.ts';
+import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
+import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg, treeChevronHtml, TREE_SPACER_HTML } from './icons.ts';
 import { specIconHtml, specItemIcon } from './specTree.ts';
 
 type ColumnKey = BoardColumn | 'none';
 
 export interface BoardPageState { query: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; scrollTop?: number }
-export interface BoardPageData {
+/** What the cards and rows show about files, by path. */
+export interface BoardPageMarks {
+  /** Files that are new or changed. The marks are the same as in the file list. A deleted story stays for a moment. */
+  changes?: ReadonlyMap<string, FileChangeState>;
+  /** Wireframes, diagrams and images of each spec. */
+  visuals?: ReadonlyMap<string, readonly SpecVisual[]>;
+}
+export interface BoardPageData extends BoardPageMarks {
   /** Null while the specs are being read. */
   model: SpecModel | null;
   /** The specs could not be read. */
@@ -23,6 +33,8 @@ export interface BoardPageData {
 }
 export interface BoardPageHost {
   openFile(path: string): void;
+  /** Shows the wireframes, diagrams and images of a spec over the board. */
+  openVisuals(path: string): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
   onSortChange(sort: SpecSort): void;
@@ -48,7 +60,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-open', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand'] as const;
+const FOCUS_KEYS = ['data-bp-open', 'data-bp-visuals', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand'] as const;
 
 const hidden = (text: string): string => `<span class="sb-sr-only">${escapeHtml(text)}</span>`;
 /** An icon without a word: a hint on hover and a label for screen readers. */
@@ -57,6 +69,39 @@ const mark = (icon: string, text: string, cls: string): string =>
 
 function scopeNode(model: SpecModel, scope: string): SpecNode {
   return model.nodes.get(scope) ?? model.all;
+}
+
+const changeOf = (marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined =>
+  item?.path ? marks.changes?.get(item.path) : undefined;
+
+/** The change of a file that the spec links to. A drawing in the text belongs to the spec itself. */
+function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
+  if (!item?.path || !marks.changes?.size) return undefined;
+  for (const { path } of marks.visuals?.get(item.path) ?? []) {
+    const change = path ? marks.changes.get(path) : undefined;
+    if (change) return change;
+  }
+  return undefined;
+}
+
+const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
+  node.children.some((child) => changeOf(marks, child.item) || visualChangeOf(marks, child.item) || hasChangeBelow(marks, child));
+
+function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
+  const visuals = item?.path ? marks.visuals?.get(item.path) : undefined;
+  if (!visuals?.length) return '';
+  const label = `Show ${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}: ${visuals.map((v) => v.name).join(', ')}`;
+  const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.path!)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
+}
+
+/** The mark of the item's own file, then a dot if something below it changed. */
+function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNode): string {
+  if (!marks.changes?.size) return '';
+  const own = changeMarkerHtml(false, changeOf(marks, item) ?? null);
+  const below = changeMarkerHtml(true, node && hasChangeBelow(marks, node) ? { updating: false } : null);
+  if (!own.html && !below.html) return '';
+  return `<span class="sb-bp-change${own.cls}"${item?.path ? ` data-bp-open="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
 function progressHtml(model: SpecModel, node: SpecNode): string {
@@ -69,7 +114,7 @@ function progressHtml(model: SpecModel, node: SpecNode): string {
   return `<span class="sb-bp-bar" aria-hidden="true">${parts}</span><span>${node.closed} of ${node.stories.length} closed</span>`;
 }
 
-function headHtml(model: SpecModel, node: SpecNode): string {
+function headHtml(model: SpecModel, node: SpecNode, marks: BoardPageMarks): string {
   const { item } = node;
   let crumbs = '';
   if (node.key !== ALL_SPECS) {
@@ -83,7 +128,7 @@ function headHtml(model: SpecModel, node: SpecNode): string {
     ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file">${escapeHtml(node.title)}</button>`
     : `<span>${escapeHtml(node.title)}</span>`;
   const sub = [item?.id, item?.status].filter(Boolean).map((text) => `<span>${escapeHtml(text!)}</span>`).join('');
-  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}</h1><div class="sb-bp-sub">${sub}${progressHtml(model, node)}</div>`;
+  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(marks, item)}</h1><div class="sb-bp-sub">${sub}${progressHtml(model, node)}${visualsHtml(marks, item)}</div>`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -137,14 +182,16 @@ function conflictHtml(model: SpecModel, item: SpecItem): string {
 const activeStages = (item: SpecItem, column: BoardColumn | null): readonly DeliveryStage[] | null =>
   column === 'progress' && item.stages?.length ? item.stages : null;
 
-function cardHtml(model: SpecModel, item: SpecItem): string {
+function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks): string {
   const key = escapeHtml(item.key);
+  const change = changeOf(marks, item);
   const column = columnOf(item.status, model.statuses);
   const stages = activeStages(item, column);
   const meta: string[] = [];
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item));
+  meta.push(visualsHtml(marks, item));
   if (stages) meta.push(stageHtml(stages));
 
   const problems = [dependencyHtml(model, item, false), conflictHtml(model, item)].filter(Boolean);
@@ -154,8 +201,8 @@ function cardHtml(model: SpecModel, item: SpecItem): string {
 
   // The lines sit above the stretched title button so that hints work; they open the same file.
   return (
-    `<li><article class="sb-bp-card">` +
-    `<button type="button" class="sb-bp-cover" data-bp-open="${key}">${escapeHtml(item.title)}</button>` +
+    `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
+    `<button type="button" class="sb-bp-cover" data-bp-open="${key}">${escapeHtml(item.title)}</button>${changeHtml(marks, item)}` +
     `<div class="sb-bp-meta" data-bp-open="${key}">${meta.join('')}</div>` +
     (problems.length ? `<div class="sb-bp-problems" data-bp-open="${key}">${problems.join('')}</div>` : '') +
     `</article></li>`
@@ -171,7 +218,7 @@ const branchKeys = (node: SpecNode): string[] =>
   node.children.flatMap((child) => (child.children.length > 0 ? [child.key, ...branchKeys(child)] : []));
 
 /** A search shows the stories it finds with everything above them, all open. */
-function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: BoardPageState): string {
+function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: BoardPageState, marks: BoardPageMarks): string {
   const searching = state.query.trim() !== '';
   const found = new Set(matching(scope, state.query));
   const expanded = new Set(state.expanded);
@@ -194,7 +241,7 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
     const progress = isStory ? (stages ? stageHtml(stages) : '') : progressHtml(model, node) || '<span>No stories yet</span>';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
       `<td>${item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : ''}</td>` +
       `<td class="sb-bp-wide">${priority ? `<span class="sb-bp-line"><span class="sb-bp-mark sb-bp-${priority}">${iconSvg(`priority-${priority}`, 14)}</span>${PRIORITY_NAMES[priority]}</span>` : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
@@ -222,7 +269,7 @@ const columnTitle = (column: ColumnKey, total: number): string =>
   `<span data-spec-tone="${column}" title="${COLUMN_NAMES[column]}">${iconSvg(`state-${column}`, 16)}</span>${COLUMN_NAMES[column]} <span class="sb-bp-count">${total}</span>`;
 
 /** One set of columns. In a board row the titles show only in narrow panes, where the columns stack. */
-function columnsHtml(model: SpecModel, columns: readonly ColumnKey[], stories: readonly SpecItem[], state: BoardPageState, row?: SpecNode): string {
+function columnsHtml(model: SpecModel, columns: readonly ColumnKey[], stories: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks, row?: SpecNode): string {
   const tag = row ? 'h3' : 'h2';
   return columns.map((column) => {
     const own = stories.filter((s) => (columnOf(s.status, model.statuses) ?? 'none') === column);
@@ -232,7 +279,7 @@ function columnsHtml(model: SpecModel, columns: readonly ColumnKey[], stories: r
     return (
       `<section class="sb-bp-col${own.length ? '' : ' is-empty'}" data-bp-col="${column}">` +
       `<${tag}>${columnTitle(column, own.length)}</${tag}>` +
-      `<ul data-bp-cell="${escapeHtml(cell)}">${own.slice(0, limit).map((s) => cardHtml(model, s)).join('')}</ul>` +
+      `<ul data-bp-cell="${escapeHtml(cell)}">${own.slice(0, limit).map((s) => cardHtml(model, s, marks)).join('')}</ul>` +
       (rest > 0 ? `<button type="button" class="sb-bp-more" data-bp-more="${escapeHtml(cell)}">Show ${Math.min(rest, PAGE)} more${iconSvg('chevron-down', 14)}</button>` : '') +
       `</section>`
     );
@@ -244,7 +291,7 @@ const isRowOpen = (model: SpecModel, row: SpecNode, state: BoardPageState): bool
   state.rows[row.key] ?? columnCounts(model, row.stories).progress > 0;
 
 /** A search shows only the rows with a match, all open. */
-function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState): string {
+function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
   const searching = state.query.trim() !== '';
   const inRow = new Set(row.stories);
   const stories = found.filter((story) => inRow.has(story));
@@ -259,9 +306,9 @@ function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode,
   return (
     `<section class="sb-bp-row"><div class="sb-bp-row-head">` +
     `<button type="button" class="sb-bp-twist" data-bp-row="${key}" aria-expanded="${open}" aria-label="Stories in ${title}"${searching ? ' disabled' : ''}>${treeChevronHtml(open)}</button>` +
-    `<h2>${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}</h2>` +
+    `<h2>${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${changeHtml(marks, item, row)}</h2>` +
     `<div class="sb-bp-line">${progressHtml(model, row)}</div></div>` +
-    (open ? `<div class="sb-bp-cols">${columnsHtml(model, columns, stories, state, row)}</div>` : '') +
+    (open ? `<div class="sb-bp-cols">${columnsHtml(model, columns, stories, state, marks, row)}</div>` : '') +
     `</section>`
   );
 }
@@ -280,18 +327,18 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
     const all = node.key === ALL_SPECS ? '' : `<button type="button" class="sb-btn" data-bp-all>Search all specs</button>`;
     return `<p class="sb-bp-empty">No stories match this search.</p><button type="button" class="sb-btn" data-bp-clear>Clear search</button>${all}`;
   }
-  if (isList) return listHtml(model, node, data.sort, state);
+  if (isList) return listHtml(model, node, data.sort, state, data);
   const columns: ColumnKey[] = [...BOARD_COLUMNS];
   // Decided by the whole scope, so a search does not move the columns.
   if (columnCounts(model, node.stories).none > 0) columns.push('none');
   const style = `style="--sb-bp-n:${columns.length}"`;
   const rows = boardRows(model, node, data.sort);
-  if (rows.length === 0) return `<div class="sb-bp-cols" ${style}>${columnsHtml(model, columns, found, state)}</div>`;
+  if (rows.length === 0) return `<div class="sb-bp-cols" ${style}>${columnsHtml(model, columns, found, state, data)}</div>`;
   const counts = columnCounts(model, found);
   const titles = columns.map((column) => `<h2>${columnTitle(column, counts[column])}</h2>`).join('');
   return (
     `<div class="sb-bp-rows" ${style}><div class="sb-bp-cols sb-bp-heads">${titles}</div>` +
-    `${rows.map((row) => rowHtml(model, columns, row, found, state)).join('')}</div>`
+    `${rows.map((row) => rowHtml(model, columns, row, found, state, data)).join('')}</div>`
   );
 }
 
@@ -319,7 +366,7 @@ function toolsHtml(data: BoardPageData, state: BoardPageState): string {
 
 /** Pure HTML so tests need no browser. */
 export function renderBoardPageHtml(data: BoardPageData, state: BoardPageState): string {
-  const head = data.model && data.model.items.size > 0 ? headHtml(data.model, scopeNode(data.model, data.scope)) : '';
+  const head = data.model && data.model.items.size > 0 ? headHtml(data.model, scopeNode(data.model, data.scope), data) : '';
   return (
     `<div class="sb-bp"><header class="sb-bp-head">${head}</header>` +
     (hasTools(data) ? toolsHtml(data, state) : '') +
@@ -382,9 +429,10 @@ export function createBoardPage(
   };
 
   const onClick = (event: Event): void => {
-    const el = (event.target as Element).closest('[data-bp-open],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]');
+    const el = (event.target as Element).closest('[data-bp-open],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
+    const visuals = el.getAttribute('data-bp-visuals');
     const scope = el.getAttribute('data-bp-scope');
     const more = el.getAttribute('data-bp-more');
     const view = SPEC_VIEWS.find((v) => v === el.getAttribute('data-bp-view'));
@@ -393,9 +441,11 @@ export function createBoardPage(
     const expand = el.getAttribute('data-bp-expand');
     if (open !== null) {
       const path = current.model?.items.get(open)?.path;
-      if (!path) return;
+      if (!path || current.changes?.get(path)?.kind === 'deleted') return;
       changed(); // Saves the scroll position for Back.
       host.openFile(path);
+    } else if (visuals !== null) {
+      host.openVisuals(visuals);
     } else if (scope !== null) {
       host.openScope(scope);
     } else if (view) {
@@ -478,14 +528,14 @@ export function createBoardPage(
       const focused = container.ownerDocument?.activeElement;
       const focus = focused && container.contains(focused) ? FOCUS_KEYS.find((name) => focused.hasAttribute(name)) : undefined;
       const sameScope = next.scope === current.scope;
-      if (sameScope && next.model === current.model && next.sort === current.sort && next.view === current.view && next.failed === current.failed) return;
+      if (sameScope && next.model === current.model && next.sort === current.sort && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.failed === current.failed) return;
       const keepTools = sameScope && hasTools(current) && hasTools(next);
       const scrollTop = scroller.scrollTop;
       current = next;
       if (!sameScope) state.shown = {};
       if (keepTools) {
         const head = part('.sb-bp-head');
-        if (head) head.innerHTML = headHtml(next.model!, scopeNode(next.model!, next.scope));
+        if (head) head.innerHTML = headHtml(next.model!, scopeNode(next.model!, next.scope), next);
         const select = part('[data-bp-input="sort"]') as HTMLSelectElement | null;
         if (select) select.value = next.sort;
         syncView();

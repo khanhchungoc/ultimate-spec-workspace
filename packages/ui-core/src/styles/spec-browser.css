@@ -1652,6 +1652,46 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   stroke-width: 2;
 }
 
+/* Names of the wireframes, diagrams and images of the open spec. */
+.sb-visuals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-6) var(--space-4);
+  font-size: var(--text-md);
+  color: var(--sb-muted);
+}
+
+.sb-visuals > svg {
+  flex: none;
+  margin-right: calc(-1 * var(--space-6));
+}
+
+.sb-visuals button {
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--sb-link);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-visuals button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sb-visuals button:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .sb-visuals button { min-height: 44px; }
+}
+
 /* File list change markers: a small coloured letter, as in VS Code's
    source control (A added, M modified, D deleted). Folders get a dot.
    The marker gently pulses while the file is still being written. */
@@ -1722,8 +1762,12 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   color: var(--sb-accent);
 }
 
-.sb-tree-change {
+.sb-tree-change,
+.sb-bp-card[data-kind] {
   --sb-change-color: var(--sb-ide-git-modified, var(--sb-comment-hi));
+}
+
+.sb-tree-change {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1735,12 +1779,15 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   color: var(--sb-change-color);
 }
 
-.sb-tree-change[data-kind="created"] {
+.sb-tree-change[data-kind="created"],
+.sb-bp-card[data-kind="created"] {
   --sb-change-color: var(--sb-add);
 }
 
 .sb-tree-change[data-kind="deleted"],
-.sb-tree-change[data-kind="conflicted"] {
+.sb-bp-card[data-kind="deleted"],
+.sb-tree-change[data-kind="conflicted"],
+.sb-bp-card[data-kind="conflicted"] {
   --sb-change-color: var(--sb-remove);
 }
 
@@ -2086,7 +2133,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: none;
 }
 
-.sb-tree-item.is-updating .sb-tree-change {
+:is(.sb-tree-item, .sb-bp-change, .sb-bp-visuals).is-updating .sb-tree-change {
   animation: sbActivityBlink 1.2s ease-in-out infinite;
 }
 
@@ -2108,7 +2155,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 /* Live activity always animates, even with reduced motion: it signals
    work in progress (product decision). Overrides the global reduced-motion rule. */
 @media (prefers-reduced-motion: reduce) {
-  .sb-root .sb-tree-item.is-updating .sb-tree-change {
+  .sb-root :is(.sb-tree-item, .sb-bp-change, .sb-bp-visuals).is-updating .sb-tree-change {
     animation: sbActivityBlink 1.2s ease-in-out infinite !important;
   }
 
@@ -2685,6 +2732,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   width: 100%;
   box-sizing: border-box;
   height: 24px;
+  padding-block: 0;
   padding-right: var(--space-4);
   background: transparent;
   border: none;

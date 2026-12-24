@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, boardRows, buildSpecModel, columnCounts, matchesSpec, shortenIds, sortSpecs,
+  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, matchesSpec, shortenIds, sortSpecs,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
@@ -158,4 +158,18 @@ test('a file that changes during a read is read again, and a failed read can be 
 test('the board is a special view', () => {
   assert.ok(isSpecialView(BOARD_VIEW_PATH));
   assert.ok(!isSpecialView('') && !isSpecialView('specs/a.md'));
+});
+
+test('deleted specs: only files that are gone, and not files that moved', () => {
+  const before = detectSpecs([epic, story(1), story(2), story(3), story(4)]);
+  const renamed = { ...story(2), path: 'done/other-name.us.md' };
+  const moved = { ...story(3, { title: 'New title' }), path: 'done/s3.us.md' };
+  const now = detectSpecs([epic, renamed, moved]);
+  const files = new Set([...now.map((item) => item.path!), 'stories/s4.us.md']);
+  // Story 4 still has its file, but it is no spec any more.
+  assert.deepEqual(titles(findDeletedSpecs(before, now, files)), ['Story 1']);
+  // The new place can arrive later than the delete.
+  const early = findDeletedSpecs(before, detectSpecs([epic]), new Set([epic.path, 'stories/s4.us.md']));
+  assert.deepEqual(titles(early), ['Story 1', 'Story 2', 'Story 3']);
+  assert.deepEqual(titles(findDeletedSpecs([...detectSpecs([epic]), ...early], now, files)), ['Story 1']);
 });
