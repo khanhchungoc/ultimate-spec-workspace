@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
+- Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
+- The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.
+- Specs sidebar: a click on an item now also goes into its folder in the file list above.
+- Spec board: a card now says "3 visuals" in words, in place of the picture icon. The number now includes linked Markdown files with ASCII wireframes. A click shows those wireframes in the preview sheet.
 - Word files (`.docx`) now look like they do in Word: pages with their size and margins, headers, footers, page numbers, fonts, numbered lists, tables and pictures next to the text. Pictures from Visio and Excel (EMF and WMF), grouped pictures and text boxes now show. A chart or picture that has no preview shows a note in its place.
 - The side panel now touches the toolbar, the right edge and the bottom of the window. In a narrow window it starts closed, and Esc or a click on the page closes it. All buttons that are switched on have the same look.
 - Sidebar: the file list has normal file and folder icons again. Only the Specs section shows the icons of epics, features and stories. The icon of an epic is a lightning bolt.

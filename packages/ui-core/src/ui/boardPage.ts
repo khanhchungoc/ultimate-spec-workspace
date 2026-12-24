@@ -3,8 +3,9 @@ import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
+import type { SpecFact } from '../specSummary.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, hasParents, matchParents, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
-import type { ParentMatch, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
+import type { ParentMatch, PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuItem } from './contextMenu.ts';
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
@@ -39,6 +40,8 @@ export interface BoardPageData extends BoardPageMarks {
   /** For the sort by last update. Without it, the page does not offer that sort. */
   times?: SpecTimes;
   view: SpecView;
+  /** What the item of this board is about. Null if it has no text of its own. It changes only with the model or the scope. */
+  about?: { summary: string; facts: readonly SpecFact[] } | null;
   /** Widths of the list columns after the first one, in pixels. */
   widths?: readonly number[];
 }
@@ -49,6 +52,8 @@ export interface BoardPageHost {
   previewFile(path: string): void;
   /** Shows the wireframes, diagrams and images of a spec over the board. */
   openVisuals(key: string): void;
+  /** Shows the text of a spec over the board. */
+  openPreview?(key: string): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
   /** Right-click, middle-click and Ctrl+click. Without it, they do nothing special. */
@@ -84,12 +89,16 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-open', 'data-bp-visuals', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-all-files', 'data-bp-col-edge'] as const;
+const FOCUS_KEYS = ['data-bp-open', 'data-bp-visuals', 'data-bp-preview', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-all-files', 'data-bp-col-edge'] as const;
 
 const hidden = (text: string): string => `<span class="sb-sr-only">${escapeHtml(text)}</span>`;
 /** An icon without a word: a hint on hover and a label for screen readers. */
 const mark = (icon: string, text: string, cls: string): string =>
   `<span class="sb-bp-mark ${cls}" title="${escapeHtml(text)}">${icon}${hidden(text)}</span>`;
+
+/** The priority as an icon and a word. */
+const priorityHtml = (priority: PriorityLevel): string =>
+  `<span class="sb-bp-line"><span class="sb-bp-mark sb-bp-${priority}">${iconSvg(`priority-${priority}`, 14)}</span>${PRIORITY_NAMES[priority]}</span>`;
 
 function scopeNode(model: SpecModel, scope: string): SpecNode {
   return model.nodes.get(scope) ?? model.all;
@@ -117,9 +126,10 @@ const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
 function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
-  const label = `Show ${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}: ${visuals.map((v) => v.name).join(', ')}`;
+  const count = `${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}`;
+  const label = `Show ${count}: ${visuals.map((v) => v.name).join(', ')}`;
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}"><span aria-hidden="true">${count}</span>${hidden(label)}${change.html}</button>`;
 }
 
 const filesOf = (marks: BoardPageMarks, item: SpecItem | null): readonly string[] => (item && marks.files?.get(item.key)?.files) || [];
@@ -182,7 +192,22 @@ function progressHtml(model: SpecModel, node: SpecNode): string {
   return `<span class="sb-bp-bar" aria-hidden="true">${parts}</span><span>${node.closed} of ${node.stories.length} closed</span>`;
 }
 
-function headHtml(model: SpecModel, node: SpecNode, marks: BoardPageMarks, state: BoardPageState): string {
+/** What the item is about, in four rows at most: the summary, then its metadata with links to the whole text and the visuals. */
+function aboutHtml(node: SpecNode, marks: BoardPageMarks, about: BoardPageData['about']): string {
+  const { item } = node;
+  if (!about || !item) return '';
+  const summary = about.summary ? `<p class="sb-bp-summary">${escapeHtml(about.summary)}</p>` : '';
+  const facts = about.facts
+    .map(({ name, value }) => `<div title="${escapeHtml(`${name}: ${value}`)}"><dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+    .join('');
+  return (
+    `<div class="sb-bp-about${summary || facts ? '' : ' is-bare'}">${summary}<div class="sb-bp-foot">${facts ? `<dl class="sb-bp-facts">${facts}</dl>` : ''}` +
+    `<div class="sb-bp-links"><button type="button" class="sb-bp-read" data-bp-preview="${escapeHtml(item.key)}">Read full spec</button>` +
+    `${visualsHtml(marks, item)}</div></div></div>`
+  );
+}
+
+function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData, state: BoardPageState): string {
   const { item } = node;
   let crumbs = '';
   if (node.key !== ALL_SPECS) {
@@ -196,7 +221,9 @@ function headHtml(model: SpecModel, node: SpecNode, marks: BoardPageMarks, state
     ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file"><span>${escapeHtml(node.title)}</span>${iconSvg('external', 16)}</button>`
     : `<span>${escapeHtml(node.title)}</span>`;
   const sub = [item?.id, item?.status].filter(Boolean).map((text) => `<span>${escapeHtml(text!)}</span>`).join('');
-  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(marks, item)}</h1><div class="sb-bp-sub">${sub}${progressHtml(model, node)}${visualsHtml(marks, item)}${filesButtonHtml(marks, item, state)}</div>${filesHtml(marks, item, state)}`;
+  const priority = item && priorityOf(item);
+  const urgent = priority ? priorityHtml(priority) : '';
+  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(data, item)}</h1><div class="sb-bp-sub">${sub}${urgent}${progressHtml(model, node)}${data.about ? '' : visualsHtml(data, item)}${filesButtonHtml(data, item, state)}</div>${filesHtml(data, item, state)}${aboutHtml(node, data, data.about)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -345,7 +372,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
       `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
       `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
-      `<td class="sb-bp-wide">${priority ? `<span class="sb-bp-line"><span class="sb-bp-mark sb-bp-${priority}">${iconSvg(`priority-${priority}`, 14)}</span>${PRIORITY_NAMES[priority]}</span>` : ''}</td>` +
+      `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
       `</tr>` +
       (open ? rows(node, depth + 1) + (files.length > 0 ? fileParts(marks, item!, state) : []).map((part) => `<tr class="sb-bp-file-row"><td><div class="sb-bp-item" style="--sb-depth:${depth}">${part}</div></td><td></td><td class="sb-bp-wide"></td><td class="sb-bp-wide"></td></tr>`).join('') : '')
@@ -653,11 +680,12 @@ export function createBoardPage(
     if (newTab) return newTab();
     const hit = event.target as Element;
     // A press on the empty space of a parent row counts for its arrow.
-    const el = hit.closest('[data-bp-open],[data-bp-file],[data-bp-all-files],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
+    const el = hit.closest('[data-bp-open],[data-bp-file],[data-bp-all-files],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
       hit.closest('.sb-bp-row-head, .sb-bp-list tbody tr')?.querySelector('.sb-bp-twist:not(:disabled)');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
     const visuals = el.getAttribute('data-bp-visuals');
+    const preview = el.getAttribute('data-bp-preview');
     const scope = el.getAttribute('data-bp-scope');
     const more = el.getAttribute('data-bp-more');
     const view = SPEC_VIEWS.find((v) => v === el.getAttribute('data-bp-view'));
@@ -683,6 +711,8 @@ export function createBoardPage(
       host.openFile(item.path, item.heading);
     } else if (visuals !== null) {
       host.openVisuals(visuals);
+    } else if (preview !== null) {
+      host.openPreview?.(preview);
     } else if (scope !== null) {
       host.openScope(scope);
     } else if (view) {

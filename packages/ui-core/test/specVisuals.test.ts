@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findSpecVisuals, visualsMarkdown } from '../src/markdown/specVisuals.ts';
+import { findSpecVisuals, visualsMarkdown, wireframesMarkdown } from '../src/markdown/specVisuals.ts';
 
 const SCREEN = ['```', '+----------------------+', '| Book a room          |', '| [ Date ]  [ Time ]   |', '| ( ) Small ( ) Large  |', '| [ Save ]  [ Cancel ] |', '+----------------------+', '```'].join('\n');
 const find = (md: string) => findSpecVisuals(md, 'epics/rooms/us-1.md');
@@ -38,4 +38,21 @@ test('other links, web links, code and normal code blocks do not count', () => {
     '```\nnpm install\n```',
     '```\n[x](never-closed.html)',
   ].join('\n')), []);
+});
+
+test('a linked Markdown file counts once if it has ASCII wireframes', () => {
+  const files: Record<string, string> = {
+    'epics/rooms/wireframes/wf-1.md': `# Screens\n\n## Desktop\n\n${SCREEN}\n\n## Mobile\n\n${SCREEN}\n`,
+    'epics/rooms/one.md': `# One\n\n${SCREEN}\n`,
+    'epics/rooms/design.md': '## Flow\n\n```mermaid\ngraph TD; A-->B\n```\n',
+  };
+  const text = '- ASCII wireframe: [wf-1.md](wireframes/wf-1.md)\n| 2 | [again](wireframes/wf-1.md) |\n[One](one.md) [Design](design.md) [Gone](gone.md) [Self](us-1.md#x)';
+  const found = findSpecVisuals(text, 'epics/rooms/us-1.md', (path) => wireframesMarkdown(files[path] ?? SCREEN.slice(0, 3), path));
+  assert.deepEqual(found.map((v) => [v.name, v.path, v.shown, v.line]), [
+    ['wf-1.md', 'epics/rooms/wireframes/wf-1.md', false, 1],
+    ['One', 'epics/rooms/one.md', false, 3],
+  ]);
+  assert.equal(found[0].source, `#### Desktop\n\n${SCREEN}\n\n#### Mobile\n\n${SCREEN}`);
+  assert.equal(found[1].source, SCREEN);
+  assert.deepEqual(find(text), [], 'without the files, links to Markdown do not count');
 });

@@ -218,6 +218,7 @@ import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading 
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
+import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
 import { createSpecSource } from '../specSource.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders, specFiles, type SpecFiles } from './specTree.ts';
@@ -309,7 +310,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
-import { findSpecVisuals, visualsMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
+import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
 import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
@@ -1253,6 +1254,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return boardChanges;
   }
 
+  /** The summary and metadata of the item on the board. Null for a group, a folder, a table row, or an item without text. */
+  function boardAbout(): { summary: string; facts: SpecFact[] } | null {
+    const item = boardModel?.items.get(boardScope);
+    if (!item?.path || item.row || boardDeleted.includes(item)) return null;
+    const text = specSource?.textOf(item.path) ?? '';
+    const own = item.heading === null ? text : headingSections(text).get(item.heading) ?? '';
+    // A heading alone says nothing more than the title.
+    if (!own.replace(/^\s*#.*/, '').trim()) return null;
+    const inside = new Set<string>();
+    for (const other of boardModel!.items.values()) {
+      if (other.path === item.path && other !== item && other.heading !== null && !other.row) inside.add(other.heading);
+    }
+    // The fields of a file are about the whole file, not about an item inside it.
+    return { summary: specSummary(own, inside), facts: item.heading === null ? specFacts(own) : [] };
+  }
+
   /** Reads the times only while the board uses them. Calls during a read lead to one more read. */
   async function refreshBoardTimes() {
     boardTimesStale = true;
@@ -1300,7 +1317,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes : undefined, view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), widths: settings.tableColWidths?.[BOARD_WIDTHS] };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes : undefined, view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(), widths: settings.tableColWidths?.[BOARD_WIDTHS] };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1320,6 +1337,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             if (!visuals || !path) return;
             linkController.preview(path, visualsMarkdown(visuals), () => docEl.querySelector(`[data-bp-visuals="${CSS.escape(key)}"]`));
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
+          },
+          openPreview: (key) => {
+            const item = boardModel?.items.get(key);
+            if (item?.path) linkController.previewSection(item.path, item.heading, () => docEl.querySelector(`[data-bp-preview="${CSS.escape(key)}"]`));
           },
           openScope: openBoardView,
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
@@ -1399,6 +1420,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const visuals = new Map<string, SpecVisual[]>();
       /** Items inside one file share its sections. */
       const sections = new Map<string, Map<string, string>>();
+      /** The wireframes of linked Markdown files. Another spec shows its own on its own card. */
+      const wireframes = new Map<string, string>(items.map(({ path }) => [path ?? '', '']));
+      const linkedWireframes = (path: string): string => {
+        let found = wireframes.get(path);
+        if (found === undefined) wireframes.set(path, (found = wireframesMarkdown(specSource.textOf(path) ?? '', path)));
+        return found;
+      };
       for (const { key, path, heading, row } of items) {
         // A table row has no section of its own.
         if (!path || row) continue;
@@ -1408,7 +1436,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (!found) sections.set(path, (found = headingSections(text)));
           text = found.get(heading) ?? '';
         }
-        const found = findSpecVisuals(text, path);
+        const found = findSpecVisuals(text, path, linkedWireframes);
         if (found.length > 0) visuals.set(key, found);
       }
       boardVisuals = visuals;
@@ -4501,14 +4529,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     breadcrumbsEl.hidden = path.length === 0;
     document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(path.length > 0)}px`;
     breadcrumbsInnerEl.innerHTML = path
-      .map(({ scope, title }, idx, all) => {
+      .map(({ scope, title, level }, idx, all) => {
         const isLast = idx === all.length - 1;
         const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
         const cls = `sb-breadcrumb-item${isLast ? ' is-current' : ''}`;
         const current = isLast ? ' aria-current="page"' : '';
+        const name = level ? level[0].toUpperCase() + level.slice(1) : '';
+        const icon = level
+          ? `<span class="sb-breadcrumb-level" data-spec-tone="${level}" title="${name}">${iconSvg(`spec-${level}`, 14)}<span class="sb-sr-only">${name}: </span></span>`
+          : '';
+        const label = `${icon}<span class="sb-breadcrumb-label">${escapeHtml(title)}</span>`;
         return sep + (scope === null
-          ? `<span class="${cls}" title="${escapeHtml(title)}"${current}>${escapeHtml(title)}</span>`
-          : `<button type="button" class="${cls}" data-spec-scope="${escapeHtml(scope)}" title="Open the board of ${escapeHtml(title)}"${current}>${escapeHtml(title)}</button>`);
+          ? `<span class="${cls}" title="${escapeHtml(title)}"${current}>${label}</span>`
+          : `<button type="button" class="${cls}" data-spec-scope="${escapeHtml(scope)}" title="Open the board of ${escapeHtml(title)}"${current}>${label}</button>`);
       })
       .join('');
   }
@@ -5910,7 +5943,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             return false;
           }
           if (dlg?.querySelector('.sb-link-modal-backdrop')) {
-            linkController.closeAll();
+            linkController.closeAll(true);
             return false;
           }
           const openPopover = dlg?.querySelector('.sb-link-popover') as HTMLElement | null;

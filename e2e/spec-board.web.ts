@@ -274,16 +274,17 @@ test.describe('@web spec board', () => {
     const wireframe = '```\n+----------------------+\n| Book a room          |\n| [ Date ]  [ Time ]   |\n| [ Save ]  [ Cancel ] |\n+----------------------+\n```\n';
     await openFolder(page, {
       ...SPECS,
-      'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\n## Booking screen\n\n${wireframe}\n[Month page](../pages/month.html)\n`,
+      'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\n## Booking screen\n\n${wireframe}\n[Month page](../pages/month.html)\n\n- ASCII wireframe: [wf-day.md](wireframes/wf-day.md)\n- [Story 1](us-1.us.md)\n`,
+      'user-stories/wireframes/wf-day.md': `# Day view\n\n${wireframe}`,
       'pages/month.html': '<!doctype html><h1>Month page</h1>',
     });
     await allSpecs(page).click();
     await page.getByLabel('Sort by').selectOption('id');
     const card = (title: string) => page.locator('.sb-bp-card', { hasText: title });
-    await card('Cancel a booking 2').first().getByRole('button', { name: 'Show 2 visuals' }).click();
+    await card('Cancel a booking 2').first().getByRole('button', { name: 'Show 3 visuals' }).click();
     const sheet = page.getByRole('dialog');
-    await expect(sheet.locator('h3')).toHaveText(['Booking screen', 'Month page']);
-    await expect(sheet.locator('.sb-wireframe-preview svg')).toBeVisible();
+    await expect(sheet.locator('h3')).toHaveText(['Booking screen', 'Month page', 'wf-day.md']);
+    await expect(sheet.locator('.sb-wireframe-preview svg')).toHaveCount(2);
     await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
     await page.keyboard.press('Escape');
     await expect(page.locator('.sb-bp')).toBeVisible();
@@ -355,7 +356,16 @@ test.describe('@web spec board', () => {
     await name.click();
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
     const path = page.getByRole('navigation', { name: 'Spec path' });
-    await expect(path.locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'Room booking', 'See free rooms 1']);
+    await expect(path.locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'Epic: Room booking', 'Story: See free rooms 1']);
+    // Each icon is centered on its label.
+    const offsets = await path.locator('.sb-breadcrumb-level svg').evaluateAll((icons) =>
+      icons.map((icon) => {
+        const middle = (el: Element) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+        return Math.abs(middle(icon) - middle(icon.closest('.sb-breadcrumb-item')!.querySelector('.sb-breadcrumb-label')!));
+      })
+    );
+    expect(offsets).toHaveLength(2);
+    expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
     const bar = (await path.boundingBox())!;
     expect((await page.locator('#sb-doc').boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     // The side panel starts beside the bar, at the toolbar, and ends at the bottom of the window.
@@ -380,6 +390,60 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
+  });
+
+  test('the summary of an epic, and its whole text in the preview sheet', async ({ page }) => {
+    await openFolder(page, {
+      ...SPECS,
+      'docs/backlog.md': '# Backlog\n\n## Epic 7: Parking\n\nDrivers find a free space.\n\n### Story 7.1: See spaces\n\nText of the story.\n\n## Epic 8: Lunch\n\nOrder food.\n\n### Story 8.1: Menu\n\nMore.\n',
+    });
+    const about = page.locator('.sb-bp-about');
+    await page.locator('[data-spec-key="epics/room-booking/room-booking.epic.md"]').click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    // Only a heading below the fields, so there is a button but no summary.
+    await expect(about.locator('.sb-bp-summary')).toHaveCount(0);
+    await expect(about).toHaveCount(1);
+
+    await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
+    await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
+    const button = about.getByRole('button', { name: 'Read full spec' });
+    await button.click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toContainText('Text of the story.');
+    await expect(sheet).not.toContainText('Order food.');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await allSpecs(page).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await expect(about).toHaveCount(0);
+  });
+
+  test('a click on a spec goes into its folder in the file list', async ({ page }) => {
+    await openFolder(page, SPECS);
+    const files = page.locator('.sb-tree').first();
+    const folder = files.locator('.sb-fb-drill-current');
+    const epic = page.locator('[data-spec-key="epics/room-booking/room-booking.epic.md"]');
+    // The arrow only opens the branch.
+    await epic.locator('.sb-tree-chevron').click();
+    const story = page.locator('[data-spec-key="user-stories/us-1.us.md"]');
+    await expect(story).toBeVisible();
+    await expect(files.locator('[data-toggle-dir="epics"]')).toBeVisible();
+
+    await epic.click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await expect(folder).toHaveText('room-booking');
+    await expect(files.locator('[data-open-path="epics/room-booking/room-booking.epic.md"]')).toBeVisible();
+    await story.click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
+    await expect(folder).toHaveText('user-stories');
+    await expect(files.locator('[data-open-path="user-stories/us-1.us.md"]')).toBeInViewport();
+    // "All specs" has no folder, so the file list stays.
+    await allSpecs(page).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await expect(folder).toHaveText('user-stories');
+    await files.locator('[data-drill-back]').click();
+    await expect(folder).toHaveText('room-booking');
   });
 
   test('outline dots: the place on screen, the list over the text, and the keyboard', async ({ page }) => {
@@ -467,7 +531,8 @@ test.describe('@web spec board', () => {
     await outline.getByRole('button', { name: 'Heading 59' }).click();
     await page.mouse.move(400, 400);
     await expect(outline.locator('.sb-dots-rail')).toHaveAttribute('aria-expanded', 'false');
-    await list.evaluate((el) => { el.scrollTop = 0; });
+    // The list is hidden now, so a search by role needs to include hidden elements.
+    await outline.getByRole('list', { includeHidden: true }).evaluate((el) => { el.scrollTop = 0; });
     await outline.locator('.sb-dots-rail').hover();
     await expect(outline.locator('[aria-current="location"]')).toBeInViewport({ ratio: 1 });
   });

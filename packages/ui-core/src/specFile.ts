@@ -158,7 +158,7 @@ const BOX_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?:\s|$)/;
 const AS_A_RE = /\bas an?\b[^.!?]{1,200}?\bI want\b/i;
 
 /** Removes HTML comments. A comment without an end stays. */
-function stripComments(text: string): string {
+export function stripComments(text: string): string {
   let out = '';
   let from = 0;
   for (;;) {

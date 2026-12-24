@@ -42,6 +42,8 @@ export interface LinkActionController {
    * the sheet closes, if the page was drawn again in the meantime.
    */
   preview: (path: string, excerpt?: string, findOpener?: () => HTMLElement | null) => void;
+  /** Opens the sheet for a Markdown file, or for the section of one heading. */
+  previewSection: (path: string, headingSlug: string | null, findOpener?: () => HTMLElement | null) => void;
   /** `restoreFocus`: the user closed it and stays on the page. */
   closeAll: (restoreFocus?: boolean) => void;
 }
@@ -762,6 +764,10 @@ export function createLinkActionController(
       }
       findModalOpener = findOpener;
       void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined || /\.(md|markdown)$/i.test(path), excerpt });
+    },
+    previewSection: (path, headingSlug, findOpener) => {
+      findModalOpener = findOpener;
+      void openModal({ rawHref: path, targetPath: path, headingSlug, isSameFile: false, isExternal: false, isMarkdown: true });
     },
     closeAll,
   };
