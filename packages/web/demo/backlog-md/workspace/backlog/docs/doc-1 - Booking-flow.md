@@ -2,6 +2,7 @@
 id: doc-1
 title: Booking flow
 type: guide
+created_date: '2026-10-06'
 ---
 
 ```mermaid
