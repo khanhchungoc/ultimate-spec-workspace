@@ -1,9 +1,9 @@
 # Plan: Better spec detection and a permanent Specs section
 
-Status: ready for review. No app code has changed.
+Status: phases 1 to 5 are built. Phase 6 (YAML, TOML, and JSON status files) is not built.
 
 - **Evidence:** [spec-board-detection-scenarios.md](spec-board-detection-scenarios.md) has the 32 tested layouts. This plan uses its numbers, such as A3 and B1.
-- **Current rules and design:** [spec-board-spec.md](spec-board-spec.md). If the two files disagree, this plan is newer.
+- **Current rules and design:** [spec-board-spec.md](spec-board-spec.md). If the two files disagree, the design file is newer.
 
 ## Goal
 
