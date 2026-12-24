@@ -5,7 +5,7 @@
  */
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { columnOf, folderLevel, type SpecItem, type SpecLevel } from '../specBoard.ts';
+import { columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
 import { ALL_SPECS, matchesSpec, type SpecModel, type SpecNode } from '../specView.ts';
 import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, type IconName } from './icons.ts';
 import { baseName, parentDir } from './fileManage.ts';
@@ -40,6 +40,10 @@ const STATES = {
 
 const levelIcon = (level: SpecLevel): SpecRow['icon'] => ({ name: `spec-${level}`, tone: level, label: LEVEL_LABEL[level] });
 
+/** A story shows its state, all other items show their level. */
+export const specItemIcon = (item: SpecItem, statuses: StatusSetup): SpecRow['icon'] =>
+  item.level === 'story' ? STATES[columnOf(item.status, statuses) ?? 'none'] : levelIcon(item.level);
+
 /**
  * A row's path is the path of its parent row plus its own part. Opening, closing, the filter and
  * the saved open folders then work as they do for folders.
@@ -62,9 +66,7 @@ export function buildSpecTree(model: SpecModel): SpecTreeNode[] {
         target: item ? { path: item.path ?? item.key, isDir: item.path === null } : null,
         icon: !item
           ? { name: node.key === ALL_SPECS ? 'blocks' : 'minus', tone: 'group', label: '' }
-          : isStory
-            ? STATES[columnOf(item.status, model.statuses) ?? 'none']
-            : levelIcon(item.level),
+          : specItemIcon(item, model.statuses),
         count: isStory || node.stories.length === 0 ? '' : `${node.closed}/${node.stories.length}`,
         title: item ? [item.id, item.title, item.status].filter(Boolean).join(' · ') : '',
       },
@@ -115,22 +117,34 @@ export const specCountHtml = (spec: SpecRow): string =>
 
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
+/** The folder named after each item, such as the folder of an epic with its file inside. */
+export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
+  const folders = new Map<string, SpecItem>();
+  for (const item of items) {
+    const { key, path, id } = item;
+    if (!path) {
+      folders.set(key, item);
+      continue;
+    }
+    const folder = parentDir(key);
+    const name = plain(baseName(folder));
+    const stem = plain(baseName(path).split('.')[0]);
+    const named = name && (stem.startsWith(name) || name.startsWith(stem) || (id !== '' && name.includes(plain(id))));
+    if (named && folderLevel(folder) === undefined && !folders.has(folder)) folders.set(folder, item);
+  }
+  return folders;
+}
+
 /**
  * Files and folders of the normal file list that get a spec icon: each item's file, the folder
  * named after an item, and group folders such as `epics`.
  */
-export function specIconLevels(items: Iterable<SpecItem>): Map<string, SpecLevel> {
+export function specIconLevels(items: readonly SpecItem[]): Map<string, SpecLevel> {
   const levels = new Map<string, SpecLevel>();
-  for (const { key, path, level, id } of items) {
+  for (const [folder, { level }] of specFolders(items)) levels.set(folder, level);
+  for (const { key, level } of items) {
     levels.set(key, level);
-    let folder = parentDir(key);
-    if (path) {
-      const name = plain(baseName(folder));
-      const stem = plain(baseName(path).split('.')[0]);
-      const named = name && (stem.startsWith(name) || name.startsWith(stem) || (id !== '' && name.includes(plain(id))));
-      if (named && folderLevel(folder) === undefined && !levels.has(folder)) levels.set(folder, level);
-    }
-    for (; folder; folder = parentDir(folder)) {
+    for (let folder = parentDir(key); folder; folder = parentDir(folder)) {
       if (folderLevel(folder) === level) {
         levels.set(folder, level);
         break;

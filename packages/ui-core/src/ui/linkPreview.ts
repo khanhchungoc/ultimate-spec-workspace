@@ -37,6 +37,8 @@ export interface LinkActionController {
   handleLinkAuxClick: (anchor: HTMLAnchorElement, event: MouseEvent) => boolean;
   /** Hover / right-click toolbar. Local links get all actions; web links only Edit Link. */
   showLinkToolbar: (anchor: HTMLAnchorElement, opts?: { hover?: boolean }) => void;
+  /** Opens the sheet for a file, or for some Markdown of it. */
+  preview: (path: string, excerpt?: string) => void;
   closeAll: () => void;
 }
 
@@ -57,7 +59,7 @@ async function loadRenderedPreview(
   parsed: ParsedLocalLink,
   callbacks: LinkPreviewCallbacks
 ): Promise<{ html: string; sourceMarkdown: string }> {
-  const rawMd = await callbacks.readFile(parsed.targetPath);
+  const rawMd = parsed.excerpt ?? (await callbacks.readFile(parsed.targetPath));
   if (!parsed.headingSlug) {
     return { html: callbacks.renderMarkdown(rawMd), sourceMarkdown: rawMd };
   }
@@ -740,6 +742,8 @@ export function createLinkActionController(
     handleLinkClick,
     handleLinkAuxClick,
     showLinkToolbar,
+    preview: (path, excerpt) =>
+      void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined, excerpt }),
     closeAll,
   };
 }

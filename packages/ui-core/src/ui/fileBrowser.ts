@@ -5,7 +5,9 @@ import {
   filterTreeByGitChanges,
   filterTreeBySearchQuery,
   formatCompactMtime,
-  gitStatusToMarkerKind,
+  fileChangeState,
+  isInGitRepo,
+  type FileChangeState,
   groupGitChangesByRepo,
   sortTreeNodes,
   unwrapRepoRootNodes,
@@ -15,7 +17,7 @@ import {
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
-import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
+import { attachFileManagement, parentDir, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
 import { extractAtxHeadings } from '../markdown/headings.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
@@ -214,11 +216,17 @@ export interface FileBrowserController {
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
   /** Record a batch of activity events with a single UI update and conditional tree refresh. */
+  /** Files that the app itself saved. Without paths, any file can have new text. */
+  noteRewrittenFiles?(paths?: readonly string[]): void;
   recordActivityBatch(
     events: readonly { path: string; kind: FileActivityKind }[],
     changedDirs: readonly string[]
   ): void;
   isUpdating(path: string): boolean;
+  /** The change that the file's row shows, for the same mark on the board. */
+  changeOf(path: string): FileChangeState | null;
+  /** The user saw the file without opening it, for example in the preview sheet. */
+  markSeen(path: string): void;
   setReviewState(state: FileBrowserReviewState): void;
   setIndexing?(active: boolean): void;
   setSpecState?(state: FileBrowserSpecState): void;
@@ -289,25 +297,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   el.setAttribute('role', 'region');
   el.setAttribute('aria-label', 'Workspace files');
   el.innerHTML = `
-    <div class="sb-fb-mode" role="group" aria-label="Sidebar content" hidden>
-      <button class="sb-fb-view-tab sb-fb-files-btn" type="button" aria-pressed="true">Files</button>
-      <button class="sb-fb-view-tab sb-fb-specs-btn" type="button" aria-pressed="false">Specs</button>
+    <div class="sb-seg sb-fb-mode" role="group" aria-label="Sidebar content" hidden>
+      <button class="sb-seg-btn sb-fb-files-btn" type="button" aria-pressed="true">Files</button>
+      <button class="sb-seg-btn sb-fb-specs-btn" type="button" aria-pressed="false">Specs</button>
     </div>
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
-      <div class="sb-fb-view-tabs" role="group" aria-label="File view filter" hidden>
-        <button class="sb-fb-view-tab sb-fb-all-btn" type="button" aria-pressed="true">All</button>
-        <button class="sb-fb-view-tab sb-fb-changes-btn" type="button" aria-pressed="false" title="Show only uncommitted changes"><span>Changes</span><span class="sb-fb-changes-count" data-zero="true">0</span></button>
+      <div class="sb-seg sb-fb-view-tabs" role="group" aria-label="File view filter" hidden>
+        <button class="sb-seg-btn sb-fb-all-btn" type="button" aria-pressed="true">All</button>
+        <button class="sb-seg-btn sb-fb-changes-btn" type="button" aria-pressed="false" title="Show only uncommitted changes"><span>Changes</span><span class="sb-fb-changes-count" data-zero="true">0</span></button>
       </div>
       <div class="sb-drawer-header-actions">
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('collapse-all', 14)}</button>
         <div class="sb-fb-more-wrap">
           <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
-          <div class="sb-fb-more-menu" role="menu" hidden>
-            <button class="sb-fb-more-item sb-fb-refresh" type="button" role="menuitem" title="Refresh files">${iconSvg('reopen', 14)}<span>Refresh</span></button>
-            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false" title="Single-line names">${iconSvg('minus', 14)}<span>Single-line</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
-            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem" title="Add folder to workspace">${iconSvg('folder-plus', 14)}<span>Add folder</span></button>
-            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}<span>Remove folder</span></button>
+          <div class="sb-menu sb-fb-more-menu" role="menu" hidden>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-refresh" type="button" role="menuitem" title="Refresh files">${iconSvg('reopen', 14)}<span>Refresh</span></button>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false" title="Single-line names">${iconSvg('minus', 14)}<span>Single-line</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem" title="Add folder to workspace">${iconSvg('folder-plus', 14)}<span>Add folder</span></button>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}<span>Remove folder</span></button>
           </div>
         </div>
       </div>
@@ -782,8 +790,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function isDirGitTracked(dirPath: string): boolean {
-    if (!gitInstalled || trackedGitRoots.length === 0) return false;
-    return trackedGitRoots.some((r) => r === '' || dirPath === r || dirPath.startsWith(`${r}/`));
+    return isInGitRepo(dirPath, { gitInstalled, trackedRoots: trackedGitRoots });
   }
 
   function conflictCount(): number {
@@ -859,6 +866,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     gitRepoGroups = groupGitChangesByRepo(gitChangesMap.values());
     syncChangesUi();
     if (changesOnly) {
+      host.onActivityChange?.();
       render();
       if (sortMode === 'updated') {
         refreshMtimesAndRender(false);
@@ -1115,10 +1123,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Row class and marker for a file-list row (file or folder). */
   function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string; kindKey: string } {
-    // Inside a git repo, git is the single source of truth for change dots (matches the Changes tab).
-    const gitOwned = isDirGitTracked(isDir ? path : path.slice(0, Math.max(path.lastIndexOf('/'), 0)));
     if (isDir) {
-      const activity = gitOwned ? null : fileActivity.stateUnder(path);
+      // Inside a git repo, git is the single source of truth for change dots (matches the Changes tab).
+      const activity = isDirGitTracked(path) ? null : fileActivity.stateUnder(path);
       if (gitDirSet.has(path)) {
         const marker = changeMarkerHtml(true, { updating: activity?.updating ?? false });
         return { ...marker, kindKey: 'folder' };
@@ -1126,20 +1133,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const marker = changeMarkerHtml(true, activity);
       return { ...marker, kindKey: marker.html ? 'folder' : '' };
     }
-    const activity = fileActivity.stateOf(path);
-    const gitChange = gitChangesMap.get(path);
-    if (gitChange) {
-      const kind = gitStatusToMarkerKind(gitChange.status);
-      const marker = changeMarkerHtml(false, {
-        kind,
-        updating: activity?.updating ?? false,
-      });
-      return { ...marker, kindKey: kind };
-    }
-    const shown = gitOwned && activity?.kind !== 'deleted' ? null : activity;
-    const marker = changeMarkerHtml(false, shown);
-    const kindKey = marker.html ? (activity?.kind ?? 'changed') : '';
-    return { ...marker, kindKey };
+    const change = changeOf(path);
+    return { ...changeMarkerHtml(false, change), kindKey: change?.kind ?? '' };
+  }
+
+  function changeOf(path: string): FileChangeState | null {
+    return fileChangeState(fileActivity.stateOf(path), gitChangesMap.get(path), isDirGitTracked(parentDir(path)));
   }
 
   /** Syncs activity markers in place on visible rows. */
@@ -2641,6 +2640,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }, 300);
   }
 
+  /** The app itself saved these files: only the specs need them. Without paths, the list reloads by itself. */
+  function noteRewrittenFiles(paths?: readonly string[]) {
+    if (paths) noteSpecChanges(paths.map((path) => ({ path, kind: 'changed' })));
+    else host.specs?.source.drop();
+  }
+
   function showSpecs() {
     specModel = buildSpecModel(specItems, specState.specStatuses);
     specTree = buildSpecTree(specModel);
@@ -3927,7 +3932,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     recordActivity,
     recordActivityBatch,
+    noteRewrittenFiles,
     isUpdating: (path) => fileActivity.isUpdating(path),
+    changeOf,
+    markSeen(path) {
+      fileActivity.markSeen(path);
+      updateActivityUi();
+    },
     setReviewState(state) {
       review = state;
       render();

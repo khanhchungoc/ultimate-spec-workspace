@@ -242,7 +242,7 @@ const ICON_PATHS: Record<IconName, string> = {
   locate:
     '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',
   'spec-initiative': '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
-  'spec-epic': '<path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/>',
+  'spec-epic': '<path d="M10.6 5.3a1.6 1.6 0 0 1 2.8 0l1.8 3.3a1.6 1.6 0 0 0 2.4.5l1.3-1a1.6 1.6 0 0 1 2.5 1.6l-1.5 7.7a2 2 0 0 1-2 1.6H6.1a2 2 0 0 1-2-1.6L2.6 9.7a1.6 1.6 0 0 1 2.5-1.6l1.3 1a1.6 1.6 0 0 0 2.4-.5z"/>',
   'spec-feature': '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5" fill="none"/><path d="m2 17 10 5 10-5" fill="none"/>',
   'spec-story': '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
   'state-open': '<circle cx="12" cy="12" r="9"/>',

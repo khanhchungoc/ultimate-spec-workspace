@@ -5,9 +5,9 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, buildSpecModel, columnCounts, matchesSpec, shortenIds, sortSpecs,
+  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, matchesSpec, shortenIds, sortSpecs,
 } from '../src/specView.ts';
-import { buildSpecTree, isSpecPath, specFilterScore, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
+import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
 const file = (path: string, fields: Record<string, string>): SpecFile => ({
   path,
@@ -46,10 +46,40 @@ test('items that miss a level sit in a group of that level', () => {
   assert.deepEqual(m.nodes.get(NO_INITIATIVE)!.children.map((n) => n.key), [epic.path, NO_EPIC]);
 });
 
+test('board rows: one level below the open item, finished ones later, stories without a parent last', () => {
+  const m = model(
+    epic, file('epics/done/done.epic.md', { id: 'EP-0', type: 'epic', title: 'Done epic' }),
+    file('features/f.feature.md', { id: 'FT-1', title: 'Calendar', 'epic-id': 'EP-1' }),
+    story(1, { 'epic-id': '', 'feature-id': 'FT-1' }), story(2), story(3, { 'epic-id': 'EP-0', status: 'Done' }), story(4, { 'epic-id': '' })
+  );
+  const rows = (key: string) => titles(boardRows(m, m.nodes.get(key)!, 'id'));
+  assert.deepEqual(rows(ALL_SPECS), ['Booking', 'Done epic', 'No parent found']);
+  assert.deepEqual(rows(epic.path), ['Calendar', 'No feature']);
+  assert.deepEqual(rows('features/f.feature.md'), []);
+  assert.deepEqual(rows(NO_PARENT), []);
+  // Grandparents: only the highest level makes rows.
+  const top = model(file('i/a.initiative.md', { id: 'IN-1', title: 'Growth' }), file('e.epic.md', { id: 'EP-1', title: 'Booking', 'initiative-id': 'IN-1' }), story(1));
+  assert.deepEqual(titles(boardRows(top, top.all, 'id')), ['Growth']);
+  // Without any epic, the board stays flat.
+  const loose = model(story(1, { 'epic-id': '' }));
+  assert.deepEqual(boardRows(loose, loose.all, 'id'), []);
+});
+
 test('same IDs stay separate items that know each other', () => {
   const m = model(file('x/a.us.md', { id: '001', title: 'A' }), file('y/a.us.md', { id: '001', title: 'B' }));
   assert.deepEqual(m.duplicates.get('x/a.us.md'), ['y/a.us.md']);
   assert.equal(m.all.stories.length, 2);
+});
+
+test('the same ID counts as a duplicate only inside one epic, also below its features', () => {
+  const at = (path: string, more: Record<string, string>) => file(path, { id: '001', title: path, ...more });
+  const m = model(
+    epic, file('epics/lib/lib.epic.md', { id: 'EP-2', type: 'epic', title: 'Library' }),
+    file('features/f.feature.md', { id: 'FT-1', title: 'Calendar', 'epic-id': 'EP-1' }),
+    at('stories/a.us.md', { 'epic-id': 'EP-1' }), at('stories/b.us.md', { 'feature-id': 'FT-1' }), at('stories/c.us.md', { 'epic-id': 'EP-2' })
+  );
+  assert.deepEqual(m.duplicates.get('stories/a.us.md'), ['stories/b.us.md']);
+  assert.equal(m.duplicates.has('stories/c.us.md'), false);
 });
 
 test('sorts by priority with the ID as second rule, and searches ID and title', () => {
@@ -82,6 +112,8 @@ test('spec icons cover the file, its own folder and the group folder, not other 
   assert.equal(levels.get('epics'), 'epic');
   assert.equal(levels.get('user-stories'), 'story');
   assert.equal(levels.has('user-stories/drafts'), false);
+  const folders = specFolders(detectSpecs([epic, file('user-stories/drafts/s1.us.md', { id: 'US-1' })]));
+  assert.deepEqual([...folders].map(([folder, found]) => [folder, found.key]), [['epics/booking', epic.path]]);
 });
 
 test('the source reads in batches, only what is new or changed', async () => {
@@ -126,4 +158,18 @@ test('a file that changes during a read is read again, and a failed read can be 
 test('the board is a special view', () => {
   assert.ok(isSpecialView(BOARD_VIEW_PATH));
   assert.ok(!isSpecialView('') && !isSpecialView('specs/a.md'));
+});
+
+test('deleted specs: only files that are gone, and not files that moved', () => {
+  const before = detectSpecs([epic, story(1), story(2), story(3), story(4)]);
+  const renamed = { ...story(2), path: 'done/other-name.us.md' };
+  const moved = { ...story(3, { title: 'New title' }), path: 'done/s3.us.md' };
+  const now = detectSpecs([epic, renamed, moved]);
+  const files = new Set([...now.map((item) => item.path!), 'stories/s4.us.md']);
+  // Story 4 still has its file, but it is no spec any more.
+  assert.deepEqual(titles(findDeletedSpecs(before, now, files)), ['Story 1']);
+  // The new place can arrive later than the delete.
+  const early = findDeletedSpecs(before, detectSpecs([epic]), new Set([epic.path, 'stories/s4.us.md']));
+  assert.deepEqual(titles(early), ['Story 1', 'Story 2', 'Story 3']);
+  assert.deepEqual(titles(findDeletedSpecs([...detectSpecs([epic]), ...early], now, files)), ['Story 1']);
 });

@@ -62,7 +62,7 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean, useFoc
 
   return (
     `<div class="sb-open-tab-row${activeClass}">` +
-    `<button type="button" class="sb-nav-menu-item sb-open-tab-btn" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(titleAttr)}"${currentAttr}${roleAttr}>` +
+    `<button type="button" class="sb-menu-item sb-nav-menu-item sb-open-tab-btn" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(titleAttr)}"${currentAttr}${roleAttr}>` +
     `${iconHtml}` +
     `<span class="sb-nav-menu-label">${escapeHtml(label)}</span>` +
     `${dirtyHtml}` +
@@ -232,7 +232,7 @@ export function attachOpenTabsMenu(
 
     const menu = doc.createElement('div');
     menu.id = menuId;
-    menu.className = 'sb-nav-menu sb-open-tabs-menu';
+    menu.className = 'sb-menu sb-nav-menu sb-open-tabs-menu';
     if (supportsPopover) {
       menu.setAttribute('popover', 'auto');
     }

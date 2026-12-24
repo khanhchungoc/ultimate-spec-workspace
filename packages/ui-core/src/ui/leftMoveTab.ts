@@ -50,20 +50,20 @@ function openMoveMenu(
   closeActiveMoveMenu();
 
   const menu = document.createElement('div');
-  menu.className = 'sb-move-menu';
+  menu.className = 'sb-menu sb-move-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', tabEl.getAttribute('aria-label') || 'Move item');
 
   const upBtn = document.createElement('button');
   upBtn.type = 'button';
-  upBtn.className = 'sb-move-menu-item';
+  upBtn.className = 'sb-menu-item';
   upBtn.setAttribute('role', 'menuitem');
   upBtn.innerHTML = `${iconSvg('arrow-up', 14)}<span>Move up</span>`;
   upBtn.disabled = !canUp;
 
   const downBtn = document.createElement('button');
   downBtn.type = 'button';
-  downBtn.className = 'sb-move-menu-item';
+  downBtn.className = 'sb-menu-item';
   downBtn.setAttribute('role', 'menuitem');
   downBtn.innerHTML = `${iconSvg('arrow-down', 14)}<span>Move down</span>`;
   downBtn.disabled = !canDown;

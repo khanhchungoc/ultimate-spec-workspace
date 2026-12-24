@@ -5,6 +5,8 @@ export interface ParsedLocalLink {
   isSameFile: boolean;
   isExternal: boolean;
   isMarkdown: boolean;
+  /** Show this Markdown, with links relative to `targetPath`, in place of the whole file. */
+  excerpt?: string;
 }
 
 export interface SlicedMarkdownResult {

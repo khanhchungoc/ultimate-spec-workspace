@@ -2,7 +2,7 @@ import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { TextHit } from './search.ts';
 import type { SpecFile, SpecFolderSetup, StatusSetup } from './specBoard.ts';
-import type { SpecSort } from './specView.ts';
+import type { SpecSort, SpecView } from './specView.ts';
 
 export interface FileTreeNode {
   name: string;
@@ -82,11 +82,12 @@ export interface UserSettings {
   splitRatio?: number;
   /** Whether the split file browser pane is collapsed. */
   splitCollapsed?: boolean;
-  /** Spec board, saved per workspace: sidebar mode, folder and status corrections, sort, item on the board ('' while a file is open). */
+  /** Spec board, saved per workspace: sidebar mode, folder and status corrections, sort, board or list, item on the board ('' while a file is open). */
   sidebarMode?: 'files' | 'specs';
   specFolders?: SpecFolderSetup;
   specStatuses?: StatusSetup;
   specSort?: SpecSort;
+  specView?: SpecView;
   specScope?: string;
 }
 
@@ -382,6 +383,11 @@ export interface StorageAdapter {
   ): () => void;
   /** Batched file activity events with parent directories affected by creations/deletions. */
   onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
+  /**
+   * The app itself saved these files, in this view or another one, so they are no outside changes.
+   * Without paths, a whole folder changed and any file can have new text.
+   */
+  onFilesRewritten?(callback: (paths?: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(
     callback: (
@@ -425,6 +431,16 @@ export interface StorageAdapter {
   onTreeChanged?(callback: () => void): () => void;
   /** Host requests releasing heavy off-screen/cached resources (e.g. for older background tabs). */
   onTrimMemory?(callback: () => void): () => void;
+  /**
+   * Host hid or showed this page's tab. VS Code hides a webview's frame, not its document, so
+   * `document.visibilityState` stays `visible` there and the page cannot tell by itself.
+   */
+  onTabVisibility?(callback: (visible: boolean) => void): () => void;
+  /**
+   * Host wants to unload this hidden page and load it again on return. The page saves its state and
+   * returns true, or returns false when something in it would not come back.
+   */
+  onUnloadRequest?(callback: () => boolean): () => void;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(dirPath?: string): Promise<void>;
   /** Version history (VS Code only). */

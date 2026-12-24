@@ -194,10 +194,10 @@ export function renderAccessHistoryPageHtml(
     `<button type="button" class="sb-btn sb-btn-icon sb-history-clear-btn" data-history-clear-btn aria-haspopup="menu" aria-expanded="${clearMenuOpen ? 'true' : 'false'}" title="Clear history" aria-label="Clear history"${hasEntries ? '' : ' disabled'}>` +
     `${iconSvg('trash', 15)}` +
     `</button>` +
-    `<div class="sb-history-clear-menu" role="menu" aria-label="Clear history range"${clearMenuOpen ? '' : ' hidden'}>` +
-    `<button type="button" class="sb-history-clear-option" role="menuitem" data-history-clear-range="hour">Last hour</button>` +
-    `<button type="button" class="sb-history-clear-option" role="menuitem" data-history-clear-range="today">Today</button>` +
-    `<button type="button" class="sb-history-clear-option is-danger" role="menuitem" data-history-clear-range="all">All time</button>` +
+    `<div class="sb-menu sb-history-clear-menu" role="menu" aria-label="Clear history range"${clearMenuOpen ? '' : ' hidden'}>` +
+    `<button type="button" class="sb-menu-item" role="menuitem" data-history-clear-range="hour">Last hour</button>` +
+    `<button type="button" class="sb-menu-item" role="menuitem" data-history-clear-range="today">Today</button>` +
+    `<button type="button" class="sb-menu-item is-danger" role="menuitem" data-history-clear-range="all">All time</button>` +
     `</div>` +
     `</div>` +
     `</div>` +

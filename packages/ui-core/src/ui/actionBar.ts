@@ -745,7 +745,7 @@ export function createActionBar(
   bar.hidden = true;
 
   const subPop = document.createElement('div');
-  subPop.className = 'sb-actionbar-popover';
+  subPop.className = 'sb-menu sb-actionbar-popover';
   subPop.hidden = true;
 
   const statusEl = document.createElement('p');

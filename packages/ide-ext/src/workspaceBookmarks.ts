@@ -20,6 +20,7 @@ export const WORKSPACE_BOOKMARK_KEYS = [
   'specFolders',
   'specStatuses',
   'specSort',
+  'specView',
   'specScope',
 ] as const;
 

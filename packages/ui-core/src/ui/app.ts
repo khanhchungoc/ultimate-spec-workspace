@@ -26,6 +26,8 @@ import type {
   GitSelectionCommitInfo,
   StorageAdapter,
   UserSettings,
+  GitSetupState,
+  GitWorkingChange,
 } from '../adapter.ts';
 import {
   addBookmark,
@@ -213,7 +215,8 @@ import { createNavigationHistory, type NavigationEntry } from './navigationHisto
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { createSpecSource } from '../specSource.ts';
-import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, type SpecModel } from '../specView.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
+import { specFolders } from './specTree.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
@@ -258,7 +261,7 @@ import {
 } from '../markdown/tableWidthKeys.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
 import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
-import { relativePath as relativeFilePath } from './fileManage.ts';
+import { parentDir, relativePath as relativeFilePath } from './fileManage.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
@@ -300,6 +303,8 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
+import { findSpecVisuals, visualsMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
+import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
@@ -739,15 +744,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
         <div class="sb-drawer-resizer" id="sb-drawer-resizer" aria-hidden="true"></div>
       </div>
-      <div class="sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
-        <div class="sb-more-menu-list">
-          <button class="sb-more-menu-item" id="sb-nav-reload" type="button" role="menuitem" title="Reload page" aria-label="Reload page">
+      <div class="sb-menu sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
+        <div>
+          <button class="sb-menu-item" id="sb-nav-reload" type="button" role="menuitem" title="Reload page" aria-label="Reload page">
             ${iconSvg('refresh', 15)}
             <span>Reload</span>
           </button>
           ${
             adapter.capabilities.openInTextEditor && adapter.openSourceFile
-              ? `<button class="sb-more-menu-item" id="sb-open-default-viewer-btn" type="button" role="menuitem" title="Open this file in the default VS Code viewer" aria-label="Open in VS Code default viewer">
+              ? `<button class="sb-menu-item" id="sb-open-default-viewer-btn" type="button" role="menuitem" title="Open this file in the default VS Code viewer" aria-label="Open in VS Code default viewer">
             ${iconSvg('external', 15)}
             <span>Open in VS Code default viewer</span>
           </button>`
@@ -755,41 +760,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
           ${
             adapter.openExternal
-              ? `<button class="sb-more-menu-item" id="sb-open-native-app-btn" type="button" role="menuitem" title="Open this file in your default native app" aria-label="Open in Native App">
+              ? `<button class="sb-menu-item" id="sb-open-native-app-btn" type="button" role="menuitem" title="Open this file in your default native app" aria-label="Open in Native App">
             ${iconSvg('external', 15)}
             <span>Open in Native App</span>
           </button>`
               : ''
           }
-          <button class="sb-more-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
+          <button class="sb-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
             ${iconSvg('text', 15)}
             <span>Format JSON</span>
             <span class="sb-more-menu-hint" aria-hidden="true">Shift+Alt+F</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
+          <button class="sb-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
             ${iconSvg('code', 15)}
             <span>View raw</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
+          <button class="sb-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
             ${iconSvg('history', 15)}
             <span>History</span>
             <span class="sb-more-menu-hint" aria-hidden="true">Alt+H</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-export-html-btn" type="button" role="menuitem" title="Export Markdown as a standalone view-only interactive HTML review file">
+          <button class="sb-menu-item" id="sb-export-html-btn" type="button" role="menuitem" title="Export Markdown as a standalone view-only interactive HTML review file">
             ${iconSvg('external', 15)}
             <span>Export HTML</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-import-html-comments-btn" type="button" role="menuitem" title="Import review comments from a saved HTML review file">
+          <button class="sb-menu-item" id="sb-import-html-comments-btn" type="button" role="menuitem" title="Import review comments from a saved HTML review file">
             ${iconSvg('save', 15)}
             <span>Import HTML comments…</span>
           </button>
           <div class="sb-more-menu-item-wrap" id="sb-settings-submenu-wrap">
-            <button class="sb-more-menu-item" id="sb-settings-submenu-btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-submenu">
+            <button class="sb-menu-item" id="sb-settings-submenu-btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-submenu">
               ${iconSvg('settings', 15)}
               <span>Settings</span>
               <span class="sb-more-menu-hint" aria-hidden="true">${iconSvg('chevron-right', 14)}</span>
             </button>
-            <div class="sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
+            <div class="sb-menu sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
               <div style="display:flex;gap:6px;margin-bottom:10px;">
                 <button class="sb-btn" data-fs="small" type="button">S</button>
@@ -1142,7 +1147,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             settings = { ...settings, searchScope: scope };
             void adapter.saveSettings(settings);
           },
-          onSelect: (item) => handleAddressBarSelect(item),
+          onSelect: (item) => void handleAddressBarSelect(item),
           onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
           onCopyPath: (path) => {
             void adapter.copyToClipboard(path, path);
@@ -1173,6 +1178,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let boardItems: SpecItem[] | null = null;
   let boardStatuses = '';
   let boardFailed = false;
+  /** The same change marks as in the file list, by path. A new map only if a mark changed. */
+  let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
+  let boardVisuals: ReadonlyMap<string, readonly SpecVisual[]> = new Map();
+  /** Specs that were just deleted. They stay on the board for a moment, crossed out. */
+  let boardDeleted: SpecItem[] = [];
+  let deletedTimer: ReturnType<typeof setTimeout> | null = null;
   let boardSeq = 0;
   let boardTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1211,6 +1222,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveSpecSetting({ specScope: '' });
   }
 
+  function readBoardChanges(): typeof boardChanges {
+    const next = new Map<string, FileChangeState>();
+    const read = (path: string | null) => {
+      const change = path ? fileBrowser.changeOf(path) : null;
+      if (change) next.set(path!, change);
+    };
+    for (const { path } of boardItems ?? []) read(path);
+    for (const visuals of boardVisuals.values()) for (const { path } of visuals) read(path);
+    for (const { path } of boardDeleted) if (path) next.set(path, { kind: 'deleted', updating: false });
+    if (JSON.stringify([...next]) !== JSON.stringify([...boardChanges])) boardChanges = next;
+    return boardChanges;
+  }
+
   function renderBoardView() {
     addressBar.setBookmarked(false, false);
     addressBar.setPath('');
@@ -1222,7 +1246,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority' };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1232,8 +1256,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         {
           // Same tab, so that Back returns to the board.
           openFile: (path) => void loadFile(path),
+          openVisuals: (path) => {
+            const visuals = boardVisuals.get(path);
+            if (!visuals) return;
+            linkController.preview(path, visualsMarkdown(visuals));
+            for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
+          },
           openScope: openBoardView,
           onSortChange: (specSort) => saveSpecSetting({ specSort }),
+          onViewChange: (specView) => saveSpecSetting({ specView }),
         },
         savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
         {
@@ -1280,13 +1311,44 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const statuses = JSON.stringify(settings.specStatuses ?? null);
     if (items === boardItems && statuses === boardStatuses) return;
     const hadSpecs = Boolean(boardItems?.length);
+    const known = new Set(knownFiles);
+    const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
+    if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
+    boardDeleted = gone;
+    if (items !== boardItems) {
+      const visuals = new Map<string, SpecVisual[]>();
+      for (const { path } of items) {
+        const found = path ? findSpecVisuals(specSource.textOf(path) ?? '', path) : [];
+        if (found.length > 0) visuals.set(path!, found);
+      }
+      boardVisuals = visuals;
+    }
     boardItems = items;
     boardStatuses = statuses;
-    boardModel = buildSpecModel(items, settings.specStatuses);
+    boardModel = buildSpecModel([...items, ...boardDeleted], settings.specStatuses);
     boardFailed = false;
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
     updateNavUi();
+  }
+
+  /** Fades the deleted cards out, then draws the board without them. */
+  function scheduleDeletedOut() {
+    const DELETED_MS = 5000;
+    const FADE_MS = 400;
+    if (deletedTimer) clearTimeout(deletedTimer);
+    const fade = (on: boolean) => docEl.querySelector('.sb-bp')?.classList.toggle('is-clearing', on);
+    fade(false);
+    deletedTimer = setTimeout(() => {
+      fade(true);
+      deletedTimer = setTimeout(() => {
+        deletedTimer = null;
+        boardDeleted = [];
+        boardModel = buildSpecModel(boardItems ?? [], settings.specStatuses);
+        if (activePath === BOARD_VIEW_PATH) renderBoardView();
+        fade(false);
+      }, FADE_MS);
+    }, DELETED_MS);
   }
 
   /** New and deleted files also change the file list, which refreshes the specs by itself. */
@@ -1641,7 +1703,47 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadFile(clean, headingSlug);
   }
 
-  function handleAddressBarSelect(item: SuggestItem) {
+  /**
+   * A search result while the sidebar shows Specs, or on the board itself. Items above a story open
+   * their board. Stories and places in a file open in this tab, so Back returns to the board.
+   * False: the result opens as it does in Files mode.
+   */
+  async function openSearchResultInSpecs(item: SuggestItem): Promise<boolean> {
+    if (!specSource || (activePath !== BOARD_VIEW_PATH && settings.sidebarMode !== 'specs')) return false;
+    const bm = item.group === 'bookmarks' ? (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
+    const resolved = bm && resolveBookmark(bm, workspaceRoot, knownPaths);
+    if (resolved?.status === 'missing') return false;
+    const path = resolved?.relPath ?? item.path;
+    const isDir = (bm?.kind ?? item.kind) === 'dir';
+    if (!isDir && !isSpecBrowserFile(path)) return false;
+    const slug = bm?.anchor?.headingSlug ?? item.headingSlug ?? null;
+    const inFile = !isDir && Boolean(slug || item.line || bm?.anchor);
+    // The open file: only scroll, as in Files mode.
+    if (inFile && path === activePath && !item.line) return false;
+    if (!inFile) {
+      const from = activeLoadSeq;
+      const items = await specSource
+        .load(knownFiles.filter(isMarkdownFile).sort(), settings.specFolders)
+        .catch((): SpecItem[] => []);
+      // The user opened something else in the meantime.
+      if (from !== activeLoadSeq) return true;
+      const spec = isDir ? specFolders(items).get(path) : items.find((found) => found.key === path);
+      if (!spec || (spec.level === 'story' && !spec.path)) return false;
+      if (bm) recordRecentBookmark(bm.id);
+      if (spec.level !== 'story') openBoardView(spec.key);
+      else if (spec.path !== activePath) void loadFile(spec.path!);
+      return true;
+    }
+    if (bm) {
+      recordRecentBookmark(bm.id);
+      pendingBlockAnchor = slug ? null : (bm.anchor ?? null);
+    }
+    void loadFile(path, slug, item.line ? { line: item.line } : undefined);
+    return true;
+  }
+
+  async function handleAddressBarSelect(item: SuggestItem) {
+    if (await openSearchResultInSpecs(item)) return;
     if (item.group === 'bookmarks') {
       const bm = (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
       if (bm) {
@@ -1756,7 +1858,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }).filter((g) => g.kind === 'text');
         }
       : undefined,
-    onSelect: (item) => handleAddressBarSelect(item),
+    onSelect: (item) => void handleAddressBarSelect(item),
     onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
     onOpenPath: (typedPath) => openTypedPath(typedPath),
     onFullSearch: (query, withinPath) => {
@@ -1795,6 +1897,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let treeStale = false;
   let lastTreeFetchMs = 0;
+  /** Set by hosts that hide the tab without hiding the document (VS Code). */
+  let tabHiddenByHost = false;
+  const isPageHidden = () => tabHiddenByHost || document.visibilityState === 'hidden';
   const refreshWorkspaceTree = async () => {
     const nodes = await adapter.listTree();
     lastTreeFetchMs = Date.now();
@@ -1817,11 +1922,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleTreeRefresh = () => {
       treeStale = true;
-      if (document.visibilityState === 'hidden') return;
+      if (isPageHidden()) return;
       if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
       treeRefreshTimer = setTimeout(() => {
         treeRefreshTimer = null;
-        if (document.visibilityState === 'hidden') return;
+        if (isPageHidden()) return;
         void refreshWorkspaceTree().catch(() => {});
       }, 300);
     };
@@ -1836,9 +1941,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       );
     };
     const noop = () => {};
+    // The host's sidebar has its own copy. This one is for the marks on the board.
+    let gitChanges = new Map<string, GitWorkingChange>();
+    let gitSetup: GitSetupState | null = null;
+    const applyGitChanges = (changes: readonly GitWorkingChange[]) => {
+      gitChanges = new Map(changes.map((c) => [c.path, c]));
+      updateFileActivityUi();
+    };
+    let gitAsked = false;
+    const askGit = () => {
+      if (gitAsked) return;
+      gitAsked = true;
+      adapter.git?.onStatusChanged?.(applyGitChanges);
+      void adapter.git?.getSetupState?.().then((state) => {
+        gitSetup = state;
+        updateFileActivityUi();
+      }).catch(noop);
+      void adapter.git?.getStatus?.().then(applyGitChanges).catch(noop);
+    };
     fileBrowser = {
       async reload() {
-        if (document.visibilityState === 'hidden') {
+        if (isPageHidden()) {
           treeStale = true;
           return;
         }
@@ -1876,6 +1999,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (events.length > 0) updateFileActivityUi();
       },
       isUpdating: (path) => activity.isUpdating(path),
+      changeOf(path) {
+        askGit(); // Only the board asks, so other pages do not run Git.
+        return fileChangeState(activity.stateOf(path), gitChanges.get(path), isInGitRepo(parentDir(path), gitSetup));
+      },
+      markSeen(path) {
+        activity.markSeen(path);
+        updateFileActivityUi();
+      },
       setReviewState: noop,
     };
   } else {
@@ -2187,6 +2318,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Header "Updating" badge for the open file (markers live in the file browser). */
   function updateFileActivityUi() {
     fileActivityEl.hidden = !activePath || !fileBrowser.isUpdating(activePath);
+    if (activeBoardPage && activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
   }
 
   function setFilepath(path: string) {
@@ -2439,6 +2571,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specFolders: s.specFolders ?? settings.specFolders,
       specStatuses: s.specStatuses ?? settings.specStatuses,
       specSort: s.specSort ?? settings.specSort,
+      specView: s.specView ?? settings.specView,
       specScope: s.specScope ?? settings.specScope,
     };
     fileBrowser.setSpecState?.(settings);
@@ -5875,7 +6008,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rowHandleBtn.style.display = 'none';
 
     const ctxMenu = document.createElement('div');
-    ctxMenu.className = 'sb-table-ctx-menu';
+    ctxMenu.className = 'sb-menu sb-table-ctx-menu';
     ctxMenu.setAttribute('role', 'menu');
     ctxMenu.style.display = 'none';
 
@@ -6290,14 +6423,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const { liveBlocks: menuLiveBlocks, liveIdx: menuLiveIdx } = resolveLiveTable();
       const moveTargets = !isSpotlight ? getSectionMoveTargets(menuLiveBlocks, menuLiveIdx) : null;
       const moveTableHtml = !isSpotlight
-        ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-up" ${moveTargets?.upAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="table-move-down" ${moveTargets?.downAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
+        ? `<button type="button" class="sb-menu-item" data-menu-act="table-move-up" ${moveTargets?.upAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="table-move-down" ${moveTargets?.downAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
         : '';
       const tableSectionHtml = `
-        <div class="sb-ctx-sep" role="separator"></div>
-        <button type="button" class="sb-ctx-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
+        <div class="sb-menu-sep" role="separator"></div>
+        <button type="button" class="sb-menu-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
         ${moveTableHtml}
-        <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
+        <button type="button" class="sb-menu-item is-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
       `;
 
       if (kind === 'row') {
@@ -6312,24 +6445,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const targetFreezeRows = Math.max(1, hi + 2);
         const freezeHtml =
           hi >= 0 && freezeRows !== targetFreezeRows
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${hi + 1}</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${hi + 1}</span></button>`
             : '';
         const unfreezeHtml =
           freezeRows > 1
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze rows</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="row-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze rows</span></button>`
             : '';
         ctxMenu.innerHTML = `
-          <button type="button" class="sb-ctx-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
+          <button type="button" class="sb-menu-item is-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
           ${tableSectionHtml}
         `;
       } else {
@@ -6343,27 +6476,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const targetFreezeCols = hi + 1;
         const freezeHtml =
           freezeCols !== targetFreezeCols
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="col-freeze">${iconSvg('pin', 14)}<span>Freeze up to col ${targetFreezeCols}</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="col-freeze">${iconSvg('pin', 14)}<span>Freeze up to col ${targetFreezeCols}</span></button>`
             : '';
         const unfreezeHtml =
           freezeCols > 1
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
             : '';
         const resetWidthsHtml = hasExplicitTableWidths(menuLiveBlocks, menuLiveIdx)
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
           : '';
         ctxMenu.innerHTML = `
-          <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="col-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="col-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
-          ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
-          <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
+          ${!isSpotlight ? `<button type="button" class="sb-menu-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
+          <button type="button" class="sb-menu-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           ${resetWidthsHtml}
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
+          <button type="button" class="sb-menu-item is-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
           ${tableSectionHtml}
         `;
       }
@@ -10027,6 +10160,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     hostEl.hidden = false;
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
+    const visuals = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath) : [];
+    if (visuals.length > 0) hostEl.appendChild(createVisualsBar(visuals));
+  }
+
+  /** The wireframes, diagrams and images of the open spec, by name. */
+  function createVisualsBar(visuals: readonly SpecVisual[]): HTMLElement {
+    const FIRST = 6;
+    const bar = document.createElement('nav');
+    bar.className = 'sb-visuals';
+    bar.setAttribute('aria-label', 'Visuals');
+    bar.innerHTML = `${iconSvg('image', 14)}<span>Visuals</span>`;
+    const addButton = (text: string, title: string, run: () => void) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = text;
+      button.title = title;
+      button.addEventListener('click', run);
+      bar.appendChild(button);
+      return button;
+    };
+    const addVisual = ({ name, line, path, shown }: SpecVisual) =>
+      addButton(name, shown ? 'Go to this place in the spec' : `Preview ${path}`, () => {
+        if (shown) return scrollToLine(line);
+        linkController.preview(path!);
+        fileBrowser.markSeen(path!);
+      });
+    visuals.slice(0, FIRST).forEach(addVisual);
+    if (visuals.length > FIRST) {
+      const more = addButton(`${visuals.length - FIRST} more`, 'Show all visuals', () => {
+        const [next] = visuals.slice(FIRST).map(addVisual);
+        more.remove();
+        next.focus();
+      });
+    }
+    return bar;
   }
 
   async function loadReviewedCopy(relPath: string): Promise<string | null> {
@@ -14066,6 +14234,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noteSpecChanges([path]);
     });
   }
+  adapter.onFilesRewritten?.((paths) => {
+    fileBrowser.noteRewrittenFiles?.(paths);
+    if (paths) noteSpecChanges(paths);
+    else specSource?.drop();
+  });
   adapter.onTreeChanged?.(() => {
     treeStale = true;
     void fileBrowser.reload();
@@ -14110,6 +14283,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specFolders: next.specFolders ?? settings.specFolders,
       specStatuses: next.specStatuses ?? settings.specStatuses,
       specSort: next.specSort ?? settings.specSort,
+      specView: next.specView ?? settings.specView,
       specScope: next.specScope ?? settings.specScope,
     };
     fileBrowser.setSpecState?.(settings);
@@ -14221,10 +14395,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function scheduleChangesStart() {
-    if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || changesStartHandle !== null || document.hidden) return;
+    if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || changesStartHandle !== null || isPageHidden()) return;
     const run = () => {
       changesStartHandle = null;
-      if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || document.hidden) return;
+      if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || isPageHidden()) return;
       changesStarted = true;
       changes.start();
     };
@@ -14303,6 +14477,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   docEl.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
   window.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
   adapter.onTrimMemory?.(hibernateCleanDiagrams);
+  adapter.onUnloadRequest?.(() => {
+    const isFile = Boolean(activePath) && activePath !== BOARD_VIEW_PATH;
+    if (!isFile || !viewStateReady || hasUnsavedEdits() || activeEditor || reviewMode || compareSession) return false;
+    flushReviewedCopySave();
+    void flushUndoHistorySave();
+    flushViewState();
+    return true;
+  });
   let idleHibernateTimer: ReturnType<typeof setTimeout> | null = null;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -14320,14 +14502,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         clearTimeout(idleHibernateTimer);
         idleHibernateTimer = null;
       }
-      if (changesStartRequested && !changesStarted) scheduleChangesStart();
-      // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
-      if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
-        void refreshWorkspaceTree().catch(() => {});
-      }
-      requestAnimationFrame(() => diffOverview.refresh());
-      void resyncActiveFileFromDisk();
+      catchUpAfterHidden();
     }
+  });
+  function catchUpAfterHidden() {
+    if (changesStartRequested && !changesStarted) scheduleChangesStart();
+    // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
+    if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
+      void refreshWorkspaceTree().catch(() => {});
+    }
+    requestAnimationFrame(() => diffOverview.refresh());
+    void resyncActiveFileFromDisk();
+  }
+  // Only background work stops here: an open block editor and mounted diagrams stay as they are, so
+  // switching tabs never closes an edit or redraws a diagram.
+  adapter.onTabVisibility?.((visible) => {
+    if (tabHiddenByHost === !visible) return;
+    tabHiddenByHost = !visible;
+    if (visible) catchUpAfterHidden();
+    else cancelPendingChangesStart();
   });
 
   // The reviewed copy of the open file changed (accepted in another tab, or links updated after a

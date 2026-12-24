@@ -1,6 +1,6 @@
 # Spec Board: initiatives, epics, features, and stories on one board
 
-Status: approved. Build steps 1 to 3 are done. The Overview and List tabs, the folder picker, and the column setup are not built yet, so the page shows the board without a tab bar. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
+Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
 ## Goal
 
@@ -64,15 +64,18 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 | Tab | Content |
 |---|---|
 | Overview | The number of stories in each column, one progress bar, the stories in progress with any blocker, the stories to check, and the progress of each child. It has no total for blocked stories. |
-| Board | One flat set of columns with all stories below the selected item |
+| Board | One set of columns with all stories below the selected item, in one row for each parent |
 | List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. **Expand all** and **Collapse all** act on the whole list. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
 
-- If a story belongs to a level below the selected item, its card names its direct parent.
+- **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
+- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow opens or closes the row.
+- **First state:** Only rows with a story in progress start open. Finished rows come after the others. A search opens the rows with a match and hides the others.
+- **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
 
 ### Large repos
 
-- Show 15 cards in each column first, then a small **Show more** text link with an arrow. The column title always shows the full count.
+- Show 15 cards in each column first, or 5 in a board row, then a small **Show more** text link with an arrow. The column title always shows the full count.
 - Show 8 rows in each Overview section first, with the same link.
 - Epics start closed in the sidebar and in the List tab.
 - The folder picker shows a folder with many story folders as one row with a count.
@@ -83,7 +86,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 | Question | Icon | Where |
 |---|---|---|
-| Which level is it? | A teal flag for an initiative, an orange crown for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
+| Which level is it? | A teal flag for an initiative, an orange crown with round points for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
 | What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the sidebar and the List tab. Progress bars use the same colors, with a lighter gray for Open. |
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
@@ -97,12 +100,15 @@ Each icon answers one question. If an icon only repeats what the user already kn
 ### Story card
 
 - The first line is the title. It is the only bold text.
-- The second line has the priority icon, the ID, and the direct parent. In the In progress column, the delivery stage is at the right end. This line never wraps. If space is short, shorten the parent name and show the full name on hover.
+- The second line has the priority icon and the ID. In the In progress column, the delivery stage is at the right end. This line never wraps.
 - A third line appears only for a problem: "Blocked by", **Check parent**, or an uncategorized status.
 - An icon without a word has a hint on hover and a text label for screen readers.
 - Show the exact status only if it is uncategorized, or if the story is in progress and has no delivery stage. The List tab always shows the exact status.
 - If parent clues disagree, the card shows **Check parent**. The hint explains which clue won and which clue disagreed.
-- If another story has the same ID, a small copy icon is next to the ID. The hint names the other folder.
+- If another story in the same epic has the same ID, a small copy icon is next to the ID. The hint names the other folder.
+- If the file is new or changed, the card has the same mark as the file list in its corner, and a border in the same color. The mark blinks while the file is still being written. In a Git repo, the mark stays until the commit. Outside Git, it goes when the user opens the file. Rows and the List view show the same mark for the file of the item, and a dot if something below it changed. The **Changes** view of the file list shows deleted files.
+- A deleted story stays on the board for five seconds, crossed out in red, and then fades out. It is in the counts until then. A click does nothing. A moved file is not deleted: it has the same file name, or the same ID and title, in another place.
+- **Visuals:** A picture icon with a count shows that the spec has wireframes, diagrams, or images. A click opens all of them in the preview sheet, each below its name. They are ASCII wireframes and Mermaid blocks in the text, and links to local HTML pages, diagram files, and images. The name is the link text, or the heading above a drawing in the text. If a linked file changed, the icon has its change mark. The web version does not see changes in linked files, because it checks only Markdown files. The List view and the page title of an item show the same icon. An open spec lists the same visuals at the top.
 - A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
 
 ### Dependencies
@@ -116,6 +122,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Any | Closed | Nothing |
 | Closed | Any | Nothing |
 
+- "Blocked by" is only a red stop sign and the IDs, such as "003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline. If the card is not visible, its board row gets the outline.
 - Each ID in "Blocked by" and "Depends on" is a link that opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
 - The link and the card are separate controls. Do not put one button inside another.
 - Read dependencies only from a clear field: `depends-on` or `blocked-by`, at the top level or under `metadata`.
@@ -139,6 +146,18 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - The sort applies to the cards in each column, the Overview sections, and the items below each parent in the List tab. Equal items use the ID order. The sidebar always uses the ID order.
 - Stories without a priority come last. Save the last sort option for each workspace.
 - If no story matches, the board says so and offers **Clear search**.
+
+### Search in the top bar
+
+While the sidebar shows Specs, or on the board, a result opens like this. In all other cases, the search does not change.
+
+| Result | Action |
+|---|---|
+| File or folder of an initiative, epic, or feature | Open its board or list in the same tab |
+| File or folder of a story | Open the story file in the same tab |
+| Heading or text match | Open the file at that place in the same tab |
+| Other file, or other folder | The same as in Files mode |
+| Bookmark | The rule for its target |
 
 ### Choose folders
 
@@ -254,7 +273,7 @@ The finished rules give the correct parent for all 102 stories. They also give t
 - **Settings:** Save the folder setup, the column setup, the sort option, and the sidebar mode per workspace, next to the workspace bookmarks. Do not save it in global settings.
 - **Folder tree:** Reuse the current file tree data for the folder picker.
 - **Scan range:** Read Markdown files in the whole workspace to find linked children outside the selected folder. Skip dependency and build folders, as the current scan does.
-- **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board.
+- **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board. Files that the app itself saves have their own event. If a whole folder changes, read all files again. A refresh keeps the scroll position, the focus, the search, and the open rows.
 - **Security:** Show titles, IDs, and statuses as plain text, never as HTML.
 - **Accessibility:** All controls work with the keyboard. Do not use color as the only sign of a status. Use the native dialog. The Specs tree and the List tab use normal buttons that announce their open or closed state.
 
@@ -276,7 +295,7 @@ The finished rules give the correct parent for all 102 stories. They also give t
 2. File reading for both hosts, settings, and the special view helper. **Done.**
 3. The Files / Specs switch, the Specs tree, the Board tab, search, sort, and live refresh. **Done.**
 4. Folder picker, column setup, and the file list menu item.
-5. Overview and List tabs, more browser tests, and README.
+5. List tab. **Done.** Overview tab, more browser tests, and README.
 
 ## Not in version 1
 

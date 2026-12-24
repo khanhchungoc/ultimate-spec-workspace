@@ -588,6 +588,43 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(saveBtn).toBeVisible();
   });
 
+  test('@viewer the board next to a host sidebar marks what Git reports as changed', async ({ page }) => {
+    // Adds stories, Git and the board to the demo host, which shows the file list outside the page as VS Code does.
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const setup = `
+        for (const n of [1, 2, 3]) files.set('stories/us-' + n + '.us.md', { modifiedAt: '2026-12-01T00:00:00Z', content: '---\\nid: US-' + n + '\\nstatus: Draft\\n---\\n# Story ' + n + (n === 3 ? '\\n\\n[Screen](../pages/screen.html)' : '') });
+        const git = window.__GIT__ = { asked: 0, listeners: [], openBoard: [] };
+        adapter.readMarkdownFiles = async (paths) => paths.map((path) => ({ path, text: files.get(path)?.content ?? '' }));
+        adapter.onOpenBoard = (cb) => git.openBoard.push(cb);
+        adapter.git.getSetupState = async () => ({ gitInstalled: true, dontAskAgain: true, trackedRoots: [''], untrackedFolders: [] });
+        adapter.git.getStatus = async () => { git.asked++; return [{ path: 'stories/us-1.us.md', status: 'untracked', staged: false }]; };
+        adapter.git.onStatusChanged = (cb) => git.listeners.push(cb);
+        mountSpecBrowser(editorHost, adapter);`;
+      const body = (await response.text()).replace('mountSpecBrowser(editorHost, adapter);', () => setup);
+      await route.fulfill({ response, body });
+    });
+    type Git = { asked: number; listeners: ((c: unknown[]) => void)[]; openBoard: ((scope: string) => void)[] };
+    await page.goto('/');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-doc h1`).first()).toBeVisible();
+    const git = <T>(run: (g: Git) => T) => page.evaluate(`(${run})(window.__GIT__)`) as Promise<T>;
+    expect(await git((g) => g.asked), 'a page without the board does not run Git').toBe(0);
+    await git((g) => g.openBoard.forEach((cb) => cb('')));
+    const marks = page.locator(`${HOST_SELECTOR} .sb-bp-card .sb-tree-change`);
+    await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card`)).toHaveCount(3);
+    await expect(marks).toHaveCount(1);
+    await expect(marks).toHaveAttribute('title', 'New file');
+    // A commit of the first story, then an edit of the second.
+    await git((g) => g.listeners.forEach((cb) => cb([{ path: 'stories/us-2.us.md', status: 'modified', staged: false }])));
+    await expect(marks).toHaveAttribute('title', 'Updated');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card[data-kind]`)).toContainText('US-2');
+    expect(await git((g) => g.asked)).toBe(1);
+    // A linked wireframe changed, but its story did not.
+    await git((g) => g.listeners.forEach((cb) => cb([{ path: 'pages/screen.html', status: 'modified', staged: false }])));
+    await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card[data-kind]`)).toHaveCount(0);
+    await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card`, { hasText: 'US-3' }).locator('.sb-bp-visuals .sb-tree-change')).toHaveAttribute('title', 'Updated');
+  });
+
   test('@viewer @editor a JSON file changed on disk during unsaved edits asks what to keep', async ({ page }) => {
     const jsonPath = 'specs/global.json';
     const original = '{\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4\n}\n';
@@ -657,5 +694,56 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await saveBtn.click();
     await expect(saveBtn).toBeHidden();
     await expect(banner).toHaveCount(0);
+  });
+
+  test('a tab hidden by the host stops reloading the file list and catches up once when shown', async ({ page }) => {
+    // The demo host with a VS Code-like tab: its own file list, and a way to hide the tab.
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const mount = 'mountSpecBrowser(editorHost, adapter);';
+      const source = await response.text();
+      expect(source).toContain(mount);
+      const body = source.replace(
+        mount,
+        `const listTree = adapter.listTree;
+        window.__TAB__ = { lists: 0, setVisible: null, treeChanged: () => treeChangedListeners.forEach((cb) => cb()) };
+        ${mount.replace(
+          'adapter',
+          `{ ...adapter,
+            capabilities: { ...adapter.capabilities, sidebarFileBrowser: true },
+            listTree: (...args) => { window.__TAB__.lists++; return listTree.apply(adapter, args); },
+            onTabVisibility: (cb) => { window.__TAB__.setVisible = cb; return () => {}; } }`
+        )}`
+      );
+      await route.fulfill({ response, body });
+    });
+    await page.goto('/');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-block`).first()).toBeVisible();
+
+    type Tab = { lists: number; setVisible(visible: boolean): void; treeChanged(): void };
+    const lists = () => page.evaluate(() => (window as unknown as { __TAB__: Tab }).__TAB__.lists);
+    const act = (step: 'hide' | 'show' | 'change') =>
+      page.evaluate((s) => {
+        const tab = (window as unknown as { __TAB__: Tab }).__TAB__;
+        if (s === 'change') tab.treeChanged();
+        else tab.setVisible(s === 'show');
+      }, step);
+
+    await expect.poll(lists).toBeGreaterThan(0);
+    await page.waitForTimeout(1000);
+    const start = await lists();
+    await act('change');
+    await expect.poll(lists).toBe(start + 1);
+
+    await act('hide');
+    await act('change');
+    await act('change');
+    await page.waitForTimeout(600);
+    expect(await lists()).toBe(start + 1);
+
+    await act('show');
+    await expect.poll(lists).toBe(start + 2);
+    await page.waitForTimeout(600);
+    expect(await lists()).toBe(start + 2);
   });
 });

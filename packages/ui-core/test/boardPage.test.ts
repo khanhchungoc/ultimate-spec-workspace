@@ -12,9 +12,9 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
   };
 }
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
-const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id' });
+const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', shown: {}, ...state });
+  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], rows: {}, ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -52,7 +52,8 @@ test('blocked line shows only for started stories, with one link each', () => {
   const base = [item('a.md'), item('b.md')];
   assert.equal(render(data([...base, item('c.md', { dependsOn: deps })])).includes('Blocked by'), false);
   const html = render(data([...base, item('c.md', { status: 'Doing', dependsOn: deps })]));
-  assert.ok(html.includes('Blocked by'));
+  assert.ok(html.includes('<span class="sb-sr-only">Blocked by </span>'), 'only the icon and the IDs are visible');
+  assert.ok(html.includes('title="Blocked by amd Title a.md"'));
   assert.equal(count(html, 'class="sb-bp-ref"'), 2);
 });
 
@@ -71,16 +72,44 @@ test('stage word is the current stage; without stages the exact status shows', (
   assert.ok(render(data([item('a.md', { status: 'Doing' })])).includes('<span>Doing</span>'));
 });
 
-test('parent name hides when it is the scope; Check parent names both clues', () => {
+test('new and changed files have the mark of the file list, and parents have a dot', () => {
+  const d = data([epic, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md')]);
+  assert.equal(render(d).includes('sb-tree-change'), false);
+  const changes = new Map([['a.md', { kind: 'created', updating: true }], ['b.md', { kind: 'changed', updating: false }]] as const);
+  const html = render({ ...d, changes }, { rows: { [epic.key]: true } });
+  assert.equal(count(html, 'class="sb-bp-card" data-kind='), 2);
+  assert.ok(html.includes('title="New file, updating now"'));
+  assert.ok(html.includes('title="Updated"'));
+  assert.equal(count(html, 'data-kind="folder"'), 1, 'only the row with the changed stories');
+  // A closed row still shows that something in it changed.
+  assert.equal(count(render({ ...d, changes }, { rows: { [epic.key]: false } }), 'data-kind="folder"'), 1);
+  // The epic file itself changed.
+  const own = render({ ...d, view: 'list', changes: new Map([[epic.key, { kind: 'changed', updating: false }]]) });
+  assert.ok(own.includes('title="Updated"'));
+  assert.equal(own.includes('data-kind="folder"'), false);
+});
+
+test('visuals: a count with the names, and the mark of a changed wireframe', () => {
+  const visual = (name: string, path: string | null) => ({ name, path, line: 1, shown: !path, source: '' });
+  const d = { ...data([epic, item('a.md', { parent: epic.key }), item('b.md')]), visuals: new Map([['a.md', [visual('Booking <b>', 'w.html'), visual('Flow', null)]]]) };
+  const html = render(d, { rows: { [epic.key]: true } });
+  assert.equal(count(html, 'data-bp-visuals='), 1);
+  assert.ok(html.includes('title="Show 2 visuals: Booking &lt;b&gt;, Flow"'));
+  const changed = render({ ...d, changes: new Map([['w.html', { kind: 'changed', updating: false }]]) }, { rows: { [epic.key]: true } });
+  assert.equal(count(changed, 'title="Updated"'), 1);
+  assert.equal(changed.includes('class="sb-bp-card" data-kind'), false, 'the story file did not change');
+  assert.equal(count(changed, 'data-kind="folder"'), 1);
+});
+
+test('Check parent names both clues; a scope with only stories has no rows', () => {
   const other = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
   const story = item('a.md', {
     parent: epic.key, parentReason: 'field', conflict: { parent: other.key, reason: 'folder' },
   });
-  const all = render(data([epic, other, story]));
-  assert.ok(all.includes('class="sb-bp-parent"'));
+  const all = render(data([epic, other, story]), { rows: { [epic.key]: true } });
   assert.ok(all.includes('Kept &quot;Book loans&quot; from a parent field in the file. But the folder names &quot;Author events&quot;.'));
   const own = render(data([epic, other, story], epic.key));
-  assert.equal(own.includes('class="sb-bp-parent"'), false);
+  assert.equal(own.includes('sb-bp-row'), false);
   assert.ok(own.includes(`data-bp-scope="${ALL_SPECS}"`));
 });
 
@@ -102,10 +131,59 @@ test('empty, loading and unknown-scope states', () => {
   const scoped = render(data([epic, story], epic.key), { query: 'zzz' });
   assert.ok(scoped.includes('Clear search') && scoped.includes('Search all specs'));
   assert.equal(render(data([story]), { query: 'zzz' }).includes('Search all specs'), false);
-  assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id' }).includes('Reading specs…'));
+  assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id', view: 'board' }).includes('Reading specs…'));
   assert.ok(render(data([])).includes('No specs found'));
   assert.ok(render(data([epic], epic.key)).includes('No stories yet'));
   assert.ok(render(data([story], 'gone.md')).includes('<span>All specs</span>'));
+});
+
+test('board rows: one per parent, open if work is in progress, with a link to the board of the parent', () => {
+  const later = item('empty.md', { level: 'epic', id: 'EP-9', title: 'Later' });
+  const events = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
+  const d = data([
+    epic, later, events,
+    item('a.md', { parent: epic.key, status: 'Doing' }), item('b.md', { parent: epic.key }),
+    item('c.md', { parent: events.key }), item('loose.md'),
+  ]);
+  const html = render(d);
+  assert.equal(count(html, 'class="sb-bp-row"'), 3, 'an epic without stories has no row');
+  assert.ok(html.includes('Title a.md') && html.includes('Title b.md'));
+  assert.equal(html.includes('Title c.md'), false);
+  assert.ok(html.includes(`data-bp-scope="${events.key}"`));
+  assert.ok(html.indexOf('Author events') < html.indexOf('No parent found'));
+  assert.equal(html.includes('sb-bp-parent'), false);
+  // A search opens the rows it finds and hides the others.
+  const found = render(d, { query: 'c.md', rows: { [events.key]: false } });
+  assert.ok(found.includes('Title c.md'));
+  assert.equal(count(found, 'class="sb-bp-row"'), 1);
+});
+
+test('list: closed at first, opens in place, and a search opens the way to its stories', () => {
+  const started = item('a.md', { parent: epic.key, status: 'Doing', priority: 'High', dependsOn: ['b.md'] });
+  const later = item('b.md', { parent: epic.key, dependsOn: ['c.md'] });
+  const empty = item('empty.md', { level: 'epic', id: 'EP-9', title: 'Later' });
+  const list = { ...data([epic, empty, started, later, item('c.md')]), view: 'list' as const };
+  const closed = render(list);
+  assert.ok(closed.includes('aria-expanded="false" aria-label="Items in Book loans"'));
+  assert.equal(closed.includes('Title a.md'), false);
+  assert.ok(closed.includes('No stories yet'));
+  const open = render(list, { expanded: [epic.key] });
+  assert.ok(open.includes('Title a.md') && open.includes('Doing') && open.includes('</span>High</span>'));
+  assert.ok(open.includes('Blocked by') && open.includes('Depends on'));
+  const found = render(list, { query: 'b.md' });
+  assert.ok(found.includes('Title b.md') && found.includes('Book loans'));
+  assert.equal(found.includes('Title a.md') || found.includes('Expand all') || found.includes('Later'), false);
+  // An item without stories still lists what is below it.
+  const initiative = item('i.md', { level: 'initiative', title: 'Grow' });
+  const noStories = data([initiative, { ...empty, parent: 'i.md' }], 'i.md');
+  assert.ok(render({ ...noStories, view: 'list' }).includes('Later'));
+  assert.ok(render(noStories).includes('No stories yet'));
+});
+
+test('list text is escaped', () => {
+  const evil = '"><img src=x onerror=1>';
+  const d = data([{ ...epic, title: evil }, item('a.md', { title: evil, id: evil, status: evil, parent: epic.key })]);
+  assert.equal(render({ ...d, view: 'list' }, { expanded: [epic.key] }).includes('<img'), false);
 });
 
 /** Only what the controller touches. */
@@ -132,13 +210,16 @@ function fakeContainer() {
 
 test('controller: search, open, more, sort, scope change', () => {
   const stories = Array.from({ length: 16 }, (_, i) => item(`s${i}.md`, { parent: epic.key }));
-  const d = data([epic, ...stories]);
+  const all = data([epic, ...stories]);
+  const d = { ...all, scope: epic.key };
   const dom = fakeContainer();
   const calls: string[] = [];
   const page = createBoardPage(dom.element as unknown as HTMLElement, d, {
     openFile: (path) => calls.push(`file ${path}`),
+    openVisuals: (path) => calls.push(`visuals ${path}`),
     openScope: (scope) => calls.push(`scope ${scope}`),
     onSortChange: (sort) => calls.push(`sort ${sort}`),
+    onViewChange: (view) => calls.push(`view ${view}`),
   }, { scrollTop: 40 });
   assert.equal(dom.element.scrollTop, 40);
   const shell = dom.element.innerHTML;
@@ -159,9 +240,36 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, scrollTop: 40 });
-  page.update({ ...d, scope: epic.key });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, scrollTop: 0 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
+  page.update(all);
+  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
+  // Board rows: a row without work in progress starts closed.
+  dom.type('input', 'query', '');
+  const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
+  assert.equal(cards(), 0);
+  dom.click({ 'data-bp-row': epic.key });
+  assert.equal(cards(), 5);
+  dom.click({ 'data-bp-more': `open ${epic.key}` });
+  assert.equal(cards(), 16);
+  dom.click({ 'data-bp-row': epic.key });
+  assert.equal(cards(), 0);
+
+  dom.click({ 'data-bp-view': 'list' });
+  dom.click({ 'data-bp-view': 'list' });
+  assert.equal(calls.at(-1), 'view list');
+  assert.equal(calls.filter((call) => call.startsWith('view')).length, 1);
+  page.update({ ...all, sort: 'title', view: 'list' });
+  dom.type('input', 'query', '');
+  const rows = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<tr');
+  assert.equal(rows(), 2, 'the header and one closed epic');
+  dom.click({ 'data-bp-toggle': epic.key });
+  assert.equal(rows(), 18);
+  dom.click({ 'data-bp-toggle': epic.key });
+  assert.equal(rows(), 2);
+  dom.click({ 'data-bp-expand': 'all' });
+  assert.deepEqual(page.getState().expanded, [epic.key]);
+  dom.click({ 'data-bp-expand': 'none' });
+  assert.equal(rows(), 2);
 
   page.destroy();
   assert.equal(dom.listeners.size, 0);
