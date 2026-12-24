@@ -431,6 +431,16 @@ export interface StorageAdapter {
   onTreeChanged?(callback: () => void): () => void;
   /** Host requests releasing heavy off-screen/cached resources (e.g. for older background tabs). */
   onTrimMemory?(callback: () => void): () => void;
+  /**
+   * Host hid or showed this page's tab. VS Code hides a webview's frame, not its document, so
+   * `document.visibilityState` stays `visible` there and the page cannot tell by itself.
+   */
+  onTabVisibility?(callback: (visible: boolean) => void): () => void;
+  /**
+   * Host wants to unload this hidden page and load it again on return. The page saves its state and
+   * returns true, or returns false when something in it would not come back.
+   */
+  onUnloadRequest?(callback: () => boolean): () => void;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(dirPath?: string): Promise<void>;
   /** Version history (VS Code only). */

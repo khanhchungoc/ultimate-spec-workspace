@@ -695,4 +695,55 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(saveBtn).toBeHidden();
     await expect(banner).toHaveCount(0);
   });
+
+  test('a tab hidden by the host stops reloading the file list and catches up once when shown', async ({ page }) => {
+    // The demo host with a VS Code-like tab: its own file list, and a way to hide the tab.
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const mount = 'mountSpecBrowser(editorHost, adapter);';
+      const source = await response.text();
+      expect(source).toContain(mount);
+      const body = source.replace(
+        mount,
+        `const listTree = adapter.listTree;
+        window.__TAB__ = { lists: 0, setVisible: null, treeChanged: () => treeChangedListeners.forEach((cb) => cb()) };
+        ${mount.replace(
+          'adapter',
+          `{ ...adapter,
+            capabilities: { ...adapter.capabilities, sidebarFileBrowser: true },
+            listTree: (...args) => { window.__TAB__.lists++; return listTree.apply(adapter, args); },
+            onTabVisibility: (cb) => { window.__TAB__.setVisible = cb; return () => {}; } }`
+        )}`
+      );
+      await route.fulfill({ response, body });
+    });
+    await page.goto('/');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-block`).first()).toBeVisible();
+
+    type Tab = { lists: number; setVisible(visible: boolean): void; treeChanged(): void };
+    const lists = () => page.evaluate(() => (window as unknown as { __TAB__: Tab }).__TAB__.lists);
+    const act = (step: 'hide' | 'show' | 'change') =>
+      page.evaluate((s) => {
+        const tab = (window as unknown as { __TAB__: Tab }).__TAB__;
+        if (s === 'change') tab.treeChanged();
+        else tab.setVisible(s === 'show');
+      }, step);
+
+    await expect.poll(lists).toBeGreaterThan(0);
+    await page.waitForTimeout(1000);
+    const start = await lists();
+    await act('change');
+    await expect.poll(lists).toBe(start + 1);
+
+    await act('hide');
+    await act('change');
+    await act('change');
+    await page.waitForTimeout(600);
+    expect(await lists()).toBe(start + 1);
+
+    await act('show');
+    await expect.poll(lists).toBe(start + 2);
+    await page.waitForTimeout(600);
+    expect(await lists()).toBe(start + 2);
+  });
 });
