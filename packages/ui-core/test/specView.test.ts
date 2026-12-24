@@ -197,11 +197,13 @@ test('the path above an open file: its parents, or what all items inside it shar
   assert.deepEqual(path(m, 'stories/s1.us.md'), ['All specs', 'Booking', 'Story 1']);
   assert.equal(specFilePath(m, 'stories/s1.us.md').at(-1)!.scope, null, 'a story has no board');
   assert.equal(specFilePath(m, epic.path).at(-1)!.scope, epic.path);
+  assert.deepEqual(specFilePath(m, 'stories/s1.us.md').map((entry) => entry.level), [null, 'epic', 'story']);
   assert.deepEqual(specFilePath(m, 'README.md'), []);
 
   const many = model({ path: 'docs/backlog.md', text: '# Backlog\n## Epic 1: Rooms\n### Story 1.1: A\n## Epic 2: Pay\n### Story 2.1: B\n' });
   assert.equal(many.items.size, 4);
   assert.deepEqual(path(many, 'docs/backlog.md'), ['All specs', 'backlog.md'], 'no single epic stands for the file');
+  assert.equal(specFilePath(many, 'docs/backlog.md').at(-1)!.level, null, 'a file with several items has no level');
 });
 
 test('a renamed or removed heading does not fade; a deleted file does', () => {

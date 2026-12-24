@@ -1,4 +1,4 @@
-/** Finds the pictures of a spec: wireframes and diagrams in its text, and the diagrams, pages and images it links to. */
+/** Finds the pictures of a spec: wireframes and diagrams in its text, and the wireframes, diagrams, pages and images it links to. */
 import { classifyDiagramEmbed, classifyDiagramFence } from '../diagrams/classifyDiagram.ts';
 import { classifyPreviewFile, getFileBasename } from '../previews/previewTypes.ts';
 import { isWireframeCodeBlock } from './asciiWireframe.ts';
@@ -11,6 +11,8 @@ export interface SpecVisual {
   line: number;
   /** Workspace path of a linked file. Null for a drawing in the text of the spec. */
   path: string | null;
+  /** An ASCII wireframe in the text of the spec. */
+  wireframe?: boolean;
   /** The page of the spec already shows it. A plain link does not. */
   shown: boolean;
   /** Markdown that shows it. */
@@ -23,7 +25,11 @@ const LINK_RE = /(!?)\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)[^)\n]*\)/g;
 const plain = (text: string): string =>
   text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').replace(/[*`[\]]/g, '').trim();
 
-export function findSpecVisuals(markdown: string, specPath: string): SpecVisual[] {
+/**
+ * `linkedWireframes` gives the Markdown of the wireframes in a linked Markdown file, or '' if it has none.
+ * Without it, links to Markdown files do not count.
+ */
+export function findSpecVisuals(markdown: string, specPath: string, linkedWireframes?: (path: string) => string): SpecVisual[] {
   const lines = markdown.split(/\r?\n/);
   const found: SpecVisual[] = [];
   const names = new Map<string, number>();
@@ -49,9 +55,10 @@ export function findSpecVisuals(markdown: string, specPath: string): SpecVisual[
       do i++; while (i < lines.length && !close.test(lines[i]));
       const code = lines.slice(start + 1, i).join('\n');
       // The page draws only blocks that are not inside a list.
-      if (fence[1].length <= 3 && (classifyDiagramFence(fence[3], code) || isWireframeCodeBlock(code, fence[3]))) {
+      const wireframe = !classifyDiagramFence(fence[3], code);
+      if (fence[1].length <= 3 && (!wireframe || isWireframeCodeBlock(code, fence[3]))) {
         const name = heading || (fence[3] && fence[3] !== 'text' ? 'Diagram' : 'Wireframe');
-        add({ name, line: start + 1, path: null, shown: true, source: lines.slice(start, i + 1).join('\n') });
+        add({ name, line: start + 1, path: null, wireframe, shown: true, source: lines.slice(start, i + 1).join('\n') });
       }
       continue;
     }
@@ -59,8 +66,15 @@ export function findSpecVisuals(markdown: string, specPath: string): SpecVisual[
     if (title) heading = plain(title[1]);
     for (const [, embed, label, rawTarget] of line.replace(/(`+)(?!`).*?\1/g, '').matchAll(LINK_RE)) {
       const target = rawTarget.replace(/^<|>$/g, '');
-      const { targetPath: path, isExternal } = parseLocalMarkdownLink(target.split('?')[0], specPath);
+      const { targetPath: path, isExternal, isMarkdown, isSameFile } = parseLocalMarkdownLink(target.split('?')[0], specPath);
       if (isExternal || !path || /^data:/i.test(target) || paths.has(path)) continue;
+      if (isMarkdown) {
+        const source = isSameFile ? '' : linkedWireframes?.(path);
+        if (!source) continue;
+        paths.add(path);
+        add({ name: plain(label) || getFileBasename(path), line: i + 1, path, shown: false, source });
+        continue;
+      }
       const isImage = classifyPreviewFile(path) === 'image';
       if (!isImage && !classifyDiagramEmbed(`![](${path.replace(/[()]/g, '')})`)) continue;
       paths.add(path);
@@ -70,6 +84,12 @@ export function findSpecVisuals(markdown: string, specPath: string): SpecVisual[
     }
   }
   return found;
+}
+
+/** The ASCII wireframes in the text of a Markdown file, each below its name if there are several. */
+export function wireframesMarkdown(markdown: string, path: string): string {
+  const found = findSpecVisuals(markdown, path).filter((visual) => visual.wireframe);
+  return found.length === 1 ? found[0].source : found.map(({ name, source }) => `#### ${name}\n\n${source}`).join('\n\n');
 }
 
 /** One page with all pictures, each below its name. */

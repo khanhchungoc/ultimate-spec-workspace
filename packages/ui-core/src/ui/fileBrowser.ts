@@ -2969,11 +2969,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     animateFolderCollapse(childrenOf(), () => renderSpecs());
   }
 
-  /** The arrow opens a branch. The rest of the row opens the item's board, or a story's file. */
+  /** Goes into the folder of a spec in the file list above. The view of changes and a filter stay on. */
+  function browseToSpec(path: string, isDir: boolean) {
+    const dir = isDir ? path : parentDir(path);
+    if (dir !== currentBrowseDir) navigateDrillDir(dir);
+    const row = isDir ? null : treeEl.querySelector<HTMLElement>(`[data-open-path="${CSS.escape(path)}"]`);
+    if (!row) return;
+    row.scrollIntoView?.({ block: 'nearest' });
+    pulseRevealedRow(row);
+  }
+
+  /** The arrow opens a branch. The rest of the row opens the item's board, or a story's file, and shows its folder. */
   function activateSpecRow(row: HTMLElement, rawTarget: HTMLElement) {
-    const { toggleDir, specKey, specPath, specStory, specHeading } = row.dataset;
-    if (toggleDir && rawTarget.closest('.sb-tree-chevron')) toggleSpecNode(toggleDir);
-    else if (specStory && specPath) activateFile(specPath, specHeading ?? null, { inBoardTab: true });
+    const { toggleDir, specKey, specPath, specDir, specStory, specHeading } = row.dataset;
+    if (toggleDir && rawTarget.closest('.sb-tree-chevron')) {
+      toggleSpecNode(toggleDir);
+      return;
+    }
+    if (specPath) browseToSpec(specPath, specDir !== undefined);
+    if (specStory && specPath) activateFile(specPath, specHeading ?? null, { inBoardTab: true });
     else {
       setBoardScope(specKey || ALL_SPECS);
       host.specs?.openBoard(specKey || ALL_SPECS);

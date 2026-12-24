@@ -309,7 +309,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
-import { findSpecVisuals, visualsMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
+import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
 import { fileChangeState, isInGitRepo, type FileChangeState } from './fileTreeFilter.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
@@ -1343,6 +1343,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const visuals = new Map<string, SpecVisual[]>();
       /** Items inside one file share its sections. */
       const sections = new Map<string, Map<string, string>>();
+      /** The wireframes of linked Markdown files. Another spec shows its own on its own card. */
+      const wireframes = new Map<string, string>(items.map(({ path }) => [path ?? '', '']));
+      const linkedWireframes = (path: string): string => {
+        let found = wireframes.get(path);
+        if (found === undefined) wireframes.set(path, (found = wireframesMarkdown(specSource.textOf(path) ?? '', path)));
+        return found;
+      };
       for (const { key, path, heading, row } of items) {
         // A table row has no section of its own.
         if (!path || row) continue;
@@ -1352,7 +1359,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (!found) sections.set(path, (found = headingSections(text)));
           text = found.get(heading) ?? '';
         }
-        const found = findSpecVisuals(text, path);
+        const found = findSpecVisuals(text, path, linkedWireframes);
         if (found.length > 0) visuals.set(key, found);
       }
       boardVisuals = visuals;
@@ -4445,14 +4452,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     breadcrumbsEl.hidden = path.length === 0;
     document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(path.length > 0)}px`;
     breadcrumbsInnerEl.innerHTML = path
-      .map(({ scope, title }, idx, all) => {
+      .map(({ scope, title, level }, idx, all) => {
         const isLast = idx === all.length - 1;
         const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
         const cls = `sb-breadcrumb-item${isLast ? ' is-current' : ''}`;
         const current = isLast ? ' aria-current="page"' : '';
+        const name = level ? level[0].toUpperCase() + level.slice(1) : '';
+        const icon = level
+          ? `<span class="sb-breadcrumb-level" data-spec-tone="${level}" title="${name}">${iconSvg(`spec-${level}`, 14)}<span class="sb-sr-only">${name}: </span></span>`
+          : '';
+        const label = `${icon}<span class="sb-breadcrumb-label">${escapeHtml(title)}</span>`;
         return sep + (scope === null
-          ? `<span class="${cls}" title="${escapeHtml(title)}"${current}>${escapeHtml(title)}</span>`
-          : `<button type="button" class="${cls}" data-spec-scope="${escapeHtml(scope)}" title="Open the board of ${escapeHtml(title)}"${current}>${escapeHtml(title)}</button>`);
+          ? `<span class="${cls}" title="${escapeHtml(title)}"${current}>${label}</span>`
+          : `<button type="button" class="${cls}" data-spec-scope="${escapeHtml(scope)}" title="Open the board of ${escapeHtml(title)}"${current}>${label}</button>`);
       })
       .join('');
   }
