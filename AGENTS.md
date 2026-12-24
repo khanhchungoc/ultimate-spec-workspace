@@ -28,6 +28,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 ## To change X, open Y
 | X | Y |
 |---|---|
+| State that many parts share | `core/ui/appSession.ts` (`AppSession`), see "Session and feature modules" |
 | App shell, toolbar, `...` menu | `core/ui/app.ts`: `container.innerHTML` in `mountSpecBrowser`, `updateSaveUi`, `updateNavUi` |
 | Open, save, outside change of a file | `core/ui/app.ts`: `loadFile`, `saveToDisk`, `handleExternalChange`, `renderNotices` |
 | File list | `core/ui/fileBrowser.ts` (`createFileBrowser`), `fileManage.ts` (menu, drag, rename), `treeNames.ts`; VS Code sidebar: `fileBrowserView.ts`, `ext/specFilesView.ts` |
@@ -35,17 +36,17 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Block editor | `core/ui/blockEditor.ts`, `richEditHelpers.ts`, `crossBlockSelection.ts`, `core/markdown/richSerializer.ts`; `app.ts`: `openBlockEditor` |
 | Action bar on a selection | `core/ui/actionBar.ts` (`getActionBarGroups`); `app.ts`: `buildBlockActionContext`, `updateSelectionBar` |
 | Comments (saved in the file) | `core/ui/commentsPanel.ts`, `core/markdown/comments.ts` |
-| Review notes, Cite to AI | `core/ui/reviewTray.ts`, `snipCapture.ts`, `core/markdown/reviewNotes.ts`; `app.ts`: `setReviewMode`; `ext/chatBridge.ts`, `ext/reviewSnips.ts` |
+| Review notes, Cite to AI | `core/ui/reviewMode.ts` (`createReviewMode`), `reviewTray.ts`, `snipCapture.ts`, `core/markdown/reviewNotes.ts`; `ext/chatBridge.ts`, `ext/reviewSnips.ts` |
 | Diffs, changes list | `core/diff/diffEngine.ts`, `diffUi.ts`, `core/ui/changesController.ts`, `changesList.ts`; `app.ts`: `recomputeDiffs`; baseline text: `ext/reviewedCopies.ts` |
-| Version history | `core/ui/historyPanel.ts`; `app.ts`: `enterCompare`; `ext/gitHistory.ts`, `ext/localHistoryStore.ts` |
+| Version history, compare | `core/ui/compareView.ts` (`createCompareView`), `historyPanel.ts`, `core/diff/compareSession.ts`; `ext/gitHistory.ts`, `ext/localHistoryStore.ts` |
 | Search, address bar, find in file | `core/search.ts`, `shared/search.ts` (limits), `core/ui/searchPage.ts`, `searchShared.ts`, `addressBar.ts`, `findReplace.ts`; text search on disk: `ext/searchText.ts` |
 | Bookmarks, Home | `core/bookmarks.ts`, `core/ui/bookmarksPane.ts`, `homePage.ts`, `storyMap.ts` |
-| Spec board | `core/ui/boardPage.ts`, `specColumns.ts`, `core/specView.ts`; `app.ts`: `renderBoardView`, `refreshSpecs`; Specs section of the file list: `core/ui/specSection.ts` |
+| Spec board | `core/ui/specBoardView.ts` (`createSpecBoard`: reads the specs, opens the board), `boardPage.ts`, `specColumns.ts`, `core/specView.ts`; Specs section of the file list: `core/ui/specSection.ts` |
 | Framework detection (Spec Kit, BMAD, ...) | `core/specFrameworks.ts` (`FRAMEWORKS` table), `specBoard.ts` (`detectSpecs`), `specFile.ts`, `specBmad.ts`, `specSidecars.ts` |
 | Diagrams, wireframes | `core/diagrams/diagramRouter.ts`, `diagramInteraction.ts`, `ultimateDiagram/renderer.ts`, `core/markdown/asciiWireframe.ts` |
 | HTML preview | `core/diagrams/htmlPreview.ts`, `core/diagrams/pageAssets.ts` (local files of a page), `packages/web/public/preview-frame.html` |
 | File previews (PDF, Office, image, text) | `core/previews/previewRouter.ts`, `previewTypes.ts`; text and code: `core/ui/codeFileView.ts` |
-| Export and import HTML | `core/export/htmlExporter.ts`, `exportViewerScript.ts`, `htmlCommentImport.ts`; `app.ts`: `handleExportHtml` |
+| Export and import HTML | `core/ui/htmlExchange.ts` (`createHtmlExchange`), `core/export/htmlExporter.ts`, `exportViewerScript.ts`, `htmlCommentImport.ts` |
 | Settings | `UserSettings` in `core/adapter.ts`; `app.ts`: `applySettings`, `setSettingsOpen`; `ext/extension.ts`: `readSettings`, `saveUserSettings` |
 | Markdown parse, render | `core/markdown/parser.ts` (`parseSpecBlocks`), `renderer.ts` (`renderBlockHtml`); `app.ts`: `renderDocumentCore` |
 | Design tokens, shared UI | `core/styles/tokens/`, `core/styles/components.css`; `core/ui/icons.ts`, `dialogShell.ts` (all dialogs), `popup.ts` (small menus), `confirmDialog.ts`, `contextMenu.ts` |
@@ -54,8 +55,16 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Web host | `web/webAdapter.ts` (`createWebAdapter`), `folderStore.ts`, `browserPage.ts`, `web/demos/` |
 | Host and webview messages | Types: `ext/webview/messages.ts`. Page side: `ext/webview/pages/vsCodeAdapter.ts` (`createVsCodeAdapter`), `hostChannel.ts` (requests, retry). Host side: `ext/extension.ts`: `bindSpecBrowserWebview`, `getWebviewHtml`, `postToSpec`. Sidebar: `ext/specFilesView.ts`, `ext/webview/pages/sidebarPage.ts` |
 
+## Session and feature modules
+`mountSpecBrowser` in `app.ts` makes one `session` object (`core/ui/appSession.ts`) and passes it to the feature modules: `reviewMode.ts`, `compareView.ts`, `specBoardView.ts`, `htmlExchange.ts`.
+- **Read `session.x` when you need it.** It can change during any `await`. To check that the same file is still open, copy it first: `const path = session.activePath;`, and compare after the `await`. Do not destructure the session.
+- **A field belongs in the session** only if many parts of `app.ts`, or two feature modules, use it. State of one feature is a `let` inside its module.
+- **A new feature module** exports `createX(session, deps)`, which returns a small object of functions. `deps` lists what it needs from `app.ts`. With more than about 15 entries, the cut is in the wrong place. Put logic without a DOM in exported functions beside it, and test those.
+- In `app.ts`, make the module where its code was before. If a dep is a `const` or `let` that `app.ts` declares later, pass a getter or an arrow function (see `createSpecBoard`).
+- A module that is loaded on first use: `lazyModule(() => import('./x.ts'))` from `core/ui/lazyModule.ts`.
+
 ## Traps
-- **Very large files: never read them whole.** `core/ui/app.ts` (15,000 lines, about 157k tokens) is almost all one closure, `mountSpecBrowser`. Its inner functions have a 2-space indent: Grep `^  (async )?function name`, then Read only that range. Same for `ext/extension.ts` and `core/ui/fileBrowser.ts`.
+- **Very large files: never read them whole.** `core/ui/app.ts` (13,500 lines, about 140k tokens) is almost all one closure, `mountSpecBrowser`. Its inner functions have a 2-space indent: Grep `^  (async )?function name`, then Read only that range. Same for `ext/extension.ts` and `core/ui/fileBrowser.ts`.
 - **Search:** `.ignore` files hide generated files from ripgrep. In Claude's Grep tool, a `glob` that matches a hidden file shows it again, so use `type: ts` or `glob: *.css`, not `glob: *.js` or `*.html`.
 - **Code that both the UI and the extension host need goes in `packages/shared`**, not in a copy. The old `core/` files export it again, so imports from there still work. The host does not import from `core/`: that code needs a DOM. Only `ext/webview/pages/` (runs in the page) takes types from `core/`.
 - **The two hosts share rules that no test compares:** `DEFAULT_SETTINGS`, `LINKING_EXTENSIONS` and size limits in `web/webAdapter.ts` and `ext/`. A setting for one workspace goes in `WORKSPACE_BOOKMARK_KEYS` (`ext/workspaceBookmarks.ts`) and `FOLDER_SETTING_KEYS` (`web/webAdapter.ts`).

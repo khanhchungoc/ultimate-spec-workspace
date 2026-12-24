@@ -361,7 +361,7 @@ test('review and diff focus modes mute markdown decoration tokens while keeping 
 
 test('citation mode clips expanded tray text, frames tab and sidebar, and toggles nav button label', () => {
   const reviewCss = readFileSync(new URL('../src/styles/review-mode.css', import.meta.url), 'utf8');
-  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const reviewModeTs = readFileSync(new URL('../src/ui/reviewMode.ts', import.meta.url), 'utf8');
   const fbViewTs = readFileSync(new URL('../src/ui/fileBrowserView.ts', import.meta.url), 'utf8');
   const reviewTrayTs = readFileSync(new URL('../src/ui/reviewTray.ts', import.meta.url), 'utf8');
   const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
@@ -373,12 +373,12 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
   assert.match(reviewCss, /\.sb-review-composer\s*\{[\s\S]*position:\s*absolute;/);
   assert.match(reviewCss, /\.sb-root\.sb-review-mode\s+\.sb-drawer\.open/);
   assert.match(fbViewTs, /rootEl\.classList\.toggle\('sb-review-mode',\s*active\)/);
-  assert.match(appTs, /on \? 'Exit citing' : 'Cite to AI'/);
+  assert.match(reviewModeTs, /on \? 'Exit citing' : 'Cite to AI'/);
   assert.doesNotMatch(reviewTrayTs, /Send to Chat/);
   assert.match(reviewTrayTs, /'Add to Chat'/);
   assert.match(fbTs, /reviewAddBtnHtml\(n\.path,\s*true\)/);
   assert.match(fbTs, /p === path \|\| p\.startsWith\(prefix\)/);
-  assert.match(appTs, /onAddFileNoteRequest\?\.\(\(path,\s*anchor\)/);
+  assert.match(reviewModeTs, /onAddFileNoteRequest\?\.\(\(path,\s*anchor\)/);
 });
 
 test('navbar hides undo/redo buttons and moves History + Settings submenu under 3-dots menu', () => {
@@ -406,7 +406,7 @@ test('cross-block Delete arms non-text table/code targets and dirty restore pres
   assert.match(css, /\.sb-delete-arm-pill/);
   assert.match(appTs, /Press Delete again to delete \$\{label\}/);
   assert.match(appTs, /armDeleteLabel/);
-  assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?lastReviewedText = dirtyRestore\.text;/);
+  assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?session\.lastReviewedText = dirtyRestore\.text;/);
 });
 
 test('fileBrowserView keeps settings.expandedDirs in sync across save and host broadcasts', () => {
@@ -425,7 +425,7 @@ test('new-file diffs drop full green highlights while keeping left margin bars',
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
   const css = readAppCss();
   assert.match(appTs, /openFileWithCompareHead[\s\S]*?adapter\.git\.getLog\(nextPath,\s*\{\s*limit:\s*1\s*\}\)/);
-  assert.match(appTs, /docEl\.classList\.toggle\(\s*'sb-diff-new-file',\s*isMarkdownDoc && Boolean\(compareSession && compareSession\.baseText === '' && diffEntries\.length > 0\)/);
+  assert.match(appTs, /docEl\.classList\.toggle\(\s*'sb-diff-new-file',\s*isMarkdownDoc && Boolean\(session\.compareSession && session\.compareSession\.baseText === '' && diffEntries\.length > 0\)/);
   assert.match(css, /\.sb-diff-new-file \.sb-diff-add\s*\{[^}]*background:\s*transparent;/);
   assert.match(css, /\.sb-diff-new-file \.spec-code \.sb-diff-line\.is-add[\s\S]*?background:\s*transparent;/);
 });
@@ -541,10 +541,11 @@ test('pickCrumbTail keeps the whole path when it fits and otherwise the longest 
 
 test('navbar uses Cite to AI label, address bar reveals copy button on hover, and bottom sheet enhances wireframe and Gherkin blocks', () => {
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const reviewModeTs = readFileSync(new URL('../src/ui/reviewMode.ts', import.meta.url), 'utf8');
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
 
   assert.match(appTs, /id="sb-review-btn"[\s\S]*?<span>Cite to AI<\/span>/);
-  assert.match(appTs, /on \? 'Exit citing' : 'Cite to AI'/);
+  assert.match(reviewModeTs, /on \? 'Exit citing' : 'Cite to AI'/);
   assert.match(navCss, /\.sb-addr-hint-slot\s*\{[\s\S]*?display:\s*inline-grid;/);
   assert.match(navCss, /\.sb-addr-field:hover\s+\.sb-addr-copy:not\(\[hidden\]\)/);
   assert.match(appTs, /afterRender:\s*\(bodyEl,\s*markdown,\s*targetPath\)\s*=>\s*\{[\s\S]*?enhancePreviewCodeBlocks\(bodyEl,\s*markdown,\s*targetPath\);/);
