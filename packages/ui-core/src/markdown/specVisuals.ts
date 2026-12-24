@@ -2,7 +2,7 @@
 import { classifyDiagramEmbed, classifyDiagramFence } from '../diagrams/classifyDiagram.ts';
 import { classifyPreviewFile, getFileBasename } from '../previews/previewTypes.ts';
 import { isWireframeCodeBlock } from './asciiWireframe.ts';
-import { parseLocalMarkdownLink } from './linkSlicer.ts';
+import { parseLocalMarkdownLink, slugifyHeading } from './linkSlicer.ts';
 
 export interface SpecVisual {
   /** The link text, or the heading above a drawing in the text. */
@@ -11,6 +11,8 @@ export interface SpecVisual {
   line: number;
   /** Workspace path of a linked file. Null for a drawing in the text of the spec. */
   path: string | null;
+  /** Anchor of the heading above a drawing in the text. Missing if there is none. */
+  heading?: string;
   /** An ASCII wireframe in the text of the spec. */
   wireframe?: boolean;
   /** The page of the spec already shows it. A plain link does not. */
@@ -59,7 +61,7 @@ export function findSpecVisuals(markdown: string, specPath: string, linkedWirefr
       const wireframe = !classifyDiagramFence(fence[3], code);
       if (fence[1].length <= 3 && (!wireframe || isWireframeCodeBlock(code, fence[3]))) {
         const name = heading || (fence[3] && fence[3] !== 'text' ? 'Diagram' : 'Wireframe');
-        add({ name, line: start + 1, path: null, wireframe, shown: true, source: lines.slice(start, i + 1).join('\n') });
+        add({ name, line: start + 1, path: null, ...(heading ? { heading: slugifyHeading(heading) } : {}), wireframe, shown: true, source: lines.slice(start, i + 1).join('\n') });
       }
       continue;
     }

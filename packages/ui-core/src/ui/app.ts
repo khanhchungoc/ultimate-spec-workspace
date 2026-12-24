@@ -1317,6 +1317,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveSpecSetting({ tableColWidths: widths ? { ...others, [BOARD_WIDTHS]: widths } : others });
   }
 
+  /** In the same tab, so that Back returns to the board. */
+  const openFromBoard = (path: string, heading: string | null) => void loadFile(path, heading);
+
   function renderBoardView() {
     addressBar.setBookmarked(false, false);
     addressBar.setPath('');
@@ -1336,22 +1339,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         docEl,
         data,
         {
-          // Same tab, so that Back returns to the board.
-          openFile: (path, heading) => void loadFile(path, heading),
+          openFile: openFromBoard,
           previewFile: (path) => {
             linkController.preview(path, undefined, () => docEl.querySelector(`[data-bp-file="${CSS.escape(path)}"]`));
             fileBrowser.markSeen(path);
           },
           openVisuals: (key) => {
             const visuals = boardVisuals.get(key);
-            const path = boardModel?.items.get(key)?.path;
-            if (!visuals || !path) return;
-            linkController.preview(path, visualsMarkdown(visuals), () => docEl.querySelector(`[data-bp-visuals="${CSS.escape(key)}"]`));
+            const item = boardModel?.items.get(key);
+            if (!visuals || !item?.path) return;
+            linkController.previewVisuals(
+              item.path,
+              visualsMarkdown(visuals),
+              { title: `Visuals in ${item.title}`, level: item.level, parts: visuals },
+              () => docEl.querySelector(`[data-bp-visuals="${CSS.escape(key)}"]`),
+              openFromBoard
+            );
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
           },
           openPreview: (key) => {
             const item = boardModel?.items.get(key);
             if (item?.path) linkController.previewSection(item.path, item.heading, () => docEl.querySelector(`[data-bp-preview="${CSS.escape(key)}"]`));
+          },
+          peekSpec: (path, heading, findOpener) => {
+            linkController.previewSection(path, heading, findOpener, openFromBoard);
+            fileBrowser.markSeen(path);
           },
           openScope: openBoardView,
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,

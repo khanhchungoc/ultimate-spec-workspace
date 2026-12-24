@@ -3,6 +3,7 @@ import {
   sliceMarkdownByHeading,
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
+import { wantsNewTab } from './contextMenu.ts';
 import { iconSvg } from './icons.ts';
 import { escapeHtml, isSafeLocalFileUrl, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
@@ -31,6 +32,8 @@ export interface LinkPreviewCallbacks {
   copyToClipboard?: (text: string) => Promise<void> | void;
 }
 
+type OpenTarget = (path: string, headingSlug: string | null) => void;
+
 export interface LinkActionController {
   handleLinkClick: (anchor: HTMLAnchorElement, event: MouseEvent) => Promise<boolean>;
   /** Middle click on a local link opens its file in a new tab. Returns true when handled. */
@@ -42,8 +45,16 @@ export interface LinkActionController {
    * the sheet closes, if the page was drawn again in the meantime.
    */
   preview: (path: string, excerpt?: string, findOpener?: () => HTMLElement | null) => void;
-  /** Opens the sheet for a Markdown file, or for the section of one heading. */
-  previewSection: (path: string, headingSlug: string | null, findOpener?: () => HTMLElement | null) => void;
+  /**
+   * Opens the sheet for a Markdown file, or for the section of one heading. With `openHere`, the button in the
+   * header says "Open" and opens the file in the same tab. Ctrl+click and a middle-click still open a new tab.
+   */
+  previewSection: (path: string, headingSlug: string | null, findOpener?: () => HTMLElement | null, openHere?: OpenTarget) => void;
+  /**
+   * Opens the sheet with the visuals of a spec. Each one says where it is from, and has a button that opens its
+   * file, or its section in the spec. The buttons open in the same tab, and Ctrl+click opens a new tab.
+   */
+  previewVisuals: (path: string, excerpt: string, visuals: NonNullable<ParsedLocalLink['visuals']>, findOpener: () => HTMLElement | null, openHere: OpenTarget) => void;
   /** `restoreFocus`: the user closed it and stays on the page. */
   closeAll: (restoreFocus?: boolean) => void;
 }
@@ -124,13 +135,44 @@ async function mountLinkPreviewBody(
 
 /** Title of the sheet: the folder is quiet and gets shorter first, so the file name stays readable. */
 function sheetTitleHtml(parsed: ParsedLocalLink): string {
+  if (parsed.visuals) return `<span class="sb-link-modal-file">${escapeHtml(parsed.visuals.title)}</span>`;
   const cut = parsed.targetPath.lastIndexOf('/') + 1;
   const folder = parsed.targetPath.slice(0, cut);
   const file = formatLinkTargetLabel(parsed).slice(cut);
   return `${folder ? `<span class="sb-link-modal-folder">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file">${escapeHtml(file)}</span>`;
 }
 
-/** Bottom-sheet markup: title and Open in Tab share the header; the body scrolls. */
+/** Says for each visual whether it is a linked file or a drawing in the spec, next to a button that opens exactly that. */
+function addVisualHeads(bodyEl: HTMLElement, parsed: ParsedLocalLink, open: (event: MouseEvent, path: string, heading: string | null) => void): void {
+  const { parts, level } = parsed.visuals!;
+  const heads = bodyEl.querySelectorAll<HTMLElement>('h3');
+  if (heads.length !== parts.length) return;
+  heads.forEach((title, i) => {
+    const { path, heading } = parts[i];
+    const head = bodyEl.ownerDocument.createElement('div');
+    head.className = 'sb-visual-head';
+    title.replaceWith(head);
+    const from = bodyEl.ownerDocument.createElement('span');
+    from.className = 'sb-visual-from';
+    from.textContent = path ? 'Linked file' : `In this ${level}`;
+    head.append(title, from);
+    if (!path && !heading) return;
+    const button = bodyEl.ownerDocument.createElement('button');
+    button.type = 'button';
+    button.className = 'sb-btn';
+    button.textContent = path ? 'Open file' : 'Go to section';
+    button.title = path ?? `Open the ${level} at this drawing`;
+    button.setAttribute('aria-label', `${button.textContent}: ${title.textContent?.trim() ?? ''}`);
+    const press = (event: MouseEvent) => open(event, path ?? parsed.targetPath, path ? null : heading!);
+    button.addEventListener('click', press);
+    button.addEventListener('auxclick', (event) => {
+      if (event.button === 1) press(event);
+    });
+    head.append(button);
+  });
+}
+
+/** Bottom-sheet markup: title and the open button share the header; the body scrolls. */
 function sheetMarkup(parsed: ParsedLocalLink, bodyClass: string, bodyHtml: string, openLabel: string, withNav = false): string {
   const title = formatLinkTargetLabel(parsed);
   const nav = withNav
@@ -140,7 +182,7 @@ function sheetMarkup(parsed: ParsedLocalLink, bodyClass: string, bodyHtml: strin
       <div class="sb-link-modal-header">
         ${nav}
         <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${sheetTitleHtml(parsed)}</button>
-        <button class="sb-btn" type="button" data-link-act="open-tab">${iconSvg('external', 14)}${openLabel}</button>
+        <button class="sb-btn" type="button" data-link-act="open-tab">${openLabel}</button>
         <button class="sb-btn sb-btn-icon sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview" title="Close">${iconSvg('close', 16)}</button>
       </div>
       <div class="${bodyClass}">${bodyHtml}</div>
@@ -168,6 +210,7 @@ export function createLinkActionController(
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
   let findModalOpener: (() => HTMLElement | null) | undefined;
+  let modalOpenHere: OpenTarget | undefined;
   let modalReqId = 0;
   let currentModalParsed: ParsedLocalLink | null = null;
   let modalBodyCleanup: (() => void) | void;
@@ -257,6 +300,7 @@ export function createLinkActionController(
     currentModalParsed = null;
     const prevFocus = modalPrevFocus?.isConnected === false ? findModalOpener?.() ?? null : modalPrevFocus;
     findModalOpener = undefined;
+    modalOpenHere = undefined;
     if (restoreFocus) {
       modalPrevFocus = null;
     }
@@ -305,6 +349,17 @@ export function createLinkActionController(
     docEl.querySelectorAll('.sb-link-accordion').forEach((el) => removeAccordion(el as HTMLElement));
   }
 
+  const openLabelHtml = (parsed: ParsedLocalLink): string =>
+    parsed.visuals ? `Open ${escapeHtml(parsed.visuals.level)}` : modalOpenHere ? 'Open' : `${iconSvg('external', 14)}Open in Tab`;
+
+  /** Closes the sheet and opens a file: in the same tab if the sheet says so, else in a new tab. */
+  function openFromSheet(event: MouseEvent, path: string, heading: string | null): void {
+    const open = (!wantsNewTab(event) && modalOpenHere) || callbacks.onOpenInTab;
+    modalPrevFocus = null;
+    closeModal(false, true);
+    open(path, heading);
+  }
+
   async function openModal(
     parsed: ParsedLocalLink,
     explicitPrevFocus?: HTMLElement | null,
@@ -325,6 +380,7 @@ export function createLinkActionController(
     const reqId = ++modalReqId;
     currentModalParsed = parsed;
     const targetLabel = formatLinkTargetLabel(parsed);
+    const dialogLabel = parsed.visuals?.title ?? targetLabel;
 
     let modal: HTMLElement;
     if (!isReusingSheet) {
@@ -335,14 +391,14 @@ export function createLinkActionController(
       modal.className = 'sb-link-modal';
       modal.setAttribute('role', 'dialog');
       modal.setAttribute('aria-modal', 'true');
-      modal.setAttribute('aria-label', targetLabel);
+      modal.setAttribute('aria-label', dialogLabel);
       modal.setAttribute('data-read-only', 'true');
 
       modal.innerHTML = sheetMarkup(
         parsed,
         'sb-link-modal-body sb-doc',
         '<div class="sb-link-loading">Loading preview...</div>',
-        'Open in Tab',
+        openLabelHtml(parsed),
         true
       );
 
@@ -400,11 +456,14 @@ export function createLinkActionController(
       closeBtn?.addEventListener('click', () => closeModal(true));
       modal.querySelector('[data-link-act="back"]')?.addEventListener('click', () => step(-1));
       modal.querySelector('[data-link-act="forward"]')?.addEventListener('click', () => step(1));
-      modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
+      const openFull = (e: Event) => {
         const active = currentModalParsed;
-        modalPrevFocus = null;
-        closeModal(false, true);
-        if (active) callbacks.onOpenInTab(active.targetPath, active.headingSlug);
+        if (active) openFromSheet(e as MouseEvent, active.targetPath, active.headingSlug);
+      };
+      const openFullBtn = modal.querySelector('[data-link-act="open-tab"]');
+      openFullBtn?.addEventListener('click', openFull);
+      openFullBtn?.addEventListener('auxclick', (e) => {
+        if ((e as MouseEvent).button === 1) openFull(e);
       });
       let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
       modal.querySelector('[data-link-act="copy-path"]')?.addEventListener('click', () => {
@@ -450,7 +509,7 @@ export function createLinkActionController(
       });
     } else {
       modal = activeModalBackdrop!.querySelector('.sb-link-modal') as HTMLElement;
-      modal.setAttribute('aria-label', targetLabel);
+      modal.setAttribute('aria-label', dialogLabel);
       const titleEl = modal.querySelector('.sb-link-modal-title') as HTMLElement | null;
       if (titleEl) {
         titleEl.innerHTML = sheetTitleHtml(parsed);
@@ -458,6 +517,8 @@ export function createLinkActionController(
         titleEl.setAttribute('aria-label', `Copy path: ${targetLabel}`);
         titleEl.removeAttribute?.('data-copied');
       }
+      const openBtn = modal.querySelector('[data-link-act="open-tab"]');
+      if (openBtn) openBtn.innerHTML = openLabelHtml(parsed);
       modalBodyCleanup?.();
       modalBodyCleanup = undefined;
       const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
@@ -478,6 +539,7 @@ export function createLinkActionController(
         return;
       }
       modalBodyCleanup = cleanup;
+      if (parsed.visuals) addVisualHeads(bodyEl, parsed, openFromSheet);
     } catch (err) {
       if (reqId !== modalReqId) return;
       const msg = err instanceof Error ? err.message : String(err);
@@ -774,9 +836,15 @@ export function createLinkActionController(
       findModalOpener = findOpener;
       void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined || /\.(md|markdown)$/i.test(path), excerpt });
     },
-    previewSection: (path, headingSlug, findOpener) => {
+    previewSection: (path, headingSlug, findOpener, openHere) => {
       findModalOpener = findOpener;
+      modalOpenHere = openHere;
       void openModal({ rawHref: path, targetPath: path, headingSlug, isSameFile: false, isExternal: false, isMarkdown: true });
+    },
+    previewVisuals: (path, excerpt, visuals, findOpener, openHere) => {
+      findModalOpener = findOpener;
+      modalOpenHere = openHere;
+      void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: true, excerpt, visuals });
     },
     closeAll,
   };

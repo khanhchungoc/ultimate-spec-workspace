@@ -52,6 +52,8 @@ export interface BoardPageHost {
   openVisuals(key: string): void;
   /** Shows the text of a spec over the board. */
   openPreview?(key: string): void;
+  /** Shows the spec of a card over the board. `findOpener` finds what gets the focus after it closes. */
+  peekSpec?(path: string, heading: string | null, findOpener: () => HTMLElement | null): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
   /** Right-click, middle-click and Ctrl+click. Without it, they do nothing special. */
@@ -85,7 +87,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-copy', 'data-bp-open', 'data-bp-visuals', 'data-bp-preview', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-col-edge'] as const;
+const FOCUS_KEYS = ['data-bp-copy', 'data-bp-peek', 'data-bp-open', 'data-bp-visuals', 'data-bp-preview', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-col-edge'] as const;
 
 const hidden = (text: string): string => `<span class="sb-sr-only">${escapeHtml(text)}</span>`;
 /** An icon without a word: a hint on hover and a label for screen readers. */
@@ -123,10 +125,9 @@ const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
 function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
-  const count = `${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}`;
-  const label = `Show ${count}: ${visuals.map((v) => v.name).join(', ')}`;
+  const names = visuals.map((v) => v.name).join(', ');
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('diagram', 14)}<span aria-hidden="true">${count}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(`Show visuals: ${names}`)}">${iconSvg('diagram', 14)}Visuals${hidden(`: ${names}`)}${change.html}</button>`;
 }
 
 const filesOf = (marks: BoardPageMarks, item: SpecItem | null): readonly string[] => (item && marks.files?.get(item.key)?.files) || [];
@@ -136,11 +137,10 @@ const filesKey = (item: SpecItem): string => (item.level === 'story' ? item.key 
 
 /** `below` are the items below a card, which stand before its files. */
 function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: BoardPageState, below: readonly SpecNode[] = []): string {
-  const count = below.length + filesOf(marks, item).length;
-  if (count === 0) return '';
+  if (below.length + filesOf(marks, item).length === 0) return '';
   const key = filesKey(item!);
-  const text = `${count} ${count === 1 ? 'item' : 'items'}`;
-  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="Items in ${below.length ? '' : 'the folder of '}this ${item!.level}">${iconSvg('folder', 14)}${text}${hidden(` in ${below.length ? '' : 'the folder of '}${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
+  const text = below.length ? 'Items' : 'Files';
+  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="${text} in ${below.length ? '' : 'the folder of '}this ${item!.level}">${iconSvg('folder', 14)}${text}${hidden(` in ${below.length ? '' : 'the folder of '}${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
 }
 
 /** The files of an item, without those that belong to its stories. */
@@ -168,13 +168,16 @@ function fileHtml(folder: string, path: string): string {
   return `<button type="button" class="sb-bp-file" data-bp-file="${escapeHtml(path)}" title="${escapeHtml(inside)}">${treeFileIconHtml(path)}<span>${dir ? `<span class="sb-bp-dir">${escapeHtml(dir)}</span>` : ''}${escapeHtml(name)}</span></button>`;
 }
 
+/** What a click does with a spec: `data-bp-open` opens the full page, `data-bp-peek` shows the sheet over the board. */
+type OpenAttribute = 'data-bp-open' | 'data-bp-peek';
+
 /** The mark of the item's own file, then a dot if something below it changed. */
-function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNode): string {
+function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNode, opens: OpenAttribute = 'data-bp-open'): string {
   if (!marks.changes?.size) return '';
   const own = changeMarkerHtml(false, changeOf(marks, item) ?? null);
   const below = changeMarkerHtml(true, node && hasChangeBelow(marks, node) ? { updating: false } : null);
   if (!own.html && !below.html) return '';
-  return `<span class="sb-bp-change${own.cls}"${item?.path ? ` data-bp-open="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
+  return `<span class="sb-bp-change${own.cls}"${item?.path ? ` ${opens}="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
 /** Shows on hover and on keyboard focus. The path starts at the workspace folder; an item without a file has the path of its folder. */
@@ -241,10 +244,10 @@ function stageHtml(stages: readonly DeliveryStage[]): string {
   return `<span class="sb-bp-stage" title="${escapeHtml(hint)}"><span aria-hidden="true">${dots}<span>${escapeHtml(stages[now].name)}</span></span>${hidden(hint)}</span>`;
 }
 
-function refHtml(model: SpecModel, key: string, blocks: boolean): string {
+function refHtml(model: SpecModel, key: string, blocks: boolean, opens: OpenAttribute): string {
   const other = model.items.get(key)!;
   const label = model.linkIds.get(key) || other.title;
-  return `<button type="button" class="sb-bp-ref" data-bp-open="${escapeHtml(key)}" title="${escapeHtml(`${blocks ? 'Blocked by' : 'Open'} ${other.id} ${other.title}`)}">${escapeHtml(label)}</button>`;
+  return `<button type="button" class="sb-bp-ref" ${opens}="${escapeHtml(key)}" title="${escapeHtml(`${blocks ? 'Blocked by' : 'Open'} ${other.id} ${other.title}`)}">${escapeHtml(label)}</button>`;
 }
 
 function conflictHint(model: SpecModel, item: SpecItem): string {
@@ -253,10 +256,11 @@ function conflictHint(model: SpecModel, item: SpecItem): string {
   return `Kept "${name(item.parent)}"${kept}. But ${CLUES[item.conflict!.reason]} names "${name(item.conflict!.parent)}".`;
 }
 
-function idHtml(model: SpecModel, item: SpecItem): string {
+/** `opens`: a click on the ID opens the full page. */
+function idHtml(model: SpecModel, item: SpecItem, opens = false): string {
   const shortId = model.shortIds.get(item.key);
   const twins = model.duplicates.get(item.key);
-  const id = shortId ? `<span class="sb-bp-id" title="${escapeHtml(item.id)}">${escapeHtml(shortId)}</span>` : '';
+  const id = shortId ? `<span class="sb-bp-id"${opens ? ` data-bp-open="${escapeHtml(item.key)}"` : ''} title="${escapeHtml(item.id)}">${escapeHtml(shortId)}</span>` : '';
   if (!twins) return id;
   const folders = [...new Set(twins.map((k) => parentDir(model.items.get(k)?.path ?? k) || 'the workspace root'))];
   return id + mark(iconSvg('copy', 14), `Same ID in ${folders.join(', ')}`, 'sb-bp-dup');
@@ -268,12 +272,12 @@ const kindHtml = (item: SpecItem): string =>
     ? `<span class="sb-bp-kind">${hidden('Type: ')}${escapeHtml(item.kind[0].toUpperCase() + item.kind.slice(1))}</span>`
     : '';
 
-/** A stop sign with the IDs that block the story, or the quiet "Depends on" of a story that has not started. */
-function dependencyHtml(model: SpecModel, item: SpecItem, showWaiting: boolean): string {
+/** A stop sign with the IDs that block the story, or the quiet "Depends on" of a story that has not started. On a card, only the stop sign, and an ID shows the sheet. */
+function dependencyHtml(model: SpecModel, item: SpecItem, onCard: boolean): string {
   const open = openDependencies(item, model.items, model.statuses);
-  if (!open || (open.kind === 'waiting' && !showWaiting)) return '';
+  if (!open || (open.kind === 'waiting' && onCard)) return '';
   const blocked = open.kind === 'blocked';
-  const refs = open.keys.map((k) => refHtml(model, k, blocked)).join(', ');
+  const refs = open.keys.map((k) => refHtml(model, k, blocked, onCard ? 'data-bp-peek' : 'data-bp-open')).join(', ');
   return blocked
     ? `<span class="sb-bp-blocked">${iconSvg('stop', 14)}<span>${hidden('Blocked by ')}${refs}</span></span>`
     : `<span><span>Depends on ${refs}</span></span>`;
@@ -288,31 +292,36 @@ function conflictHtml(model: SpecModel, item: SpecItem): string {
 const activeStages = (item: SpecItem, column: BoardColumn | null): readonly DeliveryStage[] | null =>
   column === 'progress' && item.stages?.length ? item.stages : null;
 
-/** A story, or a higher item without stories. Such an item opens its file too, or its board if it is only a folder. */
+/**
+ * A story, or a higher item without stories. A click shows the spec in a sheet, and a click on the title or the ID
+ * opens the full page. An item that is only a folder has no text, so its card opens its board.
+ */
 function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state: BoardPageState): string {
   const isStory = item.level === 'story';
   const node = isStory ? undefined : model.nodes.get(item.key);
-  const target = `${isStory || item.path ? 'data-bp-open' : 'data-bp-scope'}="${escapeHtml(item.key)}"`;
+  const target = `${isStory || item.path ? 'data-bp-peek' : 'data-bp-scope'}="${escapeHtml(item.key)}"`;
   const change = changeOf(marks, item);
+  const opensPage = Boolean(item.path) && change?.kind !== 'deleted';
+  const title = opensPage ? `<span class="sb-bp-full" data-bp-open="${escapeHtml(item.key)}">${escapeHtml(item.title)}</span>` : escapeHtml(item.title);
   const column = columnOf(item.status, model.statuses);
   const stages = activeStages(item, column);
   const meta: string[] = isStory ? [] : [specIconHtml(specItemIcon(item, model.statuses))];
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
-  meta.push(idHtml(model, item));
+  meta.push(idHtml(model, item, opensPage));
   meta.push(kindHtml(item));
   if (stages) meta.push(stageHtml(stages));
   const extras = visualsHtml(marks, item) + filesButtonHtml(marks, item, state, node?.children);
 
-  const problems = [dependencyHtml(model, item, false), conflictHtml(model, item)].filter(Boolean);
+  const problems = [dependencyHtml(model, item, true), conflictHtml(model, item)].filter(Boolean);
   if (column === null || (column === 'progress' && !stages)) {
     problems.push(`<span>${escapeHtml(item.status)}</span>`);
   }
 
-  // The lines sit above the stretched title button so that hints work; they open the same file.
+  // The lines sit above the stretched title button so that hints work; they do the same as the card.
   return (
     `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
-    `<button type="button" class="sb-bp-cover" ${target}>${escapeHtml(item.title)}</button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node)}` +
+    `<button type="button" class="sb-bp-cover" ${target}${opensPage ? ' aria-haspopup="dialog"' : ''}>${title}</button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek')}` +
     `<div class="sb-bp-meta" ${target}>${meta.join('')}</div>` +
     (problems.length ? `<div class="sb-bp-problems" ${target}>${problems.join('')}</div>` : '') +
     (extras ? `<div class="sb-bp-extras" ${target}>${extras}</div>` : '') +
@@ -366,7 +375,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
       : `<span class="sb-bp-name">${escapeHtml(node.title)}</span>`;
     const priority = item && isStory ? priorityOf(item) : null;
     const stages = item && isStory ? activeStages(item, columnOf(item.status, model.statuses)) : null;
-    const notes = item ? dependencyHtml(model, item, true) + conflictHtml(model, item) : '';
+    const notes = item ? dependencyHtml(model, item, false) + conflictHtml(model, item) : '';
     const progress = isStory ? (stages ? stageHtml(stages) : '') : progressHtml(model, node) || '<span>No stories yet</span>';
     if (progress || notes) hasProgress = true;
     const icon = item ? specIconHtml(specItemIcon(item, model.statuses)) : '';
@@ -632,9 +641,9 @@ export function createBoardPage(
   const targetOf = (event: Event): { el: HTMLElement; path: string | null; open: (() => void) | null } | null => {
     // On a card, a press between the lines counts for the card.
     const hit = event.target as Element;
-    const el = hit.closest<HTMLElement>('[data-bp-open],[data-bp-scope],[data-bp-file],button,input,select') ??
+    const el = hit.closest<HTMLElement>('[data-bp-open],[data-bp-peek],[data-bp-scope],[data-bp-file],button,input,select') ??
       hit.closest('.sb-bp-card')?.querySelector<HTMLElement>('.sb-bp-cover');
-    const key = el?.getAttribute('data-bp-open');
+    const key = el?.getAttribute('data-bp-open') ?? el?.getAttribute('data-bp-peek');
     const scope = el?.getAttribute('data-bp-scope');
     const file = el?.getAttribute('data-bp-file');
     if (el && file) return { el, path: file, open: host.openFileInNewTab ? () => host.openFileInNewTab!(file, null) : null };
@@ -673,15 +682,51 @@ export function createBoardPage(
     open();
   };
 
+  /** The item, if it has a file that still exists. */
+  const readable = (key: string): (SpecItem & { path: string }) | null => {
+    const item = current.model?.items.get(key);
+    return item?.path && current.changes?.get(item.path)?.kind !== 'deleted' ? { ...item, path: item.path } : null;
+  };
+  const openPage = (key: string): void => {
+    const item = readable(key);
+    if (!item) return;
+    changed(); // Saves the scroll position for Back.
+    host.openFile(item.path, item.heading);
+  };
+  /**
+   * Moves the focus to the card, or to the ID of the blocking story, so that it returns there after the sheet closes.
+   * The result finds the same place if the board was drawn again in the meantime.
+   */
+  const openerOf = (el: HTMLElement): (() => HTMLElement | null) => {
+    const coverOf = (inside: Element) => inside.closest('.sb-bp-card')?.querySelector<HTMLElement>('.sb-bp-cover') ?? null;
+    const card = coverOf(el)?.getAttribute('data-bp-peek');
+    const ref = el.matches('.sb-bp-ref') ? el.getAttribute('data-bp-peek') : null;
+    (ref ? el : coverOf(el))?.focus({ preventScroll: true });
+    return () => {
+      const cover = [...container.querySelectorAll<HTMLElement>('.sb-bp-cover')].find((c) => c.getAttribute('data-bp-peek') === card);
+      const refs = ref ? [...(cover?.closest('.sb-bp-card')?.querySelectorAll<HTMLElement>('.sb-bp-ref') ?? [])] : [];
+      return refs.find((r) => r.getAttribute('data-bp-peek') === ref) ?? cover ?? null;
+    };
+  };
+  /** Enter on a card shows the sheet, as a click does. Ctrl+Enter (Cmd+Enter on a Mac) opens the full page. */
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    const key = (event.target as Element).closest('.sb-bp-cover')?.getAttribute('data-bp-peek');
+    if (!key) return;
+    event.preventDefault();
+    openPage(key);
+  };
+
   const onClick = (event: MouseEvent): void => {
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
     const hit = event.target as Element;
     // A press on the empty space of a parent row counts for its arrow.
-    const el = hit.closest('[data-bp-copy],[data-bp-open],[data-bp-file],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-open],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
       hit.closest('.sb-bp-row-head, .sb-bp-list tbody tr')?.querySelector('.sb-bp-twist:not(:disabled)');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
+    const peek = el.getAttribute('data-bp-peek');
     const visuals = el.getAttribute('data-bp-visuals');
     const preview = el.getAttribute('data-bp-preview');
     const scope = el.getAttribute('data-bp-scope');
@@ -704,10 +749,10 @@ export function createBoardPage(
     } else if (file !== null) {
       host.previewFile(file);
     } else if (open !== null) {
-      const item = current.model?.items.get(open);
-      if (!item?.path || current.changes?.get(item.path)?.kind === 'deleted') return;
-      changed(); // Saves the scroll position for Back.
-      host.openFile(item.path, item.heading);
+      openPage(open);
+    } else if (peek !== null) {
+      const item = readable(peek);
+      if (item) host.peekSpec?.(item.path, item.heading, openerOf(el));
     } else if (visuals !== null) {
       host.openVisuals(visuals);
     } else if (preview !== null) {
@@ -765,13 +810,14 @@ export function createBoardPage(
   };
   /** Marks the card or list row that blocks the story whose link is under the pointer or has focus. If the card is hidden, marks its board row. */
   const onPoint = (event: Event): void => {
-    const key = (event.target as Element).closest('.sb-bp-blocked .sb-bp-ref')?.getAttribute('data-bp-open');
+    const ref = (event.target as Element).closest('.sb-bp-blocked .sb-bp-ref');
+    const key = ref?.getAttribute('data-bp-open') ?? ref?.getAttribute('data-bp-peek');
     container.querySelectorAll('.is-blocker').forEach((el) => el.classList.remove('is-blocker'));
     if (!key) return;
     const named = (selector: string, attribute: string, value: string | undefined): Element | undefined =>
       [...container.querySelectorAll(selector)].find((el) => el.getAttribute(attribute) === value);
     const blocker =
-      named('.sb-bp-cover, .sb-bp-name', 'data-bp-open', key)?.closest('.sb-bp-card, tr') ??
+      (named('.sb-bp-cover', 'data-bp-peek', key) ?? named('.sb-bp-name', 'data-bp-open', key))?.closest('.sb-bp-card, tr') ??
       named('.sb-bp-twist', 'data-bp-row', rowsNow().find((row) => row.stories.some((s) => s.key === key))?.key ?? '')?.closest('.sb-bp-row-head');
     blocker?.classList.add('is-blocker');
   };
@@ -790,6 +836,7 @@ export function createBoardPage(
   };
 
   container.addEventListener('click', onClick);
+  container.addEventListener('keydown', onKeyDown);
   container.addEventListener('auxclick', onAuxClick);
   container.addEventListener('mousedown', onMouseDown);
   container.addEventListener('contextmenu', onContextMenu);
@@ -838,6 +885,7 @@ export function createBoardPage(
     getState,
     destroy() {
       container.removeEventListener('click', onClick);
+      container.removeEventListener('keydown', onKeyDown);
       container.removeEventListener('auxclick', onAuxClick);
       container.removeEventListener('mousedown', onMouseDown);
       container.removeEventListener('contextmenu', onContextMenu);

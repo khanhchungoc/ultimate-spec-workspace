@@ -12,6 +12,8 @@ test('drawings in the text take the name of the heading above', () => {
     ['Booking screen 2', null, true, 17],
     ['Flow', null, true, 28],
   ]);
+  assert.deepEqual(found.map((v) => v.heading), ['booking-screen', 'booking-screen', 'flow']);
+  assert.equal(find(SCREEN)[0].heading, undefined);
   assert.ok(visualsMarkdown(found).startsWith(`### Booking screen\n\n${SCREEN}\n`));
 });
 

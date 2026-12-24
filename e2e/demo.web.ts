@@ -15,7 +15,7 @@ test.describe('@web demo', () => {
     await page.locator('.sb-tree-item[data-spec-key=":all"]').click();
     await page.locator('.sb-tree-item[data-spec-key]', { hasText: 'Room Booking' }).locator('.sb-tree-item-label').click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room Booking');
-    await page.locator('.sb-bp-cover', { hasText: 'Check in to a booking' }).click();
+    await page.locator('.sb-bp-full', { hasText: 'Check in to a booking' }).click();
     await expect(page.locator('#sb-doc')).toContainText('Acceptance Criteria');
 
     await page.goto('/demo/#file=requirements/output/epic-01-room-booking/diagrams/book-a-room-flow.html');
@@ -47,7 +47,7 @@ test.describe('@web framework demos', () => {
       await page.locator('.sb-tree-item[data-spec-key=":all"]').click();
       // These boards start with all their lanes closed.
       for (const lane of lanes) await page.locator('.sb-bp').getByText(lane, { exact: true }).click();
-      await page.locator('.sb-bp-cover', { hasText: card }).first().click();
+      await page.locator('.sb-bp-full', { hasText: card }).first().click();
       await expect(page.locator('#sb-doc')).toContainText(opens);
       expect(errors).toEqual([]);
     });
