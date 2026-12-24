@@ -15,7 +15,7 @@ const DOT_PITCH = 14;
 const DOT_PITCH_MIN = 9;
 const OPEN_DELAY_MS = 80;
 const CLOSE_DELAY_MS = 220;
-const VISUAL_ICON = `<span class="sb-dots-visual" role="img" aria-label="Has visuals" title="This section has a wireframe, diagram or image">${iconSvg('image', 14)}</span>`;
+const VISUAL_ICON = `<span class="sb-dots-visual" role="img" aria-label="Has visuals" title="This section has a wireframe, diagram or image">${iconSvg('diagram', 14)}</span>`;
 
 export interface OutlineHeading {
   id: string;
