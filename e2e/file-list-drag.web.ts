@@ -16,13 +16,13 @@ test('@web dragging a file to the edge of the list, or past it, scrolls the list
   if (!(await list.isVisible())) await page.locator('#sb-drawer-btn').click();
   await expect(list.locator('.sb-tree-item')).toHaveCount(60);
   await expect(list.locator('.sb-tree-item').nth(2)).toBeVisible();
-  const box = (await list.boundingBox())!;
   const scrollTop = () => list.evaluate((el) => el.scrollTop);
 
-  const row = (await list.locator('.sb-tree-item').nth(2).boundingBox())!;
-  await page.mouse.move(row.x + 60, row.y + 8);
+  // `hover` waits until the list has stopped redrawing and moving.
+  await list.locator('.sb-tree-item').nth(2).hover();
+  const box = (await list.boundingBox())!;
   await page.mouse.down();
-  await page.mouse.move(row.x + 80, row.y + 40, { steps: 4 });
+  await page.mouse.move(box.x + 80, box.y + box.height / 2, { steps: 4 });
   const hold = (y: number) => async () => {
     await page.mouse.move(box.x + 80, y);
     await page.mouse.move(box.x + 81, y);
