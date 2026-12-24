@@ -909,6 +909,7 @@ function evictStalePanel(panel: vscode.WebviewPanel): void {
   dirtySpecPanels.delete(panel);
   specTabRegistry.unregister(panel);
   if (standalonePanel === panel) standalonePanel = undefined;
+  if (boardPanel === panel) boardPanel = undefined;
   if (lastActiveSpecPanel === panel) lastActiveSpecPanel = undefined;
   for (const [k, v] of openCustomEditorPanels) {
     if (v === panel) openCustomEditorPanels.delete(k);
@@ -1314,7 +1315,8 @@ function openOrRevealPanel(
   });
 }
 
-function openNewHomePanel(context: vscode.ExtensionContext) {
+/** A new tab with Home, or with the board of `boardScope`. */
+function openNewHomePanel(context: vscode.ExtensionContext, boardScope?: string) {
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
   const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : process.cwd();
   startWorkspaceServices?.();
@@ -1325,9 +1327,21 @@ function openNewHomePanel(context: vscode.ExtensionContext) {
     { enableScripts: true, retainContextWhenHidden: true }
   );
   standalonePanel = panel;
+  if (boardScope) {
+    boardPanel = panel;
+    shownBoards.set(panel, boardScope);
+  }
   bindSpecBrowserWebview(context, panel, fallbackRoot, '', true, () => {
     if (standalonePanel === panel) standalonePanel = undefined;
   });
+}
+
+/** Opens a file in its own spec tab. If a spec tab already shows the file, goes to that tab. */
+async function openUriInNewTab(context: vscode.ExtensionContext, targetUri: vscode.Uri): Promise<void> {
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(targetUri);
+  const rootDir = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(targetUri.fsPath);
+  const rel = toWorkspaceRelPath(targetUri, rootDir) || path.basename(targetUri.fsPath);
+  await openSpecFileInNewTab(context, { rootDir, resolved: targetUri.fsPath }, rel, null, { forceNewTab: true });
 }
 
 /** Opens a file in the reusable spec tab (when enabled) or in its own tab when `forceNewTab` is set. */
@@ -1336,7 +1350,7 @@ async function openSpecFileInNewTab(
   target: ResolvedWorkspacePath,
   fallbackRel: string,
   headingSlug: string | null,
-  opts?: { forceNewTab?: boolean; preserveFocus?: boolean }
+  opts?: { forceNewTab?: boolean; preserveFocus?: boolean; inBoardTab?: boolean }
 ): Promise<void> {
   const ext = path.extname(target.resolved).toLowerCase();
   const targetUri = vscode.Uri.file(target.resolved);
@@ -1365,6 +1379,12 @@ async function openSpecFileInNewTab(
     if (headingSlug) {
       postToSpec(alreadyOpen, { type: 'switchFile', path: targetRel, headingSlug });
     }
+    return;
+  }
+
+  // A story from the Specs sidebar takes the tab of the spec board, so Back returns to the board.
+  if (opts?.inBoardTab && boardPanel && isPreviewableSpecFile(target.resolved) && tryRevealPanel(boardPanel, undefined, preserveFocus)) {
+    postToSpec(boardPanel, { type: 'switchFile', path: targetRel, headingSlug });
     return;
   }
 
@@ -1656,7 +1676,8 @@ function bindSpecBrowserWebview(
           const accessHistory = readAccessHistory(context);
           const theme = getIdeThemeKind();
           let activePath = currentRelPath;
-          if (!activePath) {
+          const shownBoard = activePath ? undefined : shownBoards.get(webviewPanel);
+          if (!activePath && !shownBoard) {
             const activeDoc = vscode.window.activeTextEditor?.document;
             if (activeDoc && activeDoc.fileName.toLowerCase().endsWith('.md')) {
               const rel = toWorkspaceRelPath(activeDoc.uri, fallbackRootDir);
@@ -1707,10 +1728,11 @@ function bindSpecBrowserWebview(
             workspaceRoot,
             accessHistory,
             theme,
-            activePath,
-            initialHeading,
+            activePath: shownBoard ? BOARD_VIEW_PATH : activePath,
+            initialHeading: shownBoard ?? initialHeading,
             initialFileText,
             initialReviewedCopy,
+            backBoard: backBoards.get(webviewPanel),
             canSendToChat,
           });
           break;
@@ -1899,7 +1921,15 @@ function bindSpecBrowserWebview(
         }
         case 'openFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
+          const boardScope = typeof msg.boardScope === 'string' ? msg.boardScope.slice(0, 2000) : '';
+          shownBoards.delete(webviewPanel);
           if (!rel) {
+            if (boardScope) {
+              shownBoards.set(webviewPanel, boardScope);
+              boardPanel = webviewPanel;
+            } else if (boardPanel === webviewPanel) {
+              boardPanel = undefined;
+            }
             currentRelPath = '';
             unsavedState = null;
             if (dirtySpecPanels.delete(webviewPanel)) broadcastOpenTabsChanged();
@@ -1930,6 +1960,8 @@ function bindSpecBrowserWebview(
             if (typeof msg.headingSlug === 'string' && msg.headingSlug) {
               pendingHeadingByPath.set(nextFsKey, msg.headingSlug);
             }
+            if (boardScope) backBoards.set(panel, boardScope);
+            if (boardPanel === webviewPanel) boardPanel = panel;
             bindSpecBrowserWebview(context, panel, fallbackRootDir, nextRel, true);
             reply(true);
             setTimeout(() => {
@@ -1959,6 +1991,11 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
+          if (rel === BOARD_VIEW_PATH) {
+            openNewHomePanel(context, (headingSlug ?? ':all').slice(0, 2000));
+            reply(true);
+            break;
+          }
           const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))) {
             reply(false, undefined, `File not found: ${rel}`);
@@ -2818,6 +2855,7 @@ function bindSpecBrowserWebview(
       }
     }
     if (lastActiveSpecPanel === webviewPanel) lastActiveSpecPanel = undefined;
+    if (boardPanel === webviewPanel) boardPanel = undefined;
     watchBatchListeners.delete(onWatchBatch);
     cancelConfirms(panelWebview);
     if (currentRelPath) specFilesView?.clearActiveFile(currentRelPath);
@@ -2906,6 +2944,14 @@ async function promptUnsavedOnDispose(
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
+/** The tab that showed the spec board last. It can show a story now. Home or closing the tab ends it. */
+let boardPanel: vscode.WebviewPanel | undefined;
+/** The board that each tab shows now. */
+const shownBoards = new WeakMap<vscode.WebviewPanel, string>();
+/** Tabs that took the place of a tab with a board, and that board: Back opens it. */
+const backBoards = new WeakMap<vscode.WebviewPanel, string>();
+/** Mirrors `BOARD_VIEW_PATH` in `packages/ui-core/src/specView.ts`. */
+const BOARD_VIEW_PATH = '__sb_board__';
 /** Folder for a "Search in This Folder" request that arrived before the panel's page loaded. */
 let pendingSearchFolder: string | null = null;
 /** Board item the sidebar asked for before a page could take it. */
@@ -4339,12 +4385,13 @@ export function activate(context: vscode.ExtensionContext) {
 
   const sidebarRoot = primaryRoot;
   const openBoard = (scope: string) => {
-    // Reuse the page a file click would reuse.
-    const panel = isReuseSingleTabEnabled()
+    // The tab of the board, or else the page that a file click would reuse.
+    const filePanel = isReuseSingleTabEnabled()
       ? getReusableSpecPanel(vscode.ViewColumn.One)
       : standalonePanel && getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One
         ? standalonePanel
         : undefined;
+    const panel = boardPanel ?? filePanel;
     pendingOpenBoard = scope;
     if (!panel || !tryRevealPanel(panel)) {
       openOrRevealPanel(context);
@@ -4357,11 +4404,6 @@ export function activate(context: vscode.ExtensionContext) {
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
-    readFile: async (relPath) => {
-      const target = resolveWorkspacePath(relPath, sidebarRoot());
-      if (!target || !(await statAsync(target.resolved))?.isFile()) return null;
-      return fs.promises.readFile(target.resolved, 'utf8');
-    },
     readMarkdownFiles: (relPaths) => readWorkspaceMarkdown(relPaths, sidebarRoot()),
     openBoard,
     fileOp: runFileOp,
@@ -4375,7 +4417,10 @@ export function activate(context: vscode.ExtensionContext) {
       if (!target) return;
       const fsKey = normalizeFsKey(target.resolved);
       if (opts?.compareHead) externalMarkdownChanges.clear(fsKey);
-      await openSpecFileInNewTab(context, target, relPath, headingSlug, { preserveFocus: !headingSlug });
+      await openSpecFileInNewTab(context, target, relPath, headingSlug, {
+        preserveFocus: !headingSlug,
+        inBoardTab: opts?.inBoardTab,
+      });
       if (opts?.compareHead) {
         const panel =
           (reviewOwner && aliveSpecPanels.has(reviewOwner) ? reviewOwner : undefined) ??
@@ -4448,25 +4493,16 @@ export function activate(context: vscode.ExtensionContext) {
         openOrRevealPanel(context);
         return;
       }
-      const workspaceFolder = vscode.workspace.getWorkspaceFolder(targetUri);
-      const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(targetUri.fsPath);
-      const rel = toWorkspaceRelPath(targetUri, fallbackRoot);
-      const target: ResolvedWorkspacePath = {
-        rootDir: fallbackRoot,
-        resolved: targetUri.fsPath,
-      };
-      await openSpecFileInNewTab(context, target, rel || path.basename(targetUri.fsPath), null, {
-        forceNewTab: true,
-      });
+      await openUriInNewTab(context, targetUri);
     })
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('baSpecBrowser.home', (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand('baSpecBrowser.home', async (uri?: vscode.Uri) => {
       const targetUri =
         uri && uri.scheme === 'file' ? uri : getActiveEditorFileUri();
       if (targetUri && isPreviewableSpecFile(targetUri.fsPath)) {
-        openOrRevealPanel(context, targetUri);
+        await openUriInNewTab(context, targetUri);
         return;
       }
       openNewHomePanel(context);
@@ -4731,7 +4767,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       getFileInfo: (relativePath, docRelativePath) => callHost('getFileInfo', { relativePath, docRelativePath }),
       openExternal: (relativePath, docRelativePath) => callHost('openExternal', { relativePath, docRelativePath }),
       saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
-      openFile: (relativePath, opts) => callHost('openFile', { relativePath, headingSlug: opts?.headingSlug }),
+      openFile: (relativePath, opts) => callHost('openFile', { relativePath, headingSlug: opts?.headingSlug, boardScope: opts?.boardScope }),
       openInNewTab: (relativePath, headingSlug, docRelativePath) =>
         callHost('openInNewTab', { relativePath, headingSlug, docRelativePath }),
       consumeInitialHeading: (relativePath) => callHost('consumeInitialHeading', { relativePath }),

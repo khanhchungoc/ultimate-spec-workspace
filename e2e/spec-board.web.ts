@@ -193,14 +193,89 @@ test.describe('@web spec board', () => {
     await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
     const bar = page.getByRole('navigation', { name: 'Visuals' });
     await expect(bar.getByRole('button')).toHaveText(['Booking screen', 'Month page']);
-    // The styles of the start page do not reach the app: the outline text is complete, and paragraphs have the text color.
-    const row = page.locator('#app .sb-fb-outline-item').first();
-    await expect(row).toBeVisible();
-    expect(await row.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    // The styles of the start page do not reach the app: paragraphs have the text color.
     const colorOf = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
     expect(await colorOf('#app .sb-doc p')).toBe(await colorOf('#app .sb-doc'));
     await bar.getByRole('button', { name: 'Month page' }).click();
     await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
+  });
+
+  test('new tabs, the right-click menu, and the path above an open spec', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openFolder(page, SPECS);
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    // A name of an epic opens its board, as it does in the other views.
+    await page.locator('.sb-bp-list').getByRole('button', { name: 'Room booking', exact: true }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await page.getByLabel('Sort by').selectOption('id');
+    const name = page.locator('.sb-bp-name').first();
+
+    const middle = context.waitForEvent('page');
+    await name.click({ button: 'middle' });
+    await expect((await middle).locator('#sb-doc')).toContainText('Body of story 1.');
+    await (await middle).close();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+
+    await name.click({ button: 'right' });
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveText(['Open in New Tab', 'Copy Path']);
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(name).toBeFocused();
+    await name.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Copy Path' }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('user-stories/us-1.us.md');
+
+    // The path bar has its own room, and leads to the boards above the story.
+    await name.click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
+    const path = page.getByRole('navigation', { name: 'Spec path' });
+    await expect(path.locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'Room booking', 'See free rooms 1']);
+    const bar = (await path.boundingBox())!;
+    expect((await page.locator('#sb-doc').boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    const board = context.waitForEvent('page');
+    await path.getByRole('button', { name: 'Room booking' }).click({ button: 'middle' });
+    await expect((await board).locator('.sb-bp h1')).toContainText('Room booking');
+    await (await board).close();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(path).toBeHidden();
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await path.getByRole('button', { name: 'Room booking' }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
+  });
+
+  test('outline dots: the place on screen, the list over the text, and the keyboard', async ({ page }) => {
+    const filler = 'Text.\n\n'.repeat(12);
+    await openFolder(page, { 'guide.md': ['# Guide', '## One', '### Deep', '#### Deeper', '##### Too deep', '## Two', '## Three'].map((h) => `${h}\n\n${filler}`).join('') });
+    await page.locator('.sb-tree-item', { hasText: 'guide.md' }).click();
+    const outline = page.getByRole('navigation', { name: 'Outline' });
+    const rail = outline.locator('.sb-dots-rail');
+    await expect(rail.locator('i')).toHaveCount(6);
+    await expect(rail.locator('i').first()).toHaveClass(/is-current/);
+    const text = page.locator('#sb-doc h1');
+    const before = (await text.boundingBox())!.x;
+    await rail.hover();
+    await expect(outline.getByRole('listitem')).toHaveText(['Guide', 'One', 'Deep', 'Deeper', 'Two', 'Three']);
+    expect((await text.boundingBox())!.x).toBe(before);
+    await outline.getByRole('button', { name: 'Two' }).click();
+    await expect(outline.locator('[aria-current="location"]')).toHaveText('Two');
+    await expect(rail.locator('i.is-current')).toHaveCount(1);
+    await expect(rail.locator('i').nth(4)).toHaveClass(/is-current/);
+    await page.mouse.move(900, 400);
+    await expect(rail).toHaveAttribute('aria-expanded', 'false');
+
+    await rail.focus();
+    await page.keyboard.press('Enter');
+    await expect(rail).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(outline.getByRole('button', { name: 'Two' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(rail).toBeFocused();
+    await expect(rail).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
@@ -221,7 +296,8 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-tree-item[data-spec-key=":all"]')).toHaveClass(/active/);
     const epicRow = page.locator('.sb-tree-item[data-spec-key="epics/room-booking/room-booking.epic.md"]');
     await expect(epicRow).toContainText('EP-1');
-    await expect(epicRow).toContainText('5/30');
+    await expect(epicRow).toHaveAttribute('title', /5 of 30 closed/);
+    await expect(epicRow).not.toContainText('30');
     await epicRow.locator('.sb-tree-item-label').click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
     await expect(epicRow).toHaveClass(/active/);

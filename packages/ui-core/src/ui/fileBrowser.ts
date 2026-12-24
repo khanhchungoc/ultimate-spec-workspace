@@ -19,9 +19,7 @@ import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
 import { attachFileManagement, parentDir, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
-import { extractAtxHeadings } from '../markdown/headings.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   TREE_BASE_PAD,
   TREE_ICON,
@@ -48,7 +46,6 @@ import {
   mergeDeletedFiles,
   type FileActivityKind,
 } from './fileActivity.ts';
-import { LruCache } from './lruCache.ts';
 import type { SpecFolderSetup, SpecItem, SpecLevel, StatusSetup } from '../specBoard.ts';
 import type { SpecSource } from '../specSource.ts';
 import { isSpecialView } from '../accessHistory.ts';
@@ -57,7 +54,6 @@ import {
   buildSpecTree,
   findSpecRows,
   isSpecPath,
-  specCountHtml,
   specFilterScore,
   specIconLevels,
   specLevelIconHtml,
@@ -66,7 +62,6 @@ import {
   type SpecRow,
   type SpecTreeNode,
 } from './specTree.ts';
-import { createOutlinePane, type OutlineState } from './outlinePane.ts';
 import {
   createBookmarksPane,
   type BookmarksPaneController,
@@ -89,7 +84,7 @@ import {
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 
 /**
- * The file browser: header, filter, frozen folder rows, tree, outline pane
+ * The file browser: header, filter, frozen folder rows, tree
  * and live change markers. ONE component, mounted in two places:
  * the spec browser's Files drawer and the VS Code sidebar view. Anything
  * either place shows comes from here, so features never drift apart.
@@ -101,14 +96,18 @@ export interface FileBrowserBookmarksHost extends BookmarksPaneHost {
   addBookmarkFromTree(relPath: string, kind: 'file' | 'dir'): void;
 }
 
+export interface FileOpenOptions {
+  compareHead?: boolean;
+  /** A story of the Specs mode: it opens in the tab of the spec board, if there is one. */
+  inBoardTab?: boolean;
+}
+
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
   /** One level of a `lazy` folder (dependency / build folder), read when it is opened. */
   listDir?(path: string): Promise<FileTreeNode[]>;
-  /** File text, used to list the open Markdown file's headings in the Outline pane. */
-  readText(path: string): Promise<string>;
   /** Open a file, optionally at a heading. */
-  open(path: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
+  open(path: string, headingSlug: string | null, opts?: FileOpenOptions): void;
   /** Open the host IDE's native diff or merge editor for unsupported or conflicted files. */
   openNativeDiff?(path: string): Promise<void>;
   /** Uncommitted / staged / conflicted Git changes in the workspace. */
@@ -130,8 +129,6 @@ export interface FileBrowserHost {
   saveExpandedDirs(dirs: string[]): void;
   /** Persist main drill-down folder and split pane state (open folder, ratio, collapsed). */
   saveBrowseState?(state: FileBrowserBrowseState): void;
-  /** Persist the Outline pane's open/closed state and height. */
-  saveOutline?(state: OutlineState): void;
   /** Bookmarks pane & tree context-menu bookmarking. */
   bookmarks?: FileBrowserBookmarksHost;
   /** Tree context-menu "Search in This Folder". */
@@ -188,13 +185,8 @@ export interface FileBrowserController {
   /** Reload the tree from the host, then render. */
   reload(): Promise<void>;
   render(): void;
-  /** The file open in the browser; `text` refreshes its heading list. */
-  setActivePath(path: string, text?: string | null): void;
-  /** Refresh a file's heading list in the Outline pane. */
-  updateHeadings(path: string, text: string): void;
-  /** Highlight the heading in view in the Outline pane ('' for none). */
-  setActiveHeading(slug: string): void;
-  setOutlineState(state: Partial<OutlineState> | undefined): void;
+  /** The file open in the browser. */
+  setActivePath(path: string): void;
   /** Restore saved main drill-down folder and split-pane state. */
   setBrowseState?(state: Partial<FileBrowserBrowseState> | undefined): void;
   setBookmarksData(data: {
@@ -235,22 +227,12 @@ export interface FileBrowserController {
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
 
-type Heading = { depth: number; text: string; slug: string };
-
 export function isMarkdownFile(filePath: string): boolean {
   return /\.(md|markdown)$/i.test(filePath);
 }
 
 export function isHiddenTreeNode(node: Pick<FileTreeNode, 'name' | 'hidden'>): boolean {
   return node.hidden === true;
-}
-
-export function extractHeadingsUpToH3(md: string): Heading[] {
-  return extractAtxHeadings(md, 3).map(({ depth, text }) => ({
-    depth,
-    text,
-    slug: slugifyHeading(text),
-  }));
 }
 
 export function doesChangeAffectVisibleTree(
@@ -357,11 +339,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const splitScrollbarThumbEl = splitPaneEl.querySelector('.sb-fb-split-scrollbar .sb-tree-scrollbar-thumb') as HTMLElement | null;
   el.appendChild(splitPaneEl);
 
-  const outline = createOutlinePane(doc, {
-    open: (slug) => activateFile(activePath, slug),
-    save: (state) => host.saveOutline?.(state),
-  });
-  el.appendChild(outline.el);
   const bookmarksPane: BookmarksPaneController | null = host.bookmarks
     ? createBookmarksPane(doc, {
         ...host.bookmarks,
@@ -422,9 +399,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function getSplitAvailableHeight(): number {
     const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    const outlineH = outline.el.hidden ? 0 : outline.el.offsetHeight || 0;
     const bookmarksH = bookmarksPane && !bookmarksPane.el.hidden ? bookmarksPane.el.offsetHeight || 0 : 0;
-    return Math.max(0, (el.clientHeight || 0) - top - outlineH - bookmarksH);
+    return Math.max(0, (el.clientHeight || 0) - top - bookmarksH);
   }
 
   function layoutSplitPane() {
@@ -460,7 +436,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function layoutBottomPanes() {
     const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
     const room = el.clientHeight - top;
-    outline.layout(room);
     bookmarksPane?.layout(room);
     layoutSplitPane();
   }
@@ -539,10 +514,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
   removeWorkspaceFolderBtnEl.hidden = !host.removeWorkspaceFolder;
   const namesToggleEl = el.querySelector('.sb-fb-names-toggle') as HTMLElement;
+  let singleLineNames = false;
   const NAMES_KEY = 'sb-fb-single-line-names';
+  /** The rows of the Specs mode always have one line. The saved choice is for files only. */
+  const applySingleLineNames = () => {
+    treeWrapEl.classList.toggle('is-single-line', singleLineNames || specsMode);
+    splitPaneEl.classList.toggle('is-single-line', singleLineNames);
+    namesToggleEl.hidden = specsMode;
+  };
   const setSingleLineNames = (on: boolean) => {
-    treeWrapEl.classList.toggle('is-single-line', on);
-    splitPaneEl.classList.toggle('is-single-line', on);
+    singleLineNames = on;
+    applySingleLineNames();
     namesToggleEl.setAttribute('aria-checked', String(on));
     syncMiddleTruncation(treeEl);
     if (splitBrowseDir !== null) syncMiddleTruncation(splitTreeEl);
@@ -697,7 +679,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     host.saveHiddenPaths?.(Array.from(userHiddenPaths));
     render();
   }
-  const fileHeadingsCache = new LruCache<string, Heading[]>(50);
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Lazy folders being read right now. */
@@ -1208,8 +1189,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (kind !== 'changed') {
       const parentDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
       if (affectsVisibleTree([parentDir])) scheduleTreeRefresh();
-    } else if (path === activePath && ageMs === 0) {
-      void loadHeadings(path);
     }
     updateActivityUi();
     if (ageMs >= UPDATING_WINDOW_MS) return;
@@ -1229,10 +1208,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   ) {
     noteSpecChanges(events);
     const now = Date.now();
-    let reloadActiveHeadings = false;
     for (const ev of events) {
       fileActivity.record(ev.path, activePath, ev.kind, now);
-      if (ev.kind === 'changed' && ev.path === activePath) reloadActiveHeadings = true;
       clearTimeout(fileActivityTimers.get(ev.path));
       fileActivityTimers.set(
         ev.path,
@@ -1242,7 +1219,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }, UPDATING_WINDOW_MS + 50)
       );
     }
-    if (reloadActiveHeadings) void loadHeadings(activePath);
     if (events.length > 0) updateActivityUi();
     if (changedDirs.length > 0 && affectsVisibleTree(changedDirs)) {
       scheduleTreeRefresh();
@@ -1516,7 +1492,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const actions = spec.target ? hoverActionsHtml(copyPathBtnHtml(spec.target.path, spec.target.isDir)) : '';
     const notes = file ? reviewCountHtml(file, false) + reviewAddBtnHtml(file) : '';
     const current = cls.split(' ').includes('active') ? ' aria-current="page"' : '';
-    return `<div class="sb-tree-item ${cls}${marker.cls}" role="button" tabindex="0"${current}${rowTitleAttr([spec.title])}${attrs}${specRowAttrs(spec)} style="--sb-depth:${depth}">${leadHtml}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter || undefined)}</span>${badgesHtml(actions + specCountHtml(spec) + notes + marker.html)}</div>`;
+    return `<div class="sb-tree-item ${cls}${marker.cls}" role="button" tabindex="0"${current}${rowTitleAttr([spec.title])}${attrs}${specRowAttrs(spec)} style="--sb-depth:${depth}">${leadHtml}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter || undefined)}</span>${badgesHtml(actions + notes + marker.html)}</div>`;
   }
 
   function renderTreeNode(
@@ -2662,6 +2638,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function applySpecsMode() {
     specsMode = wantSpecs && specTree.length > 0;
     el.classList.toggle('is-specs', specsMode);
+    applySingleLineNames();
     filesBtnEl.setAttribute('aria-pressed', String(!specsMode));
     specsBtnEl.setAttribute('aria-pressed', String(specsMode));
     if (specsMode && changesOnly) {
@@ -2724,7 +2701,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function activateSpecRow(row: HTMLElement, rawTarget: HTMLElement) {
     const { toggleDir, specKey, specPath, specStory } = row.dataset;
     if (toggleDir && rawTarget.closest('.sb-tree-chevron')) toggleFolderNode(toggleDir, row);
-    else if (specStory && specPath) activateFile(specPath, null);
+    else if (specStory && specPath) activateFile(specPath, null, { inBoardTab: true });
     else {
       setBoardScope(specKey || ALL_SPECS);
       host.specs?.openBoard(specKey || ALL_SPECS);
@@ -2751,26 +2728,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     });
   }
 
-  function showOutline() {
-    outline.setFile(
-      isSpecialView(activePath) ? '' : (activePath.split('/').pop() ?? ''),
-      isMarkdownFile(activePath) ? (fileHeadingsCache.get(activePath) ?? []) : [],
-      activePath
-    );
-  }
-
-  /** Reads the file and refreshes its headings (the cached list shows meanwhile). */
-  async function loadHeadings(path: string) {
-    if (!isMarkdownFile(path)) return;
-    try {
-      fileHeadingsCache.set(path, extractHeadingsUpToH3(await host.readText(path)));
-      if (path === activePath) showOutline();
-    } catch {
-      // Unreadable file: the Outline just shows no headings.
-    }
-  }
-
-  function activateFile(filePath: string, headingSlug: string | null) {
+  function activateFile(filePath: string, headingSlug: string | null, opts?: FileOpenOptions) {
     // Opening clears its change marker, also for files shown outside the spec browser.
     fileActivity.markSeen(filePath);
     updateActivityUi();
@@ -2785,7 +2743,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         return;
       }
     }
-    host.open(filePath, headingSlug);
+    host.open(filePath, headingSlug, opts);
   }
 
   function setDirRowExpanded(rowEl: HTMLElement, expanded: boolean) {
@@ -3764,7 +3722,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
     },
     setGitChanges: applyGitChanges,
-    setActivePath(path, text) {
+    setActivePath(path) {
       const changedActive = path !== activePath && Boolean(path);
       // Selection follows the open file, so a folder clicked earlier does not stay marked.
       if (changedActive && !selection.has(path)) {
@@ -3789,9 +3747,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }
         if (changed) persistExpandedDirs();
       }
-      if (text !== undefined && text !== null) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      else if (text === undefined) void loadHeadings(path);
-      showOutline();
       updateActivityUi();
       updateCollapseAllButton();
       if (pinnedBookmarksMode) syncBookmarksPane();
@@ -3807,12 +3762,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         if (changedActive) pulseRevealedRow(row);
       }
     },
-    updateHeadings(path, text) {
-      fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      if (path === activePath) showOutline();
-    },
-    setActiveHeading: (slug) => outline.setActive(slug),
-    setOutlineState: (state) => outline.setState(state),
     setBrowseState(state) {
       if (!state) return;
       let changed = false;

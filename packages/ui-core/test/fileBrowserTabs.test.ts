@@ -257,7 +257,6 @@ test('clicking Changes switches synchronously once git setup state is cached', a
   const changes: GitWorkingChange[] = [{ path: 'specs/changed.md', status: 'modified', staged: false }];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     getGitSetupState: async () => {
@@ -293,7 +292,6 @@ test('canceling pending Changes switch via All click ignores stale setup resolut
   let resolveSetup!: (s: GitSetupState) => void;
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     getGitSetupState: () =>
@@ -324,7 +322,6 @@ test('identical setGitChanges payloads skip redundant DOM rebuilds and activity 
   const changes: GitWorkingChange[] = [{ path: 'specs/changed.md', status: 'modified', staged: false }];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     getGitStatus: async () => changes,
@@ -367,7 +364,6 @@ test('setFileSort only scans mtimes in Changes tab and ignores repeated unchange
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     getGitStatus: async () => changes,
@@ -408,7 +404,6 @@ test('Order by updated time lives under Changes tab, sorts chronologically, and 
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     getGitStatus: async () => changes,
@@ -487,7 +482,6 @@ test('Focus on current folder collapses all folders except the active file ances
 
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => multiFolderTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: (dirs) => savedDirs.push([...dirs].sort()),
     getGitStatus: async () => [{ path: 'guides/start.md', status: 'modified', staged: false }],
@@ -534,7 +528,6 @@ test('Changes tab renders Discard All button and per-file/folder hover discard b
 
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {
       openCalls++;
     },
@@ -630,7 +623,6 @@ test('symlink folders render is-symlink class and small link icon while normal f
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => symlinkTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -664,7 +656,6 @@ test('hideFromView and unhideFromView toggle file and folder visibility into (sh
   const savedHidden: string[][] = [];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     fileOp: async () => ({ ok: true, paths: [] }),
@@ -726,7 +717,6 @@ test('Folder browser (default) drills down one folder at a time, hides dot-plumb
 
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     fileOp: async (op) => {
@@ -853,7 +843,6 @@ test('middle click opens files in a new tab from both the file tree and bookmark
 
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: (path) => opened.push(path),
     openInNewTab: (path, slug) => {
       openedInNewTab.push({ path, slug });
@@ -932,7 +921,6 @@ test('clicking a bookmark in Folder browser opens that folder or file in the bro
 
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     bookmarks: {
@@ -991,7 +979,6 @@ test('Changes tab allows collapsing and re-expanding folders without hiding them
 
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: (dirs) => savedDirs.push([...dirs]),
     getGitStatus: async () => changes,
@@ -1045,7 +1032,6 @@ test('File Browser mode expands inline on single click and dives into folder on 
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => nestedTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -1109,7 +1095,6 @@ test('expanding a folder below preserves scrollTop and compensates any vertical 
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -1170,7 +1155,6 @@ test('expanding and collapsing a child folder updates only that folder subtree w
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -1292,7 +1276,6 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => deepTree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -1348,7 +1331,6 @@ test('split sidebar opens a second independent folder pane via middle-click, con
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => splitTree,
-    readText: async () => '',
     open: (p) => opened.push(p),
     saveExpandedDirs: () => {},
     fileOp: async () => ({ ok: true, paths: [] }),
@@ -1449,7 +1431,6 @@ test('split sidebar supports dragging and dropping files and folders between bot
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => treeData,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     fileOp: async (op) => {
@@ -1525,7 +1506,6 @@ test('file browser saves and restores main folder and split pane state across re
 
   const first = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
     saveBrowseState: (s) => saved.push({ ...s }),
@@ -1557,7 +1537,6 @@ test('file browser saves and restores main folder and split pane state across re
   // Restore saved state BEFORE reload (simulates reopening VS Code / restarting extension).
   const second = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -1608,7 +1587,6 @@ async function openSplit(extra: Record<string, unknown> = {}) {
   const opened: string[] = [];
   const browser = createFileBrowser(doc as unknown as Document, {
     listTree: async () => tree,
-    readText: async () => '',
     open: (p) => opened.push(p),
     saveExpandedDirs: () => {},
     fileOp: async () => ({ paths: [] }),
@@ -1704,7 +1682,6 @@ function specsBrowser(tree: FileTreeNode[], texts: Record<string, string>) {
   const calls: string[] = [];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => tree,
-    readText: async () => '',
     open: (path) => calls.push(`open ${path}`),
     saveExpandedDirs: () => {},
     specs: {
@@ -1757,7 +1734,7 @@ test('Specs mode: the row opens a board, the arrow opens the branch, a story ope
   click(storyRow);
   assert.deepEqual(calls, ['mode specs', 'board a.epic.md', 'open s.us.md']);
 
-  browser.setActivePath('s.us.md', null);
+  browser.setActivePath('s.us.md');
   assert.ok(root.querySelector('[data-spec-key="s.us.md"]')!.classes.has('active'));
   assert.ok(!epicRow().classes.has('active'));
 });

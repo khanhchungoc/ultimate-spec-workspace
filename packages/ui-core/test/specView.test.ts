@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, matchesSpec, shortenIds, sortSpecs,
+  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, matchesSpec, shortenIds, sortSpecs,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
@@ -24,6 +24,15 @@ test('shortens long IDs to the shortest unique ending, and keeps short ones', ()
   assert.deepEqual([...shortenIds(['ep-00-lib-002', 'ep-00-web-002']).values()], ['lib-002', 'web-002']);
   assert.deepEqual([...shortenIds(['EP-1', 'EP-2']).values()], ['EP-1', 'EP-2']);
   assert.deepEqual([...shortenIds(['', 'ep-00-lib-001', 'ep-00-lib-001']).values()], ['001']);
+});
+
+test('rows show only the last part of a long ID, and links show more if two items end the same', () => {
+  assert.deepEqual([...lastIdParts(['ep-00-lib-002', 'ep-00-web-002']).values()], ['002', '002']);
+  assert.deepEqual([...lastIdParts(['EP-1', 'US-12', '']).values()], ['EP-1', 'US-12']);
+  const m = model(...['ep-00-lib-002', 'ep-00-web-002', 'ep-00-web-003'].map((id) => file(`epics/${id}/x.epic.md`, { id, type: 'epic', title: id })));
+  assert.deepEqual([...m.shortIds.values()], ['002', '002', '003']);
+  assert.deepEqual([...m.linkIds.values()], ['lib-002', 'web-002', '003']);
+  assert.deepEqual(sortSpecs(m, [...m.items.values()].reverse(), 'id').map((s) => s.id), ['ep-00-lib-002', 'ep-00-web-002', 'ep-00-web-003']);
 });
 
 test('counts stories at any depth and keeps loose items in groups', () => {
@@ -95,7 +104,7 @@ test('sidebar rows: synthetic paths, counts, state icons and escaped text', () =
   const [all, first] = buildSpecTree(m);
   assert.equal(all.spec.key, ALL_SPECS);
   assert.ok(isSpecPath(first.path) && first.path !== epic.path);
-  assert.equal(first.spec.count, '1/2');
+  assert.equal(first.spec.title, 'EP-1 · Booking · 1 of 2 closed');
   assert.deepEqual(first.children!.map((c) => (c as typeof first).spec.icon.name), ['state-closed', 'state-open']);
   const row = (first.children![0] as typeof first).spec;
   assert.ok(specRowLeadHtml({ ...row, id: '<i>' }, null).includes('&lt;i&gt;'));

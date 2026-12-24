@@ -26,8 +26,13 @@ const RUNTIME_ONLY_SB_VARS = new Set([
   '--sb-changes-left-offset',
   '--sb-depth',
   '--sb-details-depth',
+  '--sb-dot-pitch',
+  '--sb-dots-height',
+  '--sb-dots-left',
+  '--sb-dots-top',
   '--sb-drawer-width',
   '--sb-indent',
+  '--sb-level',
   '--sb-right-panel-width',
   // Dynamically injected by packages/ide-ext/src/syntaxTheme.ts
   '--sb-ide-syn-bold',
@@ -114,8 +119,8 @@ test('Markdown viewer uses compact horizontal side padding tokens and unified bl
 
   assert.match(layoutCss, /--sb-gutter-width:\s*20px;/);
   assert.match(layoutCss, /--sb-doc-pad-right:\s*14px;/);
-  assert.match(layoutCss, /--sb-doc-pad-left:\s*var\(--space-24\);/);
-  assert.match(layoutCss, /\.sb-root\.sb-review-mode\s*\{[\s\S]*--sb-doc-pad-left:\s*14px;/);
+  assert.match(layoutCss, /--sb-doc-pad-left:\s*36px;/);
+  assert.match(layoutCss, /\.sb-root\.sb-review-mode\s*\{[\s\S]*--sb-doc-pad-left:\s*21px;/);
   assert.match(specCss, /\.sb-doc\s*\{[\s\S]*padding:\s*var\(--sb-doc-pad-top\)\s+var\(--sb-doc-pad-right\)\s+var\(--sb-doc-pad-bottom\)\s+var\(--sb-doc-pad-left\);/);
   assert.match(specCss, /\.sb-block-gutter\s*\{[\s\S]*left:\s*calc\(-1 \* var\(--sb-gutter-width\)\);[\s\S]*width:\s*var\(--sb-gutter-width\);/);
 });

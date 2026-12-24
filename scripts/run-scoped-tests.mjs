@@ -10,7 +10,7 @@ const UI_CORE_TAG_RULES = [
   { pattern: /^packages\/ui-core\/src\/ui\/bookmarksPane\.ts$|^packages\/ui-core\/src\/bookmarks\.ts$/, tags: ['@bookmarks'] },
   { pattern: /^packages\/ui-core\/src\/ui\/(addressBar|findReplace)\.ts$|^packages\/ui-core\/src\/search\.ts$/, tags: ['@search'] },
   {
-    pattern: /^packages\/ui-core\/src\/ui\/(fileBrowser|fileBrowserView|homePage|outlinePane|fileManage|treeNames|treeScroll)\.ts$/,
+    pattern: /^packages\/ui-core\/src\/ui\/(fileBrowser|fileBrowserView|homePage|fileManage|treeNames|treeScroll)\.ts$/,
     tags: ['@sidebar'],
   },
   { pattern: /^packages\/ui-core\/src\/ui\/(tableEditor|tableSpotlight|tableSelection)\.ts$|^packages\/ui-core\/src\/markdown\/table/, tags: ['@tables'] },

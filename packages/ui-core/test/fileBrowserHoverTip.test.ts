@@ -316,21 +316,6 @@ class DomStub {
       return;
     }
 
-    if (html.includes('sb-fb-outline')) {
-      for (const cls of [
-        'sb-fb-outline-head',
-        'sb-fb-outline-chevron',
-        'sb-fb-outline-file',
-        'sb-fb-outline-body',
-        'sb-fb-outline-bar',
-      ]) {
-        const d = new DomStub('div');
-        d.classList.add(cls);
-        this.appendChild(d);
-      }
-      return;
-    }
-
     // Parse rendered tree items (simulate 2-line wrap: 18px line-height, ~20 chars per line => 40 chars fit in 2 lines)
     const itemRe = /<div class="([^"]*sb-tree-item[^"]*)"[^>]*data-open-path="([^"]*)"[^>]*>[\s\S]*?<span class="sb-label-head">([^<]*)<\/span>/g;
     let m: RegExpExecArray | null;
@@ -407,7 +392,6 @@ test('2-line wrapping fits medium names without tooltip, middle-truncates >2-lin
   ];
   const fb = createFileBrowser(doc as unknown as Document, {
     listTree: async () => tree,
-    readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
   });

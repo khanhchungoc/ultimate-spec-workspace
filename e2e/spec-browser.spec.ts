@@ -146,9 +146,9 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const bookmarkBtn = page.locator(`${HOST_SELECTOR} .sb-addr-bookmark`);
     await expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
 
-    const outlineItem = page
-      .getByRole('region', { name: 'Outline' })
-      .getByRole('button', { name: '6. Login Sequence' });
+    const outline = page.locator(HOST_SELECTOR).getByRole('navigation', { name: 'Outline' });
+    await outline.locator('.sb-dots-rail').hover();
+    const outlineItem = outline.getByRole('button', { name: '6. Login Sequence' });
     await expect(outlineItem).toBeVisible();
     await outlineItem.click();
 

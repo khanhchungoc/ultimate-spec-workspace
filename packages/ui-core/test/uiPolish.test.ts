@@ -391,11 +391,8 @@ test('navbar hides undo/redo buttons and moves History + Settings submenu under 
   assert.match(css, /\.sb-settings-submenu/);
 });
 
-test('outline scrollbar hides at rest, shows on hover/focus-within, and trims right padding', () => {
+test('right panel scrollbar hides at rest and shows on hover', () => {
   const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
-  assert.match(css, /\.sb-root \.sb-fb-outline-body\s*\{[\s\S]*scrollbar-width:\s*none;/);
-  assert.match(css, /\.sb-root \.sb-fb-outline:hover \.sb-fb-outline-body[\s\S]*scrollbar-width:\s*thin;/);
-  assert.match(css, /\.sb-fb-outline-item\s*\{[\s\S]*padding-right:\s*var\(--space-4\)/);
   assert.match(css, /\.sb-right-panel-pane\s*\{[\s\S]*scrollbar-width:\s*none;/);
   assert.match(css, /\.sb-right-panel:hover \.sb-right-panel-pane[\s\S]*scrollbar-width:\s*thin;/);
 });
@@ -498,7 +495,7 @@ test('sidebar menu shows single-line icon/check, uses end ellipsis in single-lin
   assert.match(css, /\.sb-tree-wrap:hover \.sb-tree-children::before,\s*\.sb-fb-split-pane:hover \.sb-tree-children::before\s*\{\s*opacity:\s*1;\s*\}/);
   assert.doesNotMatch(css, /\.sb-tree-dir:is\(\.is-active-parent, \.is-active-ancestor\) \+ \.sb-tree-children::before\s*\{\s*opacity:\s*1;\s*\}/);
   assert.match(css, /\.sb-fb-more-item\[aria-checked="true"\] \.sb-fb-more-check\s*\{\s*opacity:\s*1;\s*\}/);
-  assert.match(fbTs, /splitPaneEl\.classList\.toggle\('is-single-line', on\)/);
+  assert.match(fbTs, /treeWrapEl\.classList\.toggle\('is-single-line', singleLineNames \|\| specsMode\)/);
   assert.match(fbTs, /syncMiddleTruncation\(splitTreeEl\)/);
   assert.match(css, /\.sb-fb-split-pane:hover \.sb-tree-scrollbar-thumb/);
   assert.match(fbTs, /SPLIT_WHEEL_SCALE\s*=\s*0\.45/);

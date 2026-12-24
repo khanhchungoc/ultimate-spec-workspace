@@ -19,8 +19,7 @@ export interface SpecRow {
   /** What the row's file actions work on. Null for groups. */
   target: { path: string; isDir: boolean } | null;
   icon: { name: IconName; tone: string; label: string };
-  /** Closed and total stories below, such as `2/5`. */
-  count: string;
+  /** Hint: the full ID, the status, and how many stories below are closed. */
   title: string;
 }
 
@@ -67,8 +66,12 @@ export function buildSpecTree(model: SpecModel): SpecTreeNode[] {
         icon: !item
           ? { name: node.key === ALL_SPECS ? 'blocks' : 'minus', tone: 'group', label: '' }
           : specItemIcon(item, model.statuses),
-        count: isStory || node.stories.length === 0 ? '' : `${node.closed}/${node.stories.length}`,
-        title: item ? [item.id, item.title, item.status].filter(Boolean).join(' · ') : '',
+        title: [
+          item?.id,
+          item?.title,
+          item?.status,
+          isStory || node.stories.length === 0 ? '' : `${node.closed} of ${node.stories.length} closed`,
+        ].filter(Boolean).join(' · '),
       },
     };
   };
@@ -111,9 +114,6 @@ export function specRowAttrs(spec: SpecRow): string {
     : '';
   return ` data-spec-key="${escapeHtml(spec.key)}"${spec.level === 'story' ? ' data-spec-story="1"' : ''}${target}`;
 }
-
-export const specCountHtml = (spec: SpecRow): string =>
-  spec.count ? `<span class="sb-tree-spec-count" title="Closed stories">${spec.count}</span>` : '';
 
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
