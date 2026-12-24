@@ -46,9 +46,44 @@ These replace the matching parts of [spec-board-spec.md](spec-board-spec.md).
 - The repo view shows only clear items. The folder menu uses both kinds.
 - **The original work type** of each card: story, bug, spike, or task.
 
+### Speed
+
+A right-click must never read files or start detection.
+
+**Measured on 2026-12-24** with invented specs of about 3.5 KB each, in Node, in the cloud container. File reading is not included.
+
+| Markdown files | One detection run |
+|---|---|
+| 525 | 0.1 s |
+| 2,100 | 0.4 to 0.7 s |
+| 5,250 | 1.7 to 2.4 s |
+| 10,500 | 5.1 to 5.8 s |
+| 5,000 notes without specs | 0.1 to 0.2 s |
+
+The time grows faster than the number of specs. Two searches in `specBoard.ts` go through too many items for each item: the choice between items with the same ID (`nearest`), and the search for an epic by its title. Each saved Markdown file also starts a full run, which can freeze the sidebar in a large repo.
+
+Rules for the build:
+
+1. **Menu:** When detection ends, save one summary for each folder: clear, weak, or none, with a count. The right-click only looks up that summary.
+2. **First seconds:** If detection is not ready, the menu opens at once without the option. It never waits.
+3. **Open a folder as specs:** Filter the items in memory. Do not detect again. Only new level choices from the user start a new run.
+4. **Fix the two slow searches in step 1,** before the new clues add work. Use an index for titles and for repeated IDs.
+5. **Keep the parsed result of each file.** After a save, parse only the changed file.
+6. **Large repos:** Pause between batches of files so that the sidebar still responds.
+7. **Weak clues:** Use only the path and the text that is already in memory. Never read a file again for them.
+
+| Action | Limit for 5,000 Markdown files |
+|---|---|
+| Right-click menu check | 5 ms |
+| Open a folder as specs, after detection | 100 ms |
+| Update after one saved file | 200 ms |
+| Longest pause of the sidebar during detection | 50 ms |
+
+Add a test that fails if the run time for 4 times the files grows by much more than 4 times. A fixed time limit is not reliable on shared test machines. Check the limits by hand in VS Code before release.
+
 ### Build order
 
-1. Step 1 below, with confidence and work type.
+1. Step 1 below, with confidence and work type. Fix the two slow searches first.
 2. Step 2 below: several stories in one file.
 3. The sidebar: Specs section, Outline move, folder menu, question for the levels, and bookmark.
 4. Step 3 below: layouts with one folder for each spec.
