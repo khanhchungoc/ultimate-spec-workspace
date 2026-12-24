@@ -14,7 +14,7 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
 const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], rows: {}, ...state });
+  renderBoardPageHtml(d, { query: '', parents: '', shown: {}, expanded: [], rows: {}, ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -285,7 +285,7 @@ test('controller: search, open, more, sort, scope change', () => {
   assert.equal(dom.element.innerHTML, shell, 'the search field is not re-rendered');
   assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article'), 1);
   assert.equal(dom.parts.get('.sb-bp-live')!.textContent, '1 story found');
-  dom.click({ 'data-bp-clear': '' });
+  dom.click({ 'data-bp-clear': 'query' });
   dom.click({ 'data-bp-more': 'open' });
   assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article'), 16);
 
@@ -297,9 +297,9 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
+  assert.deepEqual(page.getState(), { query: 'Title', parents: '', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
   page.update(all);
-  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
+  assert.deepEqual(page.getState(), { query: 'Title', parents: '', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
   // Board rows: the first row starts open if no row has work in progress.
   dom.type('input', 'query', '');
   const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
@@ -365,4 +365,39 @@ test('items inside a file: the heading opens, only the top item shows a change, 
   dom.click({ 'data-bp-open': part.key });
   dom.click({ 'data-bp-open': file.key });
   assert.deepEqual(calls, [['b.md', 'story-11'], ['b.md', null]]);
+});
+
+test('filter by epic or feature: keeps the matches with their stories, and opens the way to them', () => {
+  const feature = item('f.md', { level: 'feature', id: 'F-1', title: 'Card payments', parent: epic.key });
+  const other = item('e2.md', { level: 'epic', id: 'EP-2', title: 'Reports' });
+  const d = data([
+    epic, feature, other, item('pay.md', { parent: feature.key }), item('late.md', { parent: epic.key }),
+    item('chart.md', { parent: other.key }), item('loose.md', { title: 'Reports loose' }),
+  ]);
+  const shows = (html: string) => ['pay.md', 'late.md', 'chart.md', 'Reports loose'].filter((name) => html.includes(name));
+  // The first row that is left starts open. A story title does not count.
+  const reports = render(d, { parents: 'REP' });
+  assert.equal(count(reports, 'class="sb-bp-row"'), 1);
+  assert.deepEqual(shows(reports), ['chart.md']);
+  assert.deepEqual(shows(render(d, { parents: 'ep-1' })), ['pay.md', 'late.md']);
+  // Only the feature matches: its epic stays open, without the other stories.
+  assert.deepEqual(shows(render(d, { parents: 'payments card', rows: { [epic.key]: false } })), ['pay.md']);
+  const list = render({ ...d, view: 'list' }, { parents: 'payments', expanded: [feature.key] });
+  assert.ok(list.includes('Book loans'));
+  assert.deepEqual(shows(list), ['pay.md']);
+  // Search and filter work together.
+  assert.ok(render(d, { parents: 'reports', query: 'pay' }).includes('No stories match this search.'));
+  const none = render(d, { parents: 'zzz' });
+  assert.ok(none.includes('No epic or feature matches this filter.') && none.includes('data-bp-clear="parents"'));
+  // The board of a match shows everything, and a board with only stories has no filter.
+  assert.deepEqual(shows(render({ ...d, scope: epic.key }, { parents: 'loans', rows: { [`${epic.key}:loose`]: true } })), ['pay.md', 'late.md']);
+  const only = render({ ...d, scope: other.key }, { parents: 'zzz' });
+  assert.equal(only.includes('data-bp-input="parents"'), false);
+  assert.deepEqual(shows(only), ['chart.md']);
+});
+
+test('the sort by last update shows only if the times can be read', () => {
+  const d = data([epic, item('a.md', { parent: epic.key })]);
+  assert.equal(render(d).includes('Last updated'), false);
+  assert.ok(render({ ...d, times: new Map() }).includes('Last updated'));
 });

@@ -3,8 +3,8 @@ import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
-import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
-import type { SpecModel, SpecNode, SpecSort, SpecView } from '../specView.ts';
+import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, hasParents, matchParents, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
+import type { ParentMatch, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuItem } from './contextMenu.ts';
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
@@ -13,8 +13,10 @@ import { iconSvg, treeChevronHtml, TREE_SPACER_HTML } from './icons.ts';
 import { specIconHtml, specItemIcon } from './specTree.ts';
 
 type ColumnKey = BoardColumn | 'none';
+/** The text fields above the board, by their name in the page state. */
+type TextField = 'query' | 'parents';
 
-export interface BoardPageState { query: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; scrollTop?: number }
+export interface BoardPageState { query: string; /** Words in the ID or title of an initiative, epic or feature */ parents: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; scrollTop?: number }
 /** What the cards and rows show about files, by path. */
 export interface BoardPageMarks {
   model?: SpecModel | null;
@@ -31,6 +33,8 @@ export interface BoardPageData extends BoardPageMarks {
   /** SpecNode key. An unknown key falls back to ALL_SPECS. */
   scope: string;
   sort: SpecSort;
+  /** For the sort by last update. Without it, the page does not offer that sort. */
+  times?: SpecTimes;
   view: SpecView;
 }
 export interface BoardPageHost {
@@ -54,7 +58,7 @@ const PAGE = 15;
 /** Cards shown first per column of a board row, so many rows fit. */
 const ROW_PAGE = 5;
 const COLUMN_NAMES: Record<ColumnKey, string> = { open: 'Open', progress: 'In progress', closed: 'Closed', none: 'Uncategorized' };
-const SORT_NAMES: Record<SpecSort, string> = { priority: 'Priority', id: 'ID', title: 'Title', blocked: 'Blocked first' };
+const SORT_NAMES: Record<SpecSort, string> = { priority: 'Priority', id: 'ID', title: 'Title', updated: 'Last updated', blocked: 'Blocked first' };
 const VIEWS = { board: { name: 'Board', icon: 'blocks' }, list: { name: 'List', icon: 'list-ul' } } as const;
 const PRIORITY_NAMES = { high: 'High', medium: 'Medium', low: 'Low' } as const;
 const CLUES: Record<ParentReason, string> = {
@@ -228,8 +232,15 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks): stri
   );
 }
 
-function matching(node: SpecNode, query: string): SpecItem[] {
-  return node.stories.filter((story) => matchesSpec(story, query));
+function matching(node: SpecNode, query: string, parents: ParentMatch | null): SpecItem[] {
+  return node.stories.filter((story) => (!parents || parents.shown.has(story.key)) && matchesSpec(story, query));
+}
+
+/** The rows of the board that the filter keeps. */
+function rowsOf({ model, scope, sort, times }: BoardPageData, parents: ParentMatch | null): SpecNode[] {
+  if (!model) return [];
+  const rows = boardRows(model, scopeNode(model, scope), sort, times);
+  return parents ? rows.filter((row) => parents.shown.has(row.key)) : rows;
 }
 
 /** Keys of the rows that open, at any depth. */
@@ -237,9 +248,10 @@ const branchKeys = (node: SpecNode): string[] =>
   node.children.flatMap((child) => (child.children.length > 0 ? [child.key, ...branchKeys(child)] : []));
 
 /** A search shows the stories it finds with everything above them, all open. */
-function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: BoardPageState, marks: BoardPageMarks): string {
+function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state: BoardPageState, parents: ParentMatch | null): string {
+  const marks: BoardPageMarks = data;
   const searching = state.query.trim() !== '';
-  const found = new Set(matching(scope, state.query));
+  const found = new Set(matching(scope, state.query, parents));
   const expanded = new Set(state.expanded);
   // Room for the arrow only if a row can open.
   const spacer = branchKeys(scope).length > 0 ? TREE_SPACER_HTML : '';
@@ -247,12 +259,15 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
   const row = (node: SpecNode, depth: number): string => {
     const { item } = node;
     const isStory = item?.level === 'story';
+    if (parents && !parents.shown.has(node.key)) return '';
     if (searching && !(isStory ? found.has(item) : node.stories.some((s) => found.has(s)))) return '';
     const key = escapeHtml(node.key);
     const branch = node.children.length > 0;
-    const open = branch && (searching || expanded.has(node.key));
+    // Rows on the way to a match stay open.
+    const locked = searching || !!parents?.way.has(node.key);
+    const open = branch && (locked || expanded.has(node.key));
     const twist = branch
-      ? `<button type="button" class="sb-bp-twist" data-bp-toggle="${key}" aria-expanded="${open}" aria-label="Items in ${escapeHtml(node.title)}"${searching ? ' disabled' : ''}>${treeChevronHtml(open)}</button>`
+      ? `<button type="button" class="sb-bp-twist" data-bp-toggle="${key}" aria-expanded="${open}" aria-label="Items in ${escapeHtml(node.title)}"${locked ? ' disabled' : ''}>${treeChevronHtml(open)}</button>`
       : spacer;
     const name = !isStory
       ? `<button type="button" class="sb-bp-name" data-bp-scope="${key}" title="Open the board of this item">${escapeHtml(node.title)}</button>`
@@ -277,7 +292,7 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
     );
   };
   const rows = (node: SpecNode, depth: number): string =>
-    sortChildren(model, node, sort).map((child) => row(child, depth)).join('');
+    sortChildren(model, node, data.sort, data.times).map((child) => row(child, depth)).join('');
   const all = (which: 'all' | 'none', label: string, icon: 'expand-all' | 'collapse-all'): string =>
     `<button type="button" class="sb-btn sb-btn-icon" data-bp-expand="${which}" title="${label}" aria-label="${label}">${iconSvg(icon, 14)}</button>`;
   const actions = !searching && branchKeys(scope).length > 0
@@ -322,21 +337,21 @@ const isRowOpen = (model: SpecModel, rows: readonly SpecNode[], row: SpecNode, s
   state.rows[row.key] ?? (inProgress(model, row) || (row === rows[0] && !rows.some((one) => inProgress(model, one))));
 
 /** A search shows only the rows with a match, all open. */
-function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly SpecNode[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
-  const searching = state.query.trim() !== '';
+function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly SpecNode[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks, parents: ParentMatch | null): string {
+  const locked = state.query.trim() !== '' || !!parents?.way.has(row.key);
   const inRow = new Set(row.stories);
   const stories = found.filter((story) => inRow.has(story));
   if (stories.length === 0) return '';
   const { item } = row;
   const key = escapeHtml(row.key);
   const title = escapeHtml(row.title);
-  const open = searching || isRowOpen(model, rows, row, state);
+  const open = locked || isRowOpen(model, rows, row, state);
   const name = model.nodes.has(row.key)
     ? `<button type="button" class="sb-bp-name" data-bp-scope="${key}" title="Open the board of this item">${title}</button>`
     : `<span class="sb-bp-name">${title}</span>`;
   return (
     `<section class="sb-bp-row"><div class="sb-bp-row-head">` +
-    `<button type="button" class="sb-bp-twist" data-bp-row="${key}" aria-expanded="${open}" aria-label="Stories in ${title}"${searching ? ' disabled' : ''}>${treeChevronHtml(open)}</button>` +
+    `<button type="button" class="sb-bp-twist" data-bp-row="${key}" aria-expanded="${open}" aria-label="Stories in ${title}"${locked ? ' disabled' : ''}>${treeChevronHtml(open)}</button>` +
     `<h2>${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${changeHtml(marks, item, row)}</h2>` +
     `<div class="sb-bp-line">${progressHtml(model, row)}</div></div>` +
     (open ? `<div class="sb-bp-cols">${columnsHtml(model, columns, stories, state, marks, row)}</div>` : '') +
@@ -353,42 +368,54 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   const node = scopeNode(model, data.scope);
   const isList = data.view === 'list';
   if (node.stories.length === 0 && !(isList && node.children.length > 0)) return `<p class="sb-bp-empty">No stories yet</p>`;
-  const found = sortSpecs(model, matching(node, state.query), data.sort);
+  const parents = matchParents(model, node, state.parents);
+  const clearFilter = parents ? `<button type="button" class="sb-btn" data-bp-clear="parents">Clear filter</button>` : '';
+  if (parents?.shown.size === 0) return `<p class="sb-bp-empty">No epic or feature matches this filter.</p>${clearFilter}`;
+  const found = sortSpecs(model, matching(node, state.query, parents), data.sort, data.times);
   if (found.length === 0 && state.query.trim()) {
     const all = node.key === ALL_SPECS ? '' : `<button type="button" class="sb-btn" data-bp-all>Search all specs</button>`;
-    return `<p class="sb-bp-empty">No stories match this search.</p><button type="button" class="sb-btn" data-bp-clear>Clear search</button>${all}`;
+    return `<p class="sb-bp-empty">No stories match this search.</p><button type="button" class="sb-btn" data-bp-clear="query">Clear search</button>${clearFilter}${all}`;
   }
-  if (isList) return listHtml(model, node, data.sort, state, data);
+  if (isList) return listHtml(model, node, data, state, parents);
+  if (found.length === 0) return `<p class="sb-bp-empty">No stories yet</p>${clearFilter}`;
   const columns: ColumnKey[] = [...BOARD_COLUMNS];
   // Decided by the whole scope, so a search does not move the columns.
   if (columnCounts(model, node.stories).none > 0) columns.push('none');
   const style = `style="--sb-bp-n:${columns.length}"`;
-  const rows = boardRows(model, node, data.sort);
+  const rows = rowsOf(data, parents);
   if (rows.length === 0) return `<div class="sb-bp-cols" ${style}>${columnsHtml(model, columns, found, state, data)}</div>`;
   const counts = columnCounts(model, found);
   const titles = columns.map((column) => `<h2>${columnTitle(column, counts[column])}</h2>`).join('');
   return (
     `<div class="sb-bp-rows" ${style}><div class="sb-bp-cols sb-bp-heads">${titles}</div>` +
-    `${rows.map((row) => rowHtml(model, columns, rows, row, found, state, data)).join('')}</div>`
+    `${rows.map((row) => rowHtml(model, columns, rows, row, found, state, data, parents)).join('')}</div>`
   );
 }
 
 const hasTools = ({ model, scope }: BoardPageData): boolean => !!model && scopeNode(model, scope).children.length > 0;
 
+const hasFilter = ({ model, scope }: BoardPageData): boolean => !!model && hasParents(scopeNode(model, scope));
+
 function countText(data: BoardPageData, state: BoardPageState): string {
-  if (!data.model || !state.query.trim()) return '';
-  const n = matching(scopeNode(data.model, data.scope), state.query).length;
+  if (!data.model) return '';
+  const node = scopeNode(data.model, data.scope);
+  const parents = matchParents(data.model, node, state.parents);
+  if (!parents && !state.query.trim()) return '';
+  const n = matching(node, state.query, parents).length;
   return `${n} ${n === 1 ? 'story' : 'stories'} found`;
 }
 
 function toolsHtml(data: BoardPageData, state: BoardPageState): string {
-  const options = SPEC_SORTS.map((s) => `<option value="${s}"${s === data.sort ? ' selected' : ''}>${SORT_NAMES[s]}</option>`).join('');
+  const options = SPEC_SORTS.filter((s) => s !== 'updated' || data.times).map((s) => `<option value="${s}"${s === data.sort ? ' selected' : ''}>${SORT_NAMES[s]}</option>`).join('');
   const views = SPEC_VIEWS.map((v) =>
     `<button type="button" class="sb-seg-btn" data-bp-view="${v}" aria-pressed="${v === data.view}">${iconSvg(VIEWS[v].icon, 14)}${VIEWS[v].name}</button>`).join('');
+  const field = (name: TextField, icon: 'search' | 'filter', label: string): string =>
+    `<label class="sb-bp-find">${iconSvg(icon, 14)}${hidden(label)}<input type="search" data-bp-input="${name}" placeholder="${label}" value="${escapeHtml(state[name])}" autocomplete="off"></label>`;
   return (
     `<div class="sb-bp-tools">` +
     `<div class="sb-seg" role="group" aria-label="View">${views}</div>` +
-    `<label class="sb-bp-find">${iconSvg('search', 14)}${hidden('Search ID or title')}<input type="search" data-bp-input="query" placeholder="Search ID or title" value="${escapeHtml(state.query)}" autocomplete="off"></label>` +
+    field('query', 'search', 'Search ID or title') +
+    (hasFilter(data) ? field('parents', 'filter', 'Filter by epic or feature') : '') +
     `<label class="sb-bp-sort">Sort by <select class="sb-select" data-bp-input="sort">${options}</select></label>` +
     `<p class="sb-sr-only sb-bp-live" aria-live="polite">${countText(data, state)}</p>` +
     `</div>`
@@ -414,12 +441,13 @@ export function createBoardPage(
   scroller: { scrollTop: number } = container
 ): BoardPageController {
   let current = data;
-  const state: BoardPageState = { query: initial?.query ?? '', shown: { ...initial?.shown }, expanded: initial?.expanded ?? [], rows: { ...initial?.rows } };
+  const state: BoardPageState = { query: initial?.query ?? '', parents: initial?.parents ?? '', shown: { ...initial?.shown }, expanded: initial?.expanded ?? [], rows: { ...initial?.rows } };
   // Restored once there is content to scroll.
   let pendingScroll = initial?.scrollTop;
 
   const getState = (): BoardPageState => ({
     query: state.query,
+    parents: state.parents,
     shown: { ...state.shown },
     expanded: state.expanded,
     rows: { ...state.rows },
@@ -452,9 +480,9 @@ export function createBoardPage(
     [...container.querySelectorAll<HTMLElement>(`[${attribute}]`)].find((el) => el.getAttribute(attribute) === value)?.focus();
   };
   const rowsNow = (): SpecNode[] =>
-    current.model && current.view === 'board' ? boardRows(current.model, scopeNode(current.model, current.scope), current.sort) : [];
-  const setQuery = (query: string): void => {
-    state.query = query;
+    current.model && current.view === 'board' ? rowsOf(current, matchParents(current.model, scopeNode(current.model, current.scope), state.parents)) : [];
+  const setText = (field: TextField, text: string): void => {
+    state[field] = text;
     renderResults();
     changed();
   };
@@ -505,7 +533,10 @@ export function createBoardPage(
   const onClick = (event: MouseEvent): void => {
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
-    const el = (event.target as Element).closest('[data-bp-open],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]');
+    const hit = event.target as Element;
+    // A press on the empty space of a parent row counts for its arrow.
+    const el = hit.closest('[data-bp-open],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
+      hit.closest('.sb-bp-row-head, .sb-bp-branch')?.querySelector('.sb-bp-twist:not(:disabled)');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
     const visuals = el.getAttribute('data-bp-visuals');
@@ -515,6 +546,7 @@ export function createBoardPage(
     const toggle = el.getAttribute('data-bp-toggle');
     const rowKey = el.getAttribute('data-bp-row');
     const expand = el.getAttribute('data-bp-expand');
+    const clear = el.getAttribute('data-bp-clear') as TextField | null;
     if (open !== null) {
       const item = current.model?.items.get(open);
       if (!item?.path || current.changes?.get(item.path)?.kind === 'deleted') return;
@@ -557,10 +589,10 @@ export function createBoardPage(
         .find((cell) => cell.getAttribute('data-bp-cell') === more)
         ?.querySelectorAll<HTMLElement>('.sb-bp-cover')[before]?.focus();
       changed();
-    } else if (el.getAttribute('data-bp-clear') !== null) {
-      const input = part('[data-bp-input="query"]') as HTMLInputElement | null;
+    } else if (clear !== null) {
+      const input = part(`[data-bp-input="${clear}"]`) as HTMLInputElement | null;
       if (input) input.value = '';
-      setQuery('');
+      setText(clear, '');
       input?.focus();
     } else {
       host.openScope(ALL_SPECS);
@@ -580,7 +612,8 @@ export function createBoardPage(
   };
   const onInput = (event: Event): void => {
     const input = event.target as HTMLInputElement;
-    if (input.getAttribute('data-bp-input') === 'query' && input.value !== state.query) setQuery(input.value);
+    const field = input.getAttribute('data-bp-input');
+    if ((field === 'query' || field === 'parents') && input.value !== state[field]) setText(field, input.value);
   };
   const onChange = (event: Event): void => {
     const select = event.target as HTMLSelectElement;
@@ -608,8 +641,8 @@ export function createBoardPage(
       const focused = container.ownerDocument?.activeElement;
       const focus = focused && container.contains(focused) ? FOCUS_KEYS.find((name) => focused.hasAttribute(name)) : undefined;
       const sameScope = next.scope === current.scope;
-      if (sameScope && next.model === current.model && next.sort === current.sort && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.failed === current.failed) return;
-      const keepTools = sameScope && hasTools(current) && hasTools(next);
+      if (sameScope && next.model === current.model && next.sort === current.sort && next.times === current.times && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.failed === current.failed) return;
+      const keepTools = sameScope && hasTools(current) && hasTools(next) && hasFilter(current) === hasFilter(next);
       const scrollTop = scroller.scrollTop;
       current = next;
       if (!sameScope) state.shown = {};

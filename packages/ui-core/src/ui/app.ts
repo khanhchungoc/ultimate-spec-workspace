@@ -1192,6 +1192,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** The same change marks as in the file list, by path. A new map only if a mark changed. */
   let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
   let boardVisuals: ReadonlyMap<string, readonly SpecVisual[]> = new Map();
+  /** When the Markdown files last changed, for the sort by last update. A new map only if a time changed. */
+  let boardTimes: ReadonlyMap<string, number> = new Map();
+  let boardTimesLoading = false;
+  let boardTimesStale = false;
   /** Specs that were just deleted. They stay on the board for a moment, crossed out. */
   let boardDeleted: SpecItem[] = [];
   let deletedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1245,6 +1249,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return boardChanges;
   }
 
+  /** Reads the times only while the board uses them. Calls during a read lead to one more read. */
+  async function refreshBoardTimes() {
+    boardTimesStale = true;
+    if (boardTimesLoading) return;
+    boardTimesLoading = true;
+    try {
+      while (boardTimesStale && adapter.getFileMtimes && activePath === BOARD_VIEW_PATH && settings.specSort === 'updated') {
+        boardTimesStale = false;
+        const found = Object.entries(await adapter.getFileMtimes()).filter(([path, time]) => isMarkdownFile(path) && Number.isFinite(time));
+        if (found.length === boardTimes.size && found.every(([path, time]) => boardTimes.get(path) === time)) continue;
+        boardTimes = new Map(found);
+        if (activePath === BOARD_VIEW_PATH) renderBoardView();
+      }
+    } catch {
+      // The last known times stay. Without any, the board uses the ID order.
+    } finally {
+      boardTimesLoading = false;
+    }
+  }
+
   function renderBoardView() {
     addressBar.setBookmarked(false, false);
     addressBar.setPath('');
@@ -1256,7 +1280,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes : undefined, view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1277,7 +1301,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
           openScopeInNewTab: openBoardInNewTab,
           copyPath: (path) => void adapter.copyToClipboard(path, path),
-          onSortChange: (specSort) => saveSpecSetting({ specSort }),
+          onSortChange: (specSort) => {
+            saveSpecSetting({ specSort });
+            void refreshBoardTimes();
+          },
           onViewChange: (specView) => saveSpecSetting({ specView }),
         },
         savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
@@ -1316,6 +1343,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function refreshSpecs() {
     // Before the first file list, an empty result would look like "the item on the board is gone".
     if (!specSource || treeStale || !lastTreeFetchMs || !showsSpecs()) return;
+    void refreshBoardTimes();
     const seq = ++boardSeq;
     let items: SpecItem[];
     try {

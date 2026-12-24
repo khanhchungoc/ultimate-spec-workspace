@@ -76,6 +76,47 @@ test.describe('@web spec board', () => {
     await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('a click on empty space opens a parent row, the filter keeps matching epics, and the newest file comes first', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await allSpecs(page).click();
+    const heads = page.locator('.sb-bp-row-head');
+    const arrow = page.getByRole('button', { name: 'Stories in Reports and exports' });
+    await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+    const head = heads.filter({ hasText: 'Reports and exports' });
+    const middle = async () => ({ x: (await head.boundingBox())!.width * 0.6, y: 20 });
+    await head.click({ position: await middle() });
+    await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+    await head.click({ position: await middle() });
+    await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+
+    const filter = page.getByRole('searchbox', { name: 'Filter by epic or feature' });
+    await filter.fill('office rep');
+    await expect(heads).toHaveCount(1);
+    await expect(heads).toContainText('Reports and exports');
+    await expect(filter).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath('board-filter.png') });
+    await filter.fill('nothing');
+    await page.getByRole('button', { name: 'Clear filter' }).click();
+    await expect(heads).toHaveCount(2);
+    await expect(filter).toBeFocused();
+
+    await page.evaluate(
+      async ({ folder, text }) => {
+        const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        const writable = await (await (await root.getDirectoryHandle('user-stories')).getFileHandle('us-8.us.md')).createWritable();
+        await writable.write(text);
+        await writable.close();
+      },
+      { folder: FOLDER, text: story(8, 'EP-2', 'Draft') }
+    );
+    await page.getByLabel('Sort by').selectOption({ label: 'Last updated' });
+    await expect(heads.first()).toContainText('Reports and exports');
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    const rows = page.locator('.sb-bp-list tbody tr');
+    await rows.first().locator('td').nth(1).click();
+    await expect(rows.nth(1)).toContainText('US-8');
+  });
+
   test('the blocking card is marked, and search results open on the board or in this tab', async ({ page }) => {
     await openFolder(page, SPECS);
     await allSpecs(page).click();

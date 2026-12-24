@@ -57,6 +57,8 @@
 .sb-bp-row > .sb-bp-cols { padding: var(--space-4) 0 var(--space-16); }
 .sb-bp-row-head { display: flex; align-items: center; gap: var(--space-8); min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-md); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-row-head:hover { background: var(--sb-hover); }
+/* The whole parent row opens and closes, so a double click must not select its text. */
+.sb-bp :is(.sb-bp-row-head, .sb-bp-branch):has(.sb-bp-twist:not(:disabled)) { cursor: pointer; user-select: none; }
 .sb-bp .sb-bp-row-head h2 { display: flex; align-items: center; gap: var(--space-6); min-width: 0; font-size: inherit; font-weight: var(--weight-semibold); }
 .sb-bp-row-head h2 > .sb-bp-name { color: var(--sb-fg); overflow-wrap: anywhere; }
 .sb-bp-row-head h2 > .sb-bp-id { flex: none; font-size: var(--text-sm); font-weight: var(--weight-regular); }

@@ -222,3 +222,12 @@ test('tree rows of items inside a file open the file at the heading; no folder i
   assert.ok(specRowAttrs(row.spec).includes('data-spec-path="docs/epics/x.md" data-spec-heading="story-11-a"'));
   assert.deepEqual([...specFolders(found).keys()], []);
 });
+
+test('last updated: newest first, a parent counts what is below it, and unknown times come last in ID order', () => {
+  const other = file('epics/reports/reports.epic.md', { id: 'EP-2', type: 'epic', title: 'Reports' });
+  const m = model(epic, other, story(1), story(2), story(3), story(4), story(5, { 'epic-id': 'EP-2' }));
+  const times = new Map([['stories/s2.us.md', 10], ['stories/s3.us.md', 30], ['stories/s5.us.md', 40], ['epics/booking/booking.epic.md', 20]]);
+  assert.deepEqual(sortSpecs(m, m.all.stories, 'updated', times).map((s) => s.id), ['US-5', 'US-3', 'US-2', 'US-1', 'US-4']);
+  assert.deepEqual(titles(boardRows(m, m.all, 'updated', times)), ['Reports', 'Booking']);
+  assert.deepEqual(sortSpecs(m, m.all.stories, 'updated').map((s) => s.id), ['US-1', 'US-2', 'US-3', 'US-4', 'US-5']);
+});

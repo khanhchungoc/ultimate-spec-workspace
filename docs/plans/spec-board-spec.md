@@ -76,7 +76,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 | List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. **Expand all** and **Collapse all** act on the whole list. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
 
 - **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
-- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow opens or closes the row.
+- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow, or a click on the empty space of the row, opens or closes the row. Parent rows in the List tab do the same.
 - **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
@@ -161,8 +161,10 @@ Each icon answers one question. If an icon only repeats what the user already kn
 ### Search and sort
 
 - Search matches the ID and title of stories below the selected item. If it finds nothing, the board offers **Search all specs**.
-- **Sort by** has four options: Priority (default), ID, Title, and Blocked first. There is no priority filter.
+- **Filter by epic or feature** matches the ID and title of the initiatives, epics, and features below the selected item. Every word must match. A match shows with all its stories. Rows above a match stay open. Search and filter work together. The field shows only if there are such items. If the selected item is inside a match, the board shows all its stories.
+- **Sort by** has five options: Priority (default), ID, Title, Last updated, and Blocked first. There is no priority filter.
 - The sort applies to the cards in each column, the Overview sections, and the items below each parent in the List tab. Equal items use the ID order. The sidebar always uses the ID order.
+- **Last updated** puts the newest file change first. A parent uses the newest change of its own file and of all items below it. Finished rows still come after the others on the board.
 - Stories without a priority come last. Save the last sort option for each workspace.
 - If no story matches, the board says so and offers **Clear search**.
 
