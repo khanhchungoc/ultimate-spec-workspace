@@ -16,6 +16,7 @@ type ColumnKey = BoardColumn | 'none';
 export interface BoardPageState { query: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; scrollTop?: number }
 /** What the cards and rows show about files, by path. */
 export interface BoardPageMarks {
+  model?: SpecModel | null;
   /** Files that are new or changed. The marks are the same as in the file list. A deleted story stays for a moment. */
   changes?: ReadonlyMap<string, FileChangeState>;
   /** Wireframes, diagrams and images of each spec. */
@@ -32,9 +33,10 @@ export interface BoardPageData extends BoardPageMarks {
   view: SpecView;
 }
 export interface BoardPageHost {
-  openFile(path: string): void;
+  /** `heading` is the anchor of an item inside the file, or null. */
+  openFile(path: string, heading: string | null): void;
   /** Shows the wireframes, diagrams and images of a spec over the board. */
-  openVisuals(path: string): void;
+  openVisuals(key: string): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
   onSortChange(sort: SpecSort): void;
@@ -52,11 +54,13 @@ const VIEWS = { board: { name: 'Board', icon: 'blocks' }, list: { name: 'List', 
 const PRIORITY_NAMES = { high: 'High', medium: 'Medium', low: 'Low' } as const;
 const CLUES: Record<ParentReason, string> = {
   setup: 'your folder setup',
+  heading: 'the heading above it',
   field: 'a parent field in the file',
   label: 'a link labelled "Parent"',
   link: 'a link between the files',
   folder: 'the folder',
   title: 'the epic title field',
+  number: 'the number in the ID',
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
@@ -71,13 +75,16 @@ function scopeNode(model: SpecModel, scope: string): SpecNode {
   return model.nodes.get(scope) ?? model.all;
 }
 
-const changeOf = (marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined =>
-  item?.path ? marks.changes?.get(item.path) : undefined;
+/** A deleted file takes all its items. Another change shows on the file's top item only. */
+function changeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
+  const change = item?.path ? marks.changes?.get(item.path) : undefined;
+  return change && (change.kind === 'deleted' || !marks.model?.unmarked.has(item!.key)) ? change : undefined;
+}
 
 /** The change of a file that the spec links to. A drawing in the text belongs to the spec itself. */
 function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
   if (!item?.path || !marks.changes?.size) return undefined;
-  for (const { path } of marks.visuals?.get(item.path) ?? []) {
+  for (const { path } of marks.visuals?.get(item.key) ?? []) {
     const change = path ? marks.changes.get(path) : undefined;
     if (change) return change;
   }
@@ -88,11 +95,11 @@ const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
   node.children.some((child) => changeOf(marks, child.item) || visualChangeOf(marks, child.item) || hasChangeBelow(marks, child));
 
 function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
-  const visuals = item?.path ? marks.visuals?.get(item.path) : undefined;
+  const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
   const label = `Show ${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}: ${visuals.map((v) => v.name).join(', ')}`;
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.path!)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
 }
 
 /** The mark of the item's own file, then a dot if something below it changed. */
@@ -158,9 +165,15 @@ function idHtml(model: SpecModel, item: SpecItem): string {
   const twins = model.duplicates.get(item.key);
   const id = shortId ? `<span class="sb-bp-id" title="${escapeHtml(item.id)}">${escapeHtml(shortId)}</span>` : '';
   if (!twins) return id;
-  const folders = [...new Set(twins.map((k) => parentDir(k) || 'the workspace root'))];
+  const folders = [...new Set(twins.map((k) => parentDir(model.items.get(k)?.path ?? k) || 'the workspace root'))];
   return id + mark(iconSvg('copy', 14), `Same ID in ${folders.join(', ')}`, 'sb-bp-dup');
 }
+
+/** The type of work, such as "Bug". A normal item shows nothing. */
+const kindHtml = (item: SpecItem): string =>
+  item.kind
+    ? `<span class="sb-bp-kind">${hidden('Type: ')}${escapeHtml(item.kind[0].toUpperCase() + item.kind.slice(1))}</span>`
+    : '';
 
 /** A stop sign with the IDs that block the story, or the quiet "Depends on" of a story that has not started. */
 function dependencyHtml(model: SpecModel, item: SpecItem, showWaiting: boolean): string {
@@ -191,6 +204,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks): stri
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item));
+  meta.push(kindHtml(item));
   meta.push(visualsHtml(marks, item));
   if (stages) meta.push(stageHtml(stages));
 
@@ -241,7 +255,7 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
     const progress = isStory ? (stages ? stageHtml(stages) : '') : progressHtml(model, node) || '<span>No stories yet</span>';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
       `<td>${item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : ''}</td>` +
       `<td class="sb-bp-wide">${priority ? `<span class="sb-bp-line"><span class="sb-bp-mark sb-bp-${priority}">${iconSvg(`priority-${priority}`, 14)}</span>${PRIORITY_NAMES[priority]}</span>` : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
@@ -286,12 +300,14 @@ function columnsHtml(model: SpecModel, columns: readonly ColumnKey[], stories: r
   }).join('');
 }
 
-/** Rows with work in progress start open. */
-const isRowOpen = (model: SpecModel, row: SpecNode, state: BoardPageState): boolean =>
-  state.rows[row.key] ?? columnCounts(model, row.stories).progress > 0;
+const inProgress = (model: SpecModel, row: SpecNode): boolean => columnCounts(model, row.stories).progress > 0;
+
+/** Rows with work in progress start open. Without any, the first row does, so that the board shows some cards. */
+const isRowOpen = (model: SpecModel, rows: readonly SpecNode[], row: SpecNode, state: BoardPageState): boolean =>
+  state.rows[row.key] ?? (inProgress(model, row) || (row === rows[0] && !rows.some((one) => inProgress(model, one))));
 
 /** A search shows only the rows with a match, all open. */
-function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
+function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly SpecNode[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
   const searching = state.query.trim() !== '';
   const inRow = new Set(row.stories);
   const stories = found.filter((story) => inRow.has(story));
@@ -299,7 +315,7 @@ function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode,
   const { item } = row;
   const key = escapeHtml(row.key);
   const title = escapeHtml(row.title);
-  const open = searching || isRowOpen(model, row, state);
+  const open = searching || isRowOpen(model, rows, row, state);
   const name = model.nodes.has(row.key)
     ? `<button type="button" class="sb-bp-name" data-bp-scope="${key}" title="Open the board of this item">${title}</button>`
     : `<span class="sb-bp-name">${title}</span>`;
@@ -338,7 +354,7 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   const titles = columns.map((column) => `<h2>${columnTitle(column, counts[column])}</h2>`).join('');
   return (
     `<div class="sb-bp-rows" ${style}><div class="sb-bp-cols sb-bp-heads">${titles}</div>` +
-    `${rows.map((row) => rowHtml(model, columns, row, found, state, data)).join('')}</div>`
+    `${rows.map((row) => rowHtml(model, columns, rows, row, found, state, data)).join('')}</div>`
   );
 }
 
@@ -440,10 +456,10 @@ export function createBoardPage(
     const rowKey = el.getAttribute('data-bp-row');
     const expand = el.getAttribute('data-bp-expand');
     if (open !== null) {
-      const path = current.model?.items.get(open)?.path;
-      if (!path || current.changes?.get(path)?.kind === 'deleted') return;
+      const item = current.model?.items.get(open);
+      if (!item?.path || current.changes?.get(item.path)?.kind === 'deleted') return;
       changed(); // Saves the scroll position for Back.
-      host.openFile(path);
+      host.openFile(item.path, item.heading);
     } else if (visuals !== null) {
       host.openVisuals(visuals);
     } else if (scope !== null) {
@@ -460,9 +476,10 @@ export function createBoardPage(
       refocus('data-bp-toggle', toggle);
       changed();
     } else if (rowKey !== null) {
-      const row = rowsNow().find((r) => r.key === rowKey);
+      const rows = rowsNow();
+      const row = rows.find((r) => r.key === rowKey);
       if (!row) return;
-      state.rows = { ...state.rows, [rowKey]: !isRowOpen(current.model!, row, state) };
+      state.rows = { ...state.rows, [rowKey]: !isRowOpen(current.model!, rows, row, state) };
       renderResults();
       refocus('data-bp-row', rowKey);
       changed();

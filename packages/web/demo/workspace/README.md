@@ -6,7 +6,7 @@ This page is **Ultimate Spec Browser** with sample files. RoomFlow is an invente
 
 ## Try these steps
 
-1. In the sidebar, select **Specs**. The epics and stories appear as a tree, each with its state.
+1. In the sidebar, look at **Specs** below the files. It shows the epics and stories as a tree, each with its state.
 2. Select an epic to open its **board**. Select a card to open the story, then press Back.
 3. Open the [Room Booking epic](requirements/output/epic-01-room-booking/epic-01-room-booking.epic.md) and select any text, table, or list to edit it.
 4. Press `Ctrl+L` and type a word to find it in all files.

@@ -363,6 +363,7 @@ function buildLazyMatcher(rootPath: string, ignoredDirs: Set<string> | null): La
   const rootUri = vscode.Uri.file(rootPath);
   const searchExclude = vscode.workspace.getConfiguration('search', rootUri).get<Record<string, unknown>>('exclude');
   return makeLazyDirMatcher({
+    rootPath,
     ignoredDirs,
     isSearchExcluded: makeExcludeMatcher(searchExclude, process.platform === 'win32'),
   });
@@ -4357,11 +4358,6 @@ export function activate(context: vscode.ExtensionContext) {
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
-    readFile: async (relPath) => {
-      const target = resolveWorkspacePath(relPath, sidebarRoot());
-      if (!target || !(await statAsync(target.resolved))?.isFile()) return null;
-      return fs.promises.readFile(target.resolved, 'utf8');
-    },
     readMarkdownFiles: (relPaths) => readWorkspaceMarkdown(relPaths, sidebarRoot()),
     openBoard,
     fileOp: runFileOp,

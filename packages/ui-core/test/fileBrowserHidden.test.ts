@@ -249,7 +249,6 @@ test('isHiddenTreeNode detects OS-hidden entries only, not dot-prefixed entries'
 test('OS-hidden files, folders, and dot-plumbing files are collapsed under (show hidden) while dot-prefixed folders stay visible', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -293,7 +292,6 @@ test('OS-hidden files, folders, and dot-plumbing files are collapsed under (show
 test('each expanded subfolder has its own (show hidden) toggle when it contains OS-hidden or dot-plumbing items', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -322,7 +320,6 @@ test('each expanded subfolder has its own (show hidden) toggle when it contains 
 test('filter search finds hidden items and setActivePath reveals hidden ancestors', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -344,14 +341,13 @@ test('filter search finds hidden items and setActivePath reveals hidden ancestor
   assert.equal(treeEl.querySelector('[data-open-path="docs/os-hidden.md"]'), null);
 
   // Opening a hidden file via setActivePath reveals its (show hidden) parent
-  browser.setActivePath('.hidden-dir/secret.md', '# Secret');
+  browser.setActivePath('.hidden-dir/secret.md');
   assert.ok(treeEl.querySelector('[data-open-path=".hidden-dir/secret.md"]'));
 });
 
 test('filter matches folders and files using navbar search rules and highlights matched text', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -416,7 +412,6 @@ test('filter debounces large trees and shows capped match status note', async ()
   ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => bigTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -443,7 +438,6 @@ test('folder rows include quick-copy Markdown link button with folder tooltip an
   const copied: string[] = [];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
     fileOp: async (op) => {
@@ -468,7 +462,6 @@ test('reload shows loading indicator while folder tree is pending and clears it 
   let resolveTree!: (nodes: FileTreeNode[]) => void;
   const browser = createFileBrowser(makeDoc(), {
     listTree: () => new Promise<FileTreeNode[]>((res) => { resolveTree = res; }),
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -491,7 +484,6 @@ test('reload shows loading indicator while folder tree is pending and clears it 
 test('setIndexing toggles background progress bar and live status without hiding loaded tree', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });
@@ -530,7 +522,6 @@ test('reload preserves user-expanded lazy folders and ignores stale out-of-order
       return new Promise<FileTreeNode[]>((r) => { resolveSecond = r; });
     },
     listDir: async (dir) => (dir === 'dist' ? [{ kind: 'file', name: 'bundle.js', path: 'dist/bundle.js' }] : []),
-    readText: async () => '# Hi',
     open: () => {},
     saveExpandedDirs: () => {},
   });

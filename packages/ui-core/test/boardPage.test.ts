@@ -7,8 +7,8 @@ import type { BoardPageData, BoardPageState } from '../src/ui/boardPage.ts';
 
 function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
   return {
-    key, path: key, level: 'story', id: key.replace(/\W/g, ''), title: `Title ${key}`, status: 'To Do', priority: '',
-    parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null, ...extra,
+    key, path: key, heading: null, level: 'story', id: key.replace(/\W/g, ''), title: `Title ${key}`, status: 'To Do', priority: '',
+    kind: null, parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null, ...extra,
   };
 }
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
@@ -158,6 +158,15 @@ test('board rows: one per parent, open if work is in progress, with a link to th
   assert.equal(count(found, 'class="sb-bp-row"'), 1);
 });
 
+test('board rows: without work in progress, the first row starts open, and the user can close it', () => {
+  const second = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Second' });
+  const d = data([epic, second, item('a.md', { parent: epic.key }), item('b.md', { parent: second.key })]);
+  const html = render(d);
+  assert.ok(html.includes('Title a.md'));
+  assert.equal(html.includes('Title b.md'), false);
+  assert.equal(render(d, { rows: { [epic.key]: false } }).includes('Title a.md'), false);
+});
+
 test('list: closed at first, opens in place, and a search opens the way to its stories', () => {
   const started = item('a.md', { parent: epic.key, status: 'Doing', priority: 'High', dependsOn: ['b.md'] });
   const later = item('b.md', { parent: epic.key, dependsOn: ['c.md'] });
@@ -243,12 +252,13 @@ test('controller: search, open, more, sort, scope change', () => {
   assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
   page.update(all);
   assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
-  // Board rows: a row without work in progress starts closed.
+  // Board rows: the first row starts open if no row has work in progress.
   dom.type('input', 'query', '');
   const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
+  assert.equal(cards(), 5);
+  dom.click({ 'data-bp-row': epic.key });
   assert.equal(cards(), 0);
   dom.click({ 'data-bp-row': epic.key });
-  assert.equal(cards(), 5);
   dom.click({ 'data-bp-more': `open ${epic.key}` });
   assert.equal(cards(), 16);
   dom.click({ 'data-bp-row': epic.key });
@@ -274,4 +284,37 @@ test('controller: search, open, more, sort, scope change', () => {
   page.destroy();
   assert.equal(dom.listeners.size, 0);
   assert.equal(dom.element.innerHTML, '');
+});
+
+test('a work item shows its type as an escaped word on the card and in the list', () => {
+  const d = data([item('a.md', { kind: 'bug' }), item('b.md')]);
+  for (const html of [render(d), render({ ...d, view: 'list' }, { expanded: [':no-parent'] })]) {
+    assert.equal(count(html, 'class="sb-bp-kind"'), 1);
+    assert.ok(html.includes('<span class="sb-sr-only">Type: </span>Bug</span>'));
+  }
+  assert.equal(render(data([item('a.md', { kind: '<b>' })])).includes('<b>'), false);
+});
+
+test('items inside a file: the heading opens, only the top item shows a change, visuals are per item', () => {
+  const file = item('b.md', { level: 'epic', id: 'EP-9' });
+  const part = item('b.md#story-11', { path: 'b.md', heading: 'story-11', parent: 'b.md' });
+  const visual = { name: 'Flow', path: null, line: 1, shown: true, source: '' };
+  const d: BoardPageData = {
+    ...data([file, part]),
+    changes: new Map([['b.md', { kind: 'changed', updating: false }]]),
+    visuals: new Map([[part.key, [visual]]]),
+  };
+  const html = render(d, { rows: { [file.key]: true } });
+  assert.equal(count(html, 'title="Updated"'), 1, 'only the file item shows the mark');
+  assert.equal(html.includes('class="sb-bp-card" data-kind'), false);
+  assert.ok(html.includes(`data-bp-visuals="${part.key}"`));
+  const dom = fakeContainer();
+  const calls: unknown[][] = [];
+  createBoardPage(dom.element as unknown as HTMLElement, d, {
+    openFile: (path, heading) => calls.push([path, heading]),
+    openVisuals: () => {}, openScope: () => {}, onSortChange: () => {}, onViewChange: () => {},
+  }, { scrollTop: 0 });
+  dom.click({ 'data-bp-open': part.key });
+  dom.click({ 'data-bp-open': file.key });
+  assert.deepEqual(calls, [['b.md', 'story-11'], ['b.md', null]]);
 });

@@ -1,11 +1,11 @@
 /**
- * Rows of the sidebar's Specs mode, and the spec icons of the file list.
+ * Rows of the sidebar's Specs section, and the spec icons of the file list.
  * The Specs tree is drawn by the file list itself (`fileBrowser.ts`): this module only turns
  * the specs into tree nodes and gives the parts that a file row does not have.
  */
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
+import { SPEC_LEVELS, columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
 import { ALL_SPECS, matchesSpec, type SpecModel, type SpecNode } from '../specView.ts';
 import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, type IconName } from './icons.ts';
 import { baseName, parentDir } from './fileManage.ts';
@@ -18,6 +18,8 @@ export interface SpecRow {
   id: string;
   /** What the row's file actions work on. Null for groups. */
   target: { path: string; isDir: boolean } | null;
+  /** The anchor of an item inside a file. Null opens the whole file. */
+  heading: string | null;
   icon: { name: IconName; tone: string; label: string };
   /** Closed and total stories below, such as `2/5`. */
   count: string;
@@ -64,6 +66,7 @@ export function buildSpecTree(model: SpecModel): SpecTreeNode[] {
         level: item?.level ?? null,
         id: model.shortIds.get(node.key) ?? '',
         target: item ? { path: item.path ?? item.key, isDir: item.path === null } : null,
+        heading: item?.heading ?? null,
         icon: !item
           ? { name: node.key === ALL_SPECS ? 'blocks' : 'minus', tone: 'group', label: '' }
           : specItemIcon(item, model.statuses),
@@ -109,7 +112,8 @@ export function specRowAttrs(spec: SpecRow): string {
   const target = spec.target
     ? ` data-spec-path="${escapeHtml(spec.target.path)}"${spec.target.isDir ? ' data-spec-dir="1"' : ''}`
     : '';
-  return ` data-spec-key="${escapeHtml(spec.key)}"${spec.level === 'story' ? ' data-spec-story="1"' : ''}${target}`;
+  const heading = spec.heading ? ` data-spec-heading="${escapeHtml(spec.heading)}"` : '';
+  return ` data-spec-key="${escapeHtml(spec.key)}"${spec.level === 'story' ? ' data-spec-story="1"' : ''}${target}${heading}`;
 }
 
 export const specCountHtml = (spec: SpecRow): string =>
@@ -121,12 +125,14 @@ const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}
 export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
   const folders = new Map<string, SpecItem>();
   for (const item of items) {
-    const { key, path, id } = item;
+    const { key, path, id, heading } = item;
     if (!path) {
       folders.set(key, item);
       continue;
     }
-    const folder = parentDir(key);
+    // A folder is named after a file, not after a part of one.
+    if (heading !== null) continue;
+    const folder = parentDir(path);
     const name = plain(baseName(folder));
     const stem = plain(baseName(path).split('.')[0]);
     const named = name && (stem.startsWith(name) || name.startsWith(stem) || (id !== '' && name.includes(plain(id))));
@@ -142,9 +148,12 @@ export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
 export function specIconLevels(items: readonly SpecItem[]): Map<string, SpecLevel> {
   const levels = new Map<string, SpecLevel>();
   for (const [folder, { level }] of specFolders(items)) levels.set(folder, level);
-  for (const { key, level } of items) {
-    levels.set(key, level);
-    for (let folder = parentDir(key); folder; folder = parentDir(folder)) {
+  for (const { key, path, heading, level } of items) {
+    const file = path ?? key;
+    // A file with only items inside it shows the highest of their levels.
+    const shown = heading === null ? undefined : levels.get(file);
+    if (!shown || SPEC_LEVELS.indexOf(level) < SPEC_LEVELS.indexOf(shown)) levels.set(file, level);
+    for (let folder = parentDir(file); folder; folder = parentDir(folder)) {
       if (folderLevel(folder) === level) {
         levels.set(folder, level);
         break;

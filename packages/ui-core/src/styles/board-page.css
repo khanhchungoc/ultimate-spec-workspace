@@ -123,6 +123,7 @@
 .sb-bp-item { display: flex; align-items: center; gap: var(--space-6); padding-left: calc(var(--sb-depth) * var(--space-20)); }
 .sb-bp-item > .sb-bp-id { flex: none; color: var(--sb-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .sb-bp-item > .sb-bp-dup { flex: none; color: var(--sb-muted); }
+.sb-bp-item > .sb-bp-kind { flex: none; color: var(--sb-muted); font-size: var(--text-sm); }
 .sb-bp .sb-bp-twist { flex: none; display: inline-flex; margin: calc(-1 * var(--space-4)); padding: var(--space-4); border-radius: var(--radius-sm); }
 .sb-bp-twist:hover:not(:disabled) { background: var(--sb-action-hover); }
 .sb-bp .sb-bp-twist:disabled { cursor: default; }
@@ -160,4 +161,17 @@
   .sb-bp-bar i.sb-bp-progress,
   .sb-bp-stage i.sb-bp-stage-doing { background: Highlight; }
   .sb-bp-bar i.sb-bp-open { background: Canvas; }
+}
+
+/* The picked folder, above the board. */
+.sb-bp-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+  font-size: var(--text-md);
+  color: var(--sb-muted);
+  text-align: left;
+  overflow-wrap: anywhere;
 }

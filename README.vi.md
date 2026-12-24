@@ -12,6 +12,22 @@ Hoạt động trên VS Code, Cursor, Kiro và Antigravity.
 
 ![Giới thiệu nhanh về Ultimate Spec Explorer](docs/media/ultimate-spec-explorer-teaser.gif)
 
+## Demo
+
+Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một dự án mẫu nhỏ, bạn sửa thoải mái và tải lại trang để về bản gốc.
+
+| Định dạng | Demo | Nội dung |
+|---|---|---|
+| Thư mục specs (mặc định) | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/) | Epic, user story, wireframe và sơ đồ |
+| BMAD Method | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Epic và story, trạng thái lấy từ từng file story |
+| OpenSpec | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/openspec/) | Các change kèm task, và change đã lưu trữ |
+| Spec Kit | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/spec-kit/) | Thư mục tính năng gồm user story và task |
+| Kiro | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/kiro/) | Requirements, design và tasks trong `.kiro/specs` |
+| AWS AI-DLC | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/ai-dlc/) | Intent, unit of work và story |
+| Superpowers | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/superpowers/) | Tài liệu thiết kế và kế hoạch triển khai |
+| GSD | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/gsd/) | Các phase và plan trong `.planning` |
+| Backlog.md | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/backlog-md/) | Milestone, task và subtask |
+
 ## Bắt đầu
 
 ![Ba bước được đánh số: nhấn nút Ultimate Spec Explorer ở bên trái, chọn một đặc tả, hoặc tìm kiếm tất cả](docs/media/readme/01-get-started.png)
