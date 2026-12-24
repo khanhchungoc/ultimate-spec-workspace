@@ -405,7 +405,7 @@ test('cross-block Delete arms non-text table/code targets and dirty restore pres
   assert.match(css, /\.sb-delete-arm-pill/);
   assert.match(appTs, /Press Delete again to delete \$\{label\}/);
   assert.match(appTs, /armDeleteLabel/);
-  assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?lastReviewedText = dirtyRestore\.text;/);
+  assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?session\.lastReviewedText = dirtyRestore\.text;/);
 });
 
 test('fileBrowserView keeps settings.expandedDirs in sync across save and host broadcasts', () => {
@@ -424,7 +424,7 @@ test('new-file diffs drop full green highlights while keeping left margin bars',
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
   assert.match(appTs, /openFileWithCompareHead[\s\S]*?adapter\.git\.getLog\(nextPath,\s*\{\s*limit:\s*1\s*\}\)/);
-  assert.match(appTs, /docEl\.classList\.toggle\(\s*'sb-diff-new-file',\s*isMarkdownDoc && Boolean\(compareSession && compareSession\.baseText === '' && diffEntries\.length > 0\)/);
+  assert.match(appTs, /docEl\.classList\.toggle\(\s*'sb-diff-new-file',\s*isMarkdownDoc && Boolean\(session\.compareSession && session\.compareSession\.baseText === '' && diffEntries\.length > 0\)/);
   assert.match(css, /\.sb-diff-new-file \.sb-diff-add\s*\{[^}]*background:\s*transparent;/);
   assert.match(css, /\.sb-diff-new-file \.spec-code \.sb-diff-line\.is-add[\s\S]*?background:\s*transparent;/);
 });

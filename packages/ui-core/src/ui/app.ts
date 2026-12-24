@@ -15,6 +15,7 @@ import {
   type AccessHistoryPageHandle,
   type HistoryViewToggleHost,
 } from './accessHistoryPage.ts';
+import { createAppSession } from './appSession.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import { attachOpenTabsMenu } from './openTabsMenu.ts';
 import type {
@@ -92,7 +93,6 @@ import {
 import {
   locateTextLines,
   mountHtmlPage,
-  type HtmlPageHandle,
   type HtmlReviewMark,
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
@@ -119,7 +119,7 @@ import {
 } from '../diff/diffEngine.ts';
 import { createJumpPillController, diffActionButtonsHtml, pickNextDiffIndex, renderDiffBlockHtml } from '../diff/diffUi.ts';
 import { createDiffOverview } from '../diff/diffOverview.ts';
-import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
+import { diffBaseText, editKeepsReviewInSync } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showSpecColumns } from './specColumns.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
@@ -182,7 +182,6 @@ import {
   isBinaryOrReferencePreview,
   isSpecBrowserFile,
   isPlainTextFile,
-  type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
 import type { EditorHandle } from './blockEditor.ts';
 import {
@@ -534,24 +533,17 @@ const NARROW_PANEL_QUERY = '(max-width: 960px)';
 type RightPanelTab = NonNullable<UserSettings['rightPanelTab']>;
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
-  let activePath = '';
-  let currentText = '';
-  let savedText = '';
-  let lastReviewedText = '';
+  const session = createAppSession();
   let diffEntries: BlockDiffEntry[] = [];
   let diffMode: DiffDisplayMode = 'sticky';
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
   let htmlDiagrams: Record<string, string> = {};
-  let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false };
-  const isOutsideChangeHighlightsEnabled = () => settings.outsideChangeHighlights === true;
+  const isOutsideChangeHighlightsEnabled = () => session.settings.outsideChangeHighlights === true;
   let workspaceRoot = '';
   let workspaceName = '';
-  let knownFiles: string[] = [];
   let knownFolders: string[] = [];
   let workspaceTree: FileTreeNode[] = [];
   const lazyDirCache = new Map<string, FileTreeNode[]>();
-  let knownPaths = new Set<string>(['']);
-  let knownLazyDirs: string[] = [];
   let searchWithinPath = '';
   const headingCache = new LruCache<string, SearchHeading[]>(50);
   let selectedBlockAnchor: BookmarkAnchor | null = null;
@@ -565,10 +557,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let pendingBlockAnchor: BookmarkAnchor | null = null;
   let dismissDiscardUndo: (() => void) | null = null;
   let ideTheme: 'light' | 'dark' = 'light';
-  let editingBlockId: string | null = null;
-  let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
-  let activeEditorDirty = false;
-  let isDirty = false;
   let lastReportedDirty = false;
   // Outside edits (AI agents, other tools) that arrived while the buffer had unsaved work.
   let pendingExternal: string | null = null;
@@ -578,13 +566,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let showExternalReview = false;
   let removedNotice: { notes: RemovedNote[]; unplaced: RemovedNote[] } | null = null;
   let suppressNextClickBlockId: string | null = null;
-  let diagramHandles: DiagramMountHandle[] = [];
   let lazyDiagramHandles: LazyDiagramMountHandle[] = [];
-  let renderedBlocks: SpecBlock[] = [];
   let hasDetailsBlocks = false;
   let cachedBlocksText: string | null = null;
   let cachedBlocks: SpecBlock[] = [];
-  function getParsedBlocks(text: string = currentText): SpecBlock[] {
+  function getParsedBlocks(text: string = session.currentText): SpecBlock[] {
     if (cachedBlocksText === text) return cachedBlocks;
     cachedBlocks = parseSpecBlocks(text);
     cachedBlocksText = text;
@@ -604,8 +590,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     return headings;
   }
-  // Standalone plain HTML page preview (not an ultimate diagram).
-  let activeHtmlPage: HtmlPageHandle | null = null;
   let activeCodeView: CodeFileView | null = null;
   // Outside change to a standalone diagram file that arrived while the diagram had unsaved edits.
   let diagramDiskPending: string | null = null;
@@ -621,9 +605,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let lastRenderedPath = '';
   let renderDocSeq = 0;
   let pendingQuoteBlock: SpecBlock | null = null;
-  // Review mode: temporary notes for the agent chat. In memory only; cleared on exit.
-  let reviewMode = false;
-  let canSendToChat = false;
+  // Review mode: the notes are in memory only, and cleared on exit.
   let reviewHoverEl: HTMLElement | null = null;
   let reviewNotes: ReviewNote[] = [];
   let reviewTray: ReviewTrayController | null = null;
@@ -632,11 +614,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const reviewSnips = new Map<string, { blob: Blob; url: string }>();
   let reviewSnipSeq = 0;
   let reviewSnipSelection: { cancel(): void } | null = null;
-  let activePreviewHandle: PreviewMountHandle | null = null;
   let activeLoadSeq = 0;
   let closeInlineLightbox: (() => void) | null = null;
   let activeSpotlight: { blockId: string; startLine: number; handle: TableSpotlightHandle } | null = null;
-  let isRawDocMode = false;
   let activeRawMdView: CodeFileView | null = null;
   let rawMdMountSeq = 0;
   let rawDiffTimer: ReturnType<typeof setTimeout> | null = null;
@@ -663,8 +643,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const RIGHT_PANEL_MIN_WIDTH = 180;
   let rightPanelWidth = 280;
   let rightPanelTab: RightPanelTab = 'outline';
-  /** Version History: the older version the document is compared with (null = normal view). */
-  let compareSession: CompareSession | null = null;
   const gherkinTableBlocks = new Set<string>();
   const wireframeRawBlocks = new Set<string>();
   let activeSelectionHistory: { startLine: number; endLine: number; label: string } | null = null;
@@ -964,10 +942,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let refreshDetailsTable: (() => void) | null = null;
 
   function updateTreePaths(nodes: FileTreeNode[]) {
-    const before = knownFiles;
+    const before = session.knownFiles;
     workspaceTree = nodes;
     lazyDirCache.clear();
-    knownFiles = collectFilePaths(nodes);
+    session.knownFiles = collectFilePaths(nodes);
     const folders: string[] = [];
     const lazyDirs: string[] = [];
     const collectFolders = (items: readonly FileTreeNode[]) => {
@@ -982,22 +960,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
     collectFolders(nodes);
     knownFolders = folders;
-    knownLazyDirs = lazyDirs;
-    knownPaths = collectKnownPaths(nodes);
+    session.knownLazyDirs = lazyDirs;
+    session.knownPaths = collectKnownPaths(nodes);
     verifiedLocalLinkExists.clear();
     markBrokenLinks();
     refreshBookmarksUi();
     // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
     const gone =
-      Boolean(activePath) &&
-      knownFiles.length > 0 &&
-      !knownFiles.includes(activePath) &&
-      (activeFileGone || before.includes(activePath));
+      Boolean(session.activePath) &&
+      session.knownFiles.length > 0 &&
+      !session.knownFiles.includes(session.activePath) &&
+      (activeFileGone || before.includes(session.activePath));
     if (gone !== activeFileGone) {
       activeFileGone = gone;
       renderNotices();
     }
-    if (before.length !== knownFiles.length || before.some((file, i) => file !== knownFiles[i])) {
+    if (before.length !== session.knownFiles.length || before.some((file, i) => file !== session.knownFiles[i])) {
       refreshDetailsTable?.();
     }
     void refreshSpecs();
@@ -1013,7 +991,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function getRecentFilePaths(): string[] {
     const fromHistory = deriveRecentPaths(accessHistory, 20);
-    return fromHistory.length > 0 ? fromHistory : (settings.recentFiles ?? []);
+    return fromHistory.length > 0 ? fromHistory : (session.settings.recentFiles ?? []);
   }
 
   function getEditedRecentPaths(): ReadonlySet<string> {
@@ -1029,13 +1007,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function buildHomePageData(): HomePageData {
     return {
-      bookmarks: settings.bookmarks ?? [],
-      folders: settings.bookmarkFolders ?? [],
+      bookmarks: session.settings.bookmarks ?? [],
+      folders: session.settings.bookmarkFolders ?? [],
       recentFiles: getRecentFilePaths(),
       editedPaths: getEditedRecentPaths(),
       title: workspaceName || getFileBasename(workspaceRoot.replace(/[\\/]+$/, '')),
       workspaceRoot,
-      knownPaths,
+      knownPaths: session.knownPaths,
       // No hint while the specs are read: the facts about them take its place.
       hintText: specSource && !boardModel && !boardFailed ? undefined : homeHintText(),
       // The map waits for the times, so that its rows do not change places right after they show.
@@ -1044,8 +1022,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function getResolvedBookmarksForSuggest() {
-    return (settings.bookmarks ?? []).map((bookmark) => {
-      const res = resolveBookmark(bookmark, workspaceRoot, knownPaths);
+    return (session.settings.bookmarks ?? []).map((bookmark) => {
+      const res = resolveBookmark(bookmark, workspaceRoot, session.knownPaths);
       return res.status === 'ok'
         ? { bookmark, relPath: res.relPath, missing: false }
         : { bookmark, missing: true };
@@ -1081,22 +1059,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function renderAccessHistoryView() {
     clearDocumentView();
     if (activeHistoryPage) {
-      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+      activeHistoryPage.update({ entries: accessHistory, knownPaths: session.knownPaths });
     } else {
       activeHistoryPage = mountAccessHistoryPage(
         docEl,
-        { entries: accessHistory, knownPaths },
+        { entries: accessHistory, knownPaths: session.knownPaths },
         {
           onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
           onRemoveEntry: (id) => {
             accessHistory = removeHistoryEntry(accessHistory, id);
             void adapter.saveAccessHistory?.(accessHistory);
-            activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            activeHistoryPage?.update({ entries: accessHistory, knownPaths: session.knownPaths });
           },
           onClearHistory: (range: ClearHistoryRange) => {
             accessHistory = clearHistoryByRange(accessHistory, range);
             void adapter.saveAccessHistory?.(accessHistory);
-            activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            activeHistoryPage?.update({ entries: accessHistory, knownPaths: session.knownPaths });
           },
           onClose: () => closeHistoryView(),
         }
@@ -1137,20 +1115,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeSearchPage) {
       activeSearchPage.update({
         recentQueries: recentSearchQueries,
-        searchScope: settings.searchScope ?? 'spec',
+        searchScope: session.settings.searchScope ?? 'spec',
       });
     } else {
       activeSearchPage = mountSearchPage(
         docEl,
         {
           recentQueries: recentSearchQueries,
-          searchScope: settings.searchScope ?? 'spec',
+          searchScope: session.settings.searchScope ?? 'spec',
         },
         savedSearchPageState,
         {
           getSuggestions: (query, opts) =>
             suggest(query, {
-              files: knownFiles,
+              files: session.knownFiles,
               folders: knownFolders,
               withinPath: opts.withinPath,
               scope: opts.scope,
@@ -1166,8 +1144,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ? (dirPath) => loadSearchFolderChildren(dirPath)
             : undefined,
           onSearchScopeChange: (scope) => {
-            settings = { ...settings, searchScope: scope };
-            void adapter.saveSettings(settings);
+            session.settings = { ...session.settings, searchScope: scope };
+            void adapter.saveSettings(session.settings);
           },
           onSelect: (item) => void handleAddressBarSelect(item),
           onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
@@ -1190,7 +1168,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const searchWorkbooks =
     adapter.readBinary && adapter.getFileInfo
       ? createWorkbookSearch({
-          listFiles: () => knownFiles,
+          listFiles: () => session.knownFiles,
           readBinary: (path) => adapter.readBinary!(path),
           getFileInfo: (path) => adapter.getFileInfo!(path),
         })
@@ -1250,19 +1228,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   };
 
   function saveSpecSetting(patch: Partial<UserSettings>) {
-    settings = { ...settings, ...patch };
-    void adapter.saveSettings(settings);
+    session.settings = { ...session.settings, ...patch };
+    void adapter.saveSettings(session.settings);
   }
 
   /** Marks the item in the file drawer, and in the VS Code sidebar through the saved setting. */
   function setBoardScope(scope: string) {
     boardScope = scope;
     fileBrowser.setBoardScope?.(scope);
-    if (settings.specScope !== scope) saveSpecSetting({ specScope: scope });
+    if (session.settings.specScope !== scope) saveSpecSetting({ specScope: scope });
   }
 
   function openBoardView(scope: string) {
-    if (activePath === BOARD_VIEW_PATH && boardScope === scope) return;
+    if (session.activePath === BOARD_VIEW_PATH && boardScope === scope) return;
     void loadFile(BOARD_VIEW_PATH, scope);
   }
 
@@ -1313,12 +1291,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (boardTimesLoading) return;
     boardTimesLoading = true;
     try {
-      while (boardTimesStale && adapter.getFileMtimes && (!activePath || (activePath === BOARD_VIEW_PATH && settings.specSort === 'updated'))) {
+      while (boardTimesStale && adapter.getFileMtimes && (!session.activePath || (session.activePath === BOARD_VIEW_PATH && session.settings.specSort === 'updated'))) {
         boardTimesStale = false;
         const found = Object.entries(await adapter.getFileMtimes()).filter(([path, time]) => isMarkdownFile(path) && Number.isFinite(time));
         if (found.length === boardTimes.size && found.every(([path, time]) => boardTimes.get(path) === time)) continue;
         boardTimes = new Map(found);
-        if (activePath === BOARD_VIEW_PATH) renderBoardView();
+        if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
         else if (boardTimesReady) activeHomePage?.update(buildHomePageData());
       }
     } catch {
@@ -1333,9 +1311,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function readBoardFiles(): SpecFiles {
-    if (boardFilesOf[0] !== boardItems || boardFilesOf[1] !== knownFiles) {
-      boardFilesOf = [boardItems, knownFiles];
-      const next = specFiles(boardItems ?? [], knownFiles);
+    if (boardFilesOf[0] !== boardItems || boardFilesOf[1] !== session.knownFiles) {
+      boardFilesOf = [boardItems, session.knownFiles];
+      const next = specFiles(boardItems ?? [], session.knownFiles);
       if (JSON.stringify([...next]) !== JSON.stringify([...boardFiles])) boardFiles = next;
     }
     return boardFiles;
@@ -1344,7 +1322,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Column widths of the list, next to those of the tables. */
   const BOARD_WIDTHS = BOARD_VIEW_PATH;
   function saveBoardWidths(widths: number[] | undefined) {
-    const { [BOARD_WIDTHS]: _old, ...others } = settings.tableColWidths ?? {};
+    const { [BOARD_WIDTHS]: _old, ...others } = session.settings.tableColWidths ?? {};
     saveSpecSetting({ tableColWidths: widths ? { ...others, [BOARD_WIDTHS]: widths } : others });
   }
 
@@ -1362,7 +1340,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes : undefined, view: settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(), widths: settings.tableColWidths?.[BOARD_WIDTHS] };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes : undefined, view: session.settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(), widths: session.settings.tableColWidths?.[BOARD_WIDTHS] };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1429,7 +1407,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Home, the Board and the path of an open spec need the specs. */
   const showsSpecs = () =>
-    activePath === BOARD_VIEW_PATH || !activePath || isMarkdownFile(activePath);
+    session.activePath === BOARD_VIEW_PATH || !session.activePath || isMarkdownFile(session.activePath);
 
   function showCurrentSpecs() {
     if (!specSource) return;
@@ -1441,12 +1419,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function specsFailed() {
     if (boardModel) return;
     boardFailed = true;
-    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
     activeHomePage?.update(buildHomePageData());
   }
 
   function setBoardModel(items: readonly SpecItem[]) {
-    boardModel = buildSpecModel(items, settings.specStatuses);
+    boardModel = buildSpecModel(items, session.settings.specStatuses);
     activeHomePage?.update(buildHomePageData());
   }
 
@@ -1483,12 +1461,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function readBoardTexts(items: readonly SpecItem[], seq: number) {
-    if (activePath !== BOARD_VIEW_PATH || boardVisualsOf === items) return;
+    if (session.activePath !== BOARD_VIEW_PATH || boardVisualsOf === items) return;
     // Without the texts, the board works as before, only without visuals and summary.
     await specSource!.readTexts().catch(() => undefined);
     if (seq !== boardSeq || !specSource!.hasTexts()) return;
     setBoardVisuals(items);
-    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
   }
 
   async function refreshSpecs() {
@@ -1498,25 +1476,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const seq = ++boardSeq;
     let items: SpecItem[];
     try {
-      const root = settings.specFolders?.roots?.[0];
-      if (root && knownPaths.size > 0 && isFolderGone(root, knownPaths, new Set(knownLazyDirs))) {
-        saveSpecSetting({ specFolders: { ...settings.specFolders, roots: [] } });
-        fileBrowser.setSpecState?.(settings);
+      const root = session.settings.specFolders?.roots?.[0];
+      if (root && session.knownPaths.size > 0 && isFolderGone(root, session.knownPaths, new Set(session.knownLazyDirs))) {
+        saveSpecSetting({ specFolders: { ...session.settings.specFolders, roots: [] } });
+        fileBrowser.setSpecState?.(session.settings);
       }
-      items = await specSource.load(await boardPaths(), settings.specFolders);
+      items = await specSource.load(await boardPaths(), session.settings.specFolders);
     } catch {
       if (seq === boardSeq) specsFailed();
       return;
     }
     if (seq !== boardSeq) return;
-    const statuses = JSON.stringify(settings.specStatuses ?? null);
+    const statuses = JSON.stringify(session.settings.specStatuses ?? null);
     if (items === boardItems && statuses === boardStatuses) {
       // A file that is no spec can still be in the folder of a story.
-      if (activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== knownFiles) renderBoardView();
+      if (session.activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== session.knownFiles) renderBoardView();
       void readBoardTexts(items, seq);
       return;
     }
-    const known = new Set(knownFiles);
+    const known = new Set(session.knownFiles);
     for (const item of items) if (item.path) known.add(item.path);
     const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
     if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
@@ -1529,7 +1507,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     boardFailed = false;
     // The item on the board is outside the picked folder, or gone.
     if (boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
-    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
     scheduleStickyUpdate();
     updateNavUi();
     void readBoardTexts(items, seq);
@@ -1537,9 +1515,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** The Markdown files of the workspace, plus those of a picked folder that is not read yet. */
   async function boardPaths(): Promise<string[]> {
-    const paths = knownFiles.filter(isSpecInput);
-    const root = settings.specFolders?.roots?.[0];
-    if (root && adapter.listDir && isInLazy(root, new Set(knownLazyDirs))) {
+    const paths = session.knownFiles.filter(isSpecInput);
+    const root = session.settings.specFolders?.roots?.[0];
+    if (root && adapter.listDir && isInLazy(root, new Set(session.knownLazyDirs))) {
       const inside = await readFolderTree((dir) => adapter.listDir!(dir), root);
       for (const path of collectTreeFilePaths(inside)) if (isSpecInput(path)) paths.push(path);
     }
@@ -1551,15 +1529,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!specSource) return;
     let items: SpecItem[];
     try {
-      items = await specSource.load(await boardPaths(), { ...settings.specFolders, roots: [] });
+      items = await specSource.load(await boardPaths(), { ...session.settings.specFolders, roots: [] });
     } catch {
       flashStatus('Could not read the specs');
       return;
     }
-    const answer = await showSpecColumns(rootEl, statusRows(items, settings.specStatuses));
+    const answer = await showSpecColumns(rootEl, statusRows(items, session.settings.specStatuses));
     if (!answer) return;
-    saveSpecSetting({ specStatuses: mergeStatuses(settings.specStatuses, answer.columns, answer.reset) });
-    fileBrowser.setSpecState?.(settings);
+    saveSpecSetting({ specStatuses: mergeStatuses(session.settings.specStatuses, answer.columns, answer.reset) });
+    fileBrowser.setSpecState?.(session.settings);
     await refreshSpecs();
     // The board was drawn again, so the new button takes the focus.
     docEl.querySelector<HTMLElement>('[data-bp-columns]')?.focus();
@@ -1568,17 +1546,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Narrows the sidebar and the board to this folder ('' for all specs). */
   function pickSpecFolder(dir: string) {
     saveSpecSetting({
-      specFolders: { ...settings.specFolders, roots: dir ? [dir] : [] },
+      specFolders: { ...session.settings.specFolders, roots: dir ? [dir] : [] },
       ...(dir ? { specsOpen: true } : {}),
     });
-    fileBrowser.setSpecState?.(settings);
+    fileBrowser.setSpecState?.(session.settings);
     void refreshSpecs();
   }
 
   /** Above the board: which folder it shows, and the way back to all specs. */
   function renderBoardFolder() {
     docEl.querySelector('.sb-bp-folder')?.remove();
-    const root = settings.specFolders?.roots?.[0];
+    const root = session.settings.specFolders?.roots?.[0];
     if (!root) return;
     const bar = document.createElement('div');
     bar.className = 'sb-bp-folder';
@@ -1587,7 +1565,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (label) label.textContent = `Folder: ${root}`;
     bar.querySelector('button')?.addEventListener('click', () => {
       pickSpecFolder('');
-      if (activePath === BOARD_VIEW_PATH) renderBoardFolder();
+      if (session.activePath === BOARD_VIEW_PATH) renderBoardFolder();
     });
     docEl.prepend?.(bar);
   }
@@ -1605,7 +1583,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         deletedTimer = null;
         boardDeleted = [];
         setBoardModel(boardItems ?? []);
-        if (activePath === BOARD_VIEW_PATH) renderBoardView();
+        if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
         fade(false);
       }, FADE_MS);
     }, DELETED_MS);
@@ -1626,15 +1604,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateAddressBarBookmark() {
-    if (activePath === HISTORY_VIEW_PATH) {
+    if (session.activePath === HISTORY_VIEW_PATH) {
       renderAccessHistoryView();
       return;
     }
-    if (activePath === SEARCH_VIEW_PATH) {
+    if (session.activePath === SEARCH_VIEW_PATH) {
       renderSearchView();
       return;
     }
-    if (activePath === BOARD_VIEW_PATH) {
+    if (session.activePath === BOARD_VIEW_PATH) {
       renderBoardView();
       return;
     }
@@ -1645,35 +1623,35 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     destroySearchPage();
 
-    if (!activePath) {
+    if (!session.activePath) {
       addressBar.setBookmarked(false, false);
       return;
     }
-    const absPath = toAbsPath(workspaceRoot, activePath);
+    const absPath = toAbsPath(workspaceRoot, session.activePath);
     const existing =
-      findBookmark(settings.bookmarks ?? [], absPath, selectedBlockAnchor ?? undefined) ??
-      findBookmark(settings.bookmarks ?? [], absPath, undefined);
+      findBookmark(session.settings.bookmarks ?? [], absPath, selectedBlockAnchor ?? undefined) ??
+      findBookmark(session.settings.bookmarks ?? [], absPath, undefined);
     addressBar.setBookmarked(Boolean(existing), true);
   }
 
   function refreshBookmarksUi() {
     fileBrowser.setBookmarksData({
-      bookmarks: settings.bookmarks ?? [],
-      folders: settings.bookmarkFolders ?? [],
+      bookmarks: session.settings.bookmarks ?? [],
+      folders: session.settings.bookmarkFolders ?? [],
       workspaceRoot,
-      knownPaths,
+      knownPaths: session.knownPaths,
     });
     updateAddressBarBookmark();
-    if (!activePath && activeHomePage) {
+    if (!session.activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
   }
 
   function updateBookmarkSettings(mutator: (current: UserSettings) => UserSettings) {
-    const next = mutator(settings);
+    const next = mutator(session.settings);
     const prunedRecents = pruneRecentBookmarks(next.recentBookmarks, next.bookmarks ?? []);
-    settings = { ...next, recentBookmarks: prunedRecents };
-    void adapter.saveSettings(settings);
+    session.settings = { ...next, recentBookmarks: prunedRecents };
+    void adapter.saveSettings(session.settings);
     refreshBookmarksUi();
   }
 
@@ -1681,11 +1659,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!relPath || isSpecialView(relPath)) return;
     accessHistory = recordVisit(accessHistory, { path: relPath, headingSlug: headingSlug ?? null });
     void adapter.saveAccessHistory?.(accessHistory);
-    if (!activePath && activeHomePage) {
+    if (!session.activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
-    if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
-      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    if (session.activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths: session.knownPaths });
     }
   }
 
@@ -1693,11 +1671,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!relPath || isSpecialView(relPath)) return;
     accessHistory = markVisitEdited(accessHistory, relPath);
     void adapter.saveAccessHistory?.(accessHistory);
-    if (!activePath && activeHomePage) {
+    if (!session.activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
-    if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
-      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    if (session.activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths: session.knownPaths });
     }
   }
 
@@ -1719,7 +1697,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         activeSearchPage = null;
       }
     }
-    if (activePath === SEARCH_VIEW_PATH) {
+    if (session.activePath === SEARCH_VIEW_PATH) {
       renderSearchView();
       activeSearchPage?.focusSearch();
       return;
@@ -1728,7 +1706,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function closeSearchView() {
-    if (activePath !== SEARCH_VIEW_PATH) return;
+    if (session.activePath !== SEARCH_VIEW_PATH) return;
     if (navHistory.canGoBack()) {
       navigateBack();
     } else {
@@ -1737,7 +1715,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function openHistoryView(options?: { recordHistory?: boolean }) {
-    if (activePath === HISTORY_VIEW_PATH) {
+    if (session.activePath === HISTORY_VIEW_PATH) {
       activeHistoryPage?.focusSearch();
       return;
     }
@@ -1745,7 +1723,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   const historyToggleHost: HistoryViewToggleHost = {
-    getActivePath: () => activePath,
+    getActivePath: () => session.activePath,
     canGoBack: () => navHistory.canGoBack(),
     goBack: () => navigateBack(),
     openHome: () => void loadFile('', null),
@@ -1762,32 +1740,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function recordRecentFile(relPath: string) {
     if (!relPath) return;
-    const nextRecents = touchRecent(settings.recentFiles, relPath, 20);
+    const nextRecents = touchRecent(session.settings.recentFiles, relPath, 20);
     if (
-      settings.recentFiles?.length === nextRecents.length &&
-      settings.recentFiles.every((v, i) => v === nextRecents[i])
+      session.settings.recentFiles?.length === nextRecents.length &&
+      session.settings.recentFiles.every((v, i) => v === nextRecents[i])
     ) {
       return;
     }
-    settings = { ...settings, recentFiles: nextRecents };
-    void adapter.saveSettings(settings);
-    if (!activePath && activeHomePage) {
+    session.settings = { ...session.settings, recentFiles: nextRecents };
+    void adapter.saveSettings(session.settings);
+    if (!session.activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
   }
 
   function recordRecentBookmark(id: string) {
     if (!id) return;
-    const nextRecents = touchRecent(settings.recentBookmarks, id, 10);
+    const nextRecents = touchRecent(session.settings.recentBookmarks, id, 10);
     if (
-      settings.recentBookmarks?.length === nextRecents.length &&
-      settings.recentBookmarks.every((v, i) => v === nextRecents[i])
+      session.settings.recentBookmarks?.length === nextRecents.length &&
+      session.settings.recentBookmarks.every((v, i) => v === nextRecents[i])
     ) {
       return;
     }
-    settings = { ...settings, recentBookmarks: nextRecents };
-    void adapter.saveSettings(settings);
-    if (!activePath && activeHomePage) {
+    session.settings = { ...session.settings, recentBookmarks: nextRecents };
+    void adapter.saveSettings(session.settings);
+    if (!session.activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
   }
@@ -1899,7 +1877,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const slug = bookmark.anchor?.headingSlug ?? null;
     const hasBlockTarget = Boolean(!slug && (bookmark.anchor?.blockIndex !== undefined || bookmark.anchor?.textHint));
-    if (resolution.relPath === activePath) {
+    if (resolution.relPath === session.activePath) {
       if (slug) scrollToHeadingSlug(slug);
       else if (hasBlockTarget) scrollToBlockAnchor(bookmark.anchor);
       return;
@@ -1924,12 +1902,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function toggleCurrentPageBookmark() {
-    if (!activePath) return;
-    const absPath = toAbsPath(workspaceRoot, activePath);
+    if (!session.activePath) return;
+    const absPath = toAbsPath(workspaceRoot, session.activePath);
     const anchor = selectedBlockAnchor ?? undefined;
     const existing =
-      findBookmark(settings.bookmarks ?? [], absPath, anchor) ??
-      findBookmark(settings.bookmarks ?? [], absPath, undefined);
+      findBookmark(session.settings.bookmarks ?? [], absPath, anchor) ??
+      findBookmark(session.settings.bookmarks ?? [], absPath, undefined);
     if (existing) {
       updateBookmarkSettings((cur) => ({
         ...cur,
@@ -1942,8 +1920,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       selectedBlockLabel ||
       anchor?.textHint ||
       anchor?.headingSlug ||
-      getFileBasename(activePath) ||
-      activePath;
+      getFileBasename(session.activePath) ||
+      session.activePath;
     let created: Bookmark | null = null;
     updateBookmarkSettings((cur) => {
       const res = addBookmark(cur.bookmarks ?? [], {
@@ -1977,7 +1955,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (headingSlug) scrollToHeadingSlug(headingSlug);
       return;
     }
-    if (clean === activePath) {
+    if (clean === session.activePath) {
       if (headingSlug) scrollToHeadingSlug(headingSlug);
       return;
     }
@@ -1990,9 +1968,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * False: the result opens as anywhere else.
    */
   async function openSearchResultInSpecs(item: SuggestItem): Promise<boolean> {
-    if (!specSource || activePath !== BOARD_VIEW_PATH) return false;
-    const bm = item.group === 'bookmarks' ? (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
-    const resolved = bm && resolveBookmark(bm, workspaceRoot, knownPaths);
+    if (!specSource || session.activePath !== BOARD_VIEW_PATH) return false;
+    const bm = item.group === 'bookmarks' ? (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
+    const resolved = bm && resolveBookmark(bm, workspaceRoot, session.knownPaths);
     if (resolved?.status === 'missing' || (bm && opensAsSpecs(bm))) return false;
     const path = resolved?.relPath ?? item.path;
     const isDir = (bm?.kind ?? item.kind) === 'dir';
@@ -2000,11 +1978,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const slug = bm?.anchor?.headingSlug ?? item.headingSlug ?? null;
     const inFile = !isDir && Boolean(slug || item.line || bm?.anchor);
     // The open file: only scroll, as anywhere else.
-    if (inFile && path === activePath && !item.line) return false;
+    if (inFile && path === session.activePath && !item.line) return false;
     if (!inFile) {
       const from = activeLoadSeq;
       const items = await specSource
-        .load(knownFiles.filter(isSpecInput).sort(), settings.specFolders)
+        .load(session.knownFiles.filter(isSpecInput).sort(), session.settings.specFolders)
         .catch((): SpecItem[] => []);
       // The user opened something else in the meantime.
       if (from !== activeLoadSeq) return true;
@@ -2012,7 +1990,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!spec || (spec.level === 'story' && !spec.path)) return false;
       if (bm) recordRecentBookmark(bm.id);
       if (spec.level !== 'story') openBoardView(spec.key);
-      else if (spec.path !== activePath) void loadFile(spec.path!);
+      else if (spec.path !== session.activePath) void loadFile(spec.path!);
       return true;
     }
     if (bm) {
@@ -2026,9 +2004,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function handleAddressBarSelect(item: SuggestItem) {
     if (await openSearchResultInSpecs(item)) return;
     if (item.group === 'bookmarks') {
-      const bm = (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
+      const bm = (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
       if (bm) {
-        const res = resolveBookmark(bm, workspaceRoot, knownPaths);
+        const res = resolveBookmark(bm, workspaceRoot, session.knownPaths);
         openBookmark(bm, res);
         return;
       }
@@ -2038,10 +2016,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (!isSpecBrowserFile(item.path) && adapter.openInNewTab) {
-      void adapter.openInNewTab(item.path, item.headingSlug ?? null, activePath);
+      void adapter.openInNewTab(item.path, item.headingSlug ?? null, session.activePath);
       return;
     }
-    if (activePath === SEARCH_VIEW_PATH) {
+    if (session.activePath === SEARCH_VIEW_PATH) {
       void loadFile(item.path, item.headingSlug ?? null, item.line ? { line: item.line } : undefined);
       return;
     }
@@ -2056,9 +2034,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let relPath = item.path;
     let headingSlug: string | null = item.headingSlug ?? null;
     if (item.group === 'bookmarks') {
-      const bm = (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
+      const bm = (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
       if (bm) {
-        const res = resolveBookmark(bm, workspaceRoot, knownPaths);
+        const res = resolveBookmark(bm, workspaceRoot, session.knownPaths);
         if (res.status === 'missing') {
           flashStatus(`Not in this workspace: ${bm.label}`);
           return;
@@ -2073,7 +2051,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     if (adapter.openInNewTab) {
-      void adapter.openInNewTab(relPath, headingSlug, activePath);
+      void adapter.openInNewTab(relPath, headingSlug, session.activePath);
       return;
     }
     openLinkedPath(relPath, headingSlug);
@@ -2104,18 +2082,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const addressBar = createAddressBar(document, {
     getSuggestions: (query) =>
       suggest(query, {
-        files: knownFiles,
+        files: session.knownFiles,
         folders: knownFolders,
         withinPath: searchWithinPath || undefined,
-        scope: settings.searchScope ?? 'spec',
+        scope: session.settings.searchScope ?? 'spec',
         headings: getAllCachedHeadings(),
         recents: getRecentFilePaths(),
         bookmarks: getResolvedBookmarksForSuggest(),
       }),
-    getSearchScope: () => settings.searchScope ?? 'spec',
+    getSearchScope: () => session.settings.searchScope ?? 'spec',
     onSearchScopeChange: (scope) => {
-      settings = { ...settings, searchScope: scope };
-      void adapter.saveSettings(settings);
+      session.settings = { ...session.settings, searchScope: scope };
+      void adapter.saveSettings(session.settings);
     },
     getSearchWithin: () => searchWithinPath,
     onSearchWithinChange: (path) => {
@@ -2128,14 +2106,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const textHits = await searchFileText(query, {
             signal: opts?.signal,
             limit: 50,
-            scope: settings.searchScope ?? 'spec',
+            scope: session.settings.searchScope ?? 'spec',
             withinPath: searchWithinPath || undefined,
           });
           return suggest(query, {
-            files: knownFiles,
+            files: session.knownFiles,
             textHits,
             withinPath: searchWithinPath || undefined,
-            scope: settings.searchScope ?? 'spec',
+            scope: session.settings.searchScope ?? 'spec',
           }).filter((g) => g.kind === 'text');
         }
       : undefined,
@@ -2258,7 +2236,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       revealFolder: noop,
       setExpandedDirs: () => false,
       recordActivity(path, kind = 'changed', ageMs = 0) {
-        activity.record(path, activePath, kind, Date.now() - ageMs);
+        activity.record(path, session.activePath, kind, Date.now() - ageMs);
         updateFileActivityUi();
         if (kind === 'created' || kind === 'deleted') scheduleTreeRefresh();
         if (ageMs < UPDATING_WINDOW_MS) {
@@ -2269,7 +2247,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const now = Date.now();
         let treeMutated = false;
         for (const ev of events) {
-          activity.record(ev.path, activePath, ev.kind, now);
+          activity.record(ev.path, session.activePath, ev.kind, now);
           scheduleActivityClear(ev.path, UPDATING_WINDOW_MS + 50);
           if (ev.kind === 'created' || ev.kind === 'deleted') treeMutated = true;
         }
@@ -2302,7 +2280,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         else void loadFile(path, headingSlug);
       },
       openInNewTab: adapter.openInNewTab
-        ? (path, headingSlug) => void adapter.openInNewTab!(path, headingSlug, activePath)
+        ? (path, headingSlug) => void adapter.openInNewTab!(path, headingSlug, session.activePath)
         : undefined,
       openNativeDiff: adapter.openNativeDiff ? (path) => adapter.openNativeDiff!(path) : undefined,
       getGitStatus: adapter.git?.getStatus ? () => adapter.git!.getStatus!() : undefined,
@@ -2317,21 +2295,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       discardChanges: adapter.git?.discardChanges ? (path, repoRoot) => adapter.git!.discardChanges!(path, repoRoot) : undefined,
       getFileMtimes: adapter.getFileMtimes ? () => adapter.getFileMtimes!() : undefined,
       saveFileSort: (fileSort) => {
-        settings = { ...settings, fileSort };
-        void adapter.saveSettings(settings);
+        session.settings = { ...session.settings, fileSort };
+        void adapter.saveSettings(session.settings);
       },
       saveHiddenPaths: (hiddenPaths) => {
-        settings = { ...settings, hiddenPaths };
-        void adapter.saveSettings(settings);
+        session.settings = { ...session.settings, hiddenPaths };
+        void adapter.saveSettings(session.settings);
       },
       showNotice: (msg) => flashStatus(msg),
       saveExpandedDirs: (dirs) => {
-        settings = { ...settings, expandedDirs: dirs };
-        void adapter.saveSettings(settings);
+        session.settings = { ...session.settings, expandedDirs: dirs };
+        void adapter.saveSettings(session.settings);
       },
       saveBrowseState: (state) => {
-        settings = { ...settings, ...state };
-        void adapter.saveSettings(settings);
+        session.settings = { ...session.settings, ...state };
+        void adapter.saveSettings(session.settings);
       },
       bookmarks: {
         openBookmark,
@@ -2379,13 +2357,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }));
         },
         saveState: (state) => {
-          settings = {
-            ...settings,
+          session.settings = {
+            ...session.settings,
             bookmarksOpen: state.open,
             bookmarksHeight: state.height,
             collapsedBookmarkFolders: state.collapsedFolderIds,
           };
-          void adapter.saveSettings(settings);
+          void adapter.saveSettings(session.settings);
         },
         confirmDeleteFolder: confirmDeleteBookmarkFolder,
       },
@@ -2489,12 +2467,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const openSourceBtnEl = container.querySelector('#sb-open-source-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
-    if (!activePath) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (!session.activePath) return;
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
-    const nextText = transform(currentText);
-    if (nextText === currentText) return;
+    const nextText = transform(session.currentText);
+    if (nextText === session.currentText) return;
     applyDocumentMutation(nextText);
     recomputeDiffs();
     updateSaveUi();
@@ -2503,13 +2481,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   const findBar = createFindBar(document, {
     docEl,
-    rawTextarea: () => (isRawDocMode ? (docEl.querySelector('.sb-raw-doc-textarea') as HTMLTextAreaElement | null) : null),
-    rawCodeView: () => (isRawDocMode ? activeRawMdView : null),
-    workbook: () => activePreviewHandle?.workbook ?? null,
-    canReplace: () => Boolean(activePath) && isMarkdownFile(activePath) && !detectMergeConflict(currentText),
+    rawTextarea: () => (session.isRawDocMode ? (docEl.querySelector('.sb-raw-doc-textarea') as HTMLTextAreaElement | null) : null),
+    rawCodeView: () => (session.isRawDocMode ? activeRawMdView : null),
+    workbook: () => session.activePreviewHandle?.workbook ?? null,
+    canReplace: () => Boolean(session.activePath) && isMarkdownFile(session.activePath) && !detectMergeConflict(session.currentText),
     prepareReplace: () => {
-      if (activeEditor) activeEditor.handle.commit();
-      return currentText;
+      if (session.activeEditor) session.activeEditor.handle.commit();
+      return session.currentText;
     },
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
@@ -2597,13 +2575,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    */
   /** Header "Updating" badge for the open file (markers live in the file browser). */
   function updateFileActivityUi() {
-    fileActivityEl.hidden = !activePath || !fileBrowser.isUpdating(activePath);
-    if (activeBoardPage && activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
+    fileActivityEl.hidden = !session.activePath || !fileBrowser.isUpdating(session.activePath);
+    if (activeBoardPage && session.activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
     if (boardModel) activeHomePage?.update(buildHomePageData());
   }
 
   function setFilepath(path: string) {
-    const { displayPath, fullPath } = formatNavbarPaths(activePath, workspaceRoot);
+    const { displayPath, fullPath } = formatNavbarPaths(session.activePath, workspaceRoot);
     addressBar.setPath(displayPath, fullPath);
     updateAddressBarBookmark();
     filepathEl.textContent = '';
@@ -2638,12 +2616,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     navForwardBtnEl.title = forwardEntry
       ? `Forward to ${labelForNav(forwardEntry)} (Alt+Right)`
       : 'Forward (Alt+Right)';
-    accessHistoryBtnEl.setAttribute('aria-pressed', activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
+    accessHistoryBtnEl.setAttribute('aria-pressed', session.activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
   }
 
 
   function resolveEffectiveTheme(): 'light' | 'dark' {
-    return resolveRootTheme(settings, ideTheme);
+    return resolveRootTheme(session.settings, ideTheme);
   }
 
   function applyDrawerLayout() {
@@ -2728,14 +2706,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setRightPanelOpen(open: boolean) {
     markRightPanelOpen(open);
-    settings = { ...settings, rightPanelCollapsed };
+    session.settings = { ...session.settings, rightPanelCollapsed };
     applyRightPanelLayout();
-    void adapter.saveSettings(settings);
+    void adapter.saveSettings(session.settings);
   }
 
   function historyAvailable(): boolean {
     return Boolean(
-      adapter.capabilities.gitHistory && adapter.git && activePath && isMarkdownFile(activePath) && notRepoPath !== activePath
+      adapter.capabilities.gitHistory && adapter.git && session.activePath && isMarkdownFile(session.activePath) && notRepoPath !== session.activePath
     );
   }
 
@@ -2750,21 +2728,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (ensureOpen) {
       markRightPanelOpen(true);
     }
-    settings = { ...settings, rightPanelTab, rightPanelCollapsed };
+    session.settings = { ...session.settings, rightPanelTab, rightPanelCollapsed };
     applyRightPanelLayout();
-    void adapter.saveSettings(settings);
+    void adapter.saveSettings(session.settings);
   }
 
   function setDetailsCollapsed(collapsed: boolean) {
     detailsCollapsed = collapsed;
-    settings = { ...settings, detailsCollapsed };
-    void adapter.saveSettings(settings);
+    session.settings = { ...session.settings, detailsCollapsed };
+    void adapter.saveSettings(session.settings);
   }
 
   function setRawFrontmatter(raw: boolean) {
     rawFrontmatter = raw;
-    settings = { ...settings, rawFrontmatter };
-    void adapter.saveSettings(settings);
+    session.settings = { ...session.settings, rawFrontmatter };
+    void adapter.saveSettings(session.settings);
   }
 
   function resetActiveFileMetadata() {
@@ -2775,13 +2753,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateRightPanelMetadata() {
-    if (!activePath || !isMarkdownFile(activePath)) return;
+    if (!session.activePath || !isMarkdownFile(session.activePath)) return;
     const grids = container.querySelectorAll<HTMLElement>('.sb-file-meta-grid');
     if (grids.length === 0) return;
-    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
+    const metaForActive = activeFileMetaPath === session.activePath ? activeFileMeta : null;
     const entries = buildFileMetadataEntries({
-      relativePath: activePath,
-      text: currentText,
+      relativePath: session.activePath,
+      text: session.currentText,
       fileMeta: metaForActive,
       loadState: activeFileMetaState,
     });
@@ -2808,13 +2786,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateRightPanelMetadata();
     try {
       const info = await adapter.getFileInfo(relPath);
-      if (seq !== activeFileMetaSeq || relPath !== activePath) return;
+      if (seq !== activeFileMetaSeq || relPath !== session.activePath) return;
       activeFileMeta = info;
       activeFileMetaPath = relPath;
       activeFileMetaState = 'ready';
       updateRightPanelMetadata();
     } catch {
-      if (seq !== activeFileMetaSeq || relPath !== activePath) return;
+      if (seq !== activeFileMetaSeq || relPath !== session.activePath) return;
       activeFileMeta = null;
       activeFileMetaPath = relPath;
       activeFileMetaState = 'error';
@@ -2823,103 +2801,103 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function applySettings(s: UserSettings) {
-    settings = {
+    session.settings = {
       fontSize: s.fontSize ?? 'medium',
-      fontFamily: s.fontFamily ?? settings.fontFamily ?? 'inter',
-      codeFontFamily: s.codeFontFamily ?? settings.codeFontFamily ?? 'open-mono',
+      fontFamily: s.fontFamily ?? session.settings.fontFamily ?? 'inter',
+      codeFontFamily: s.codeFontFamily ?? session.settings.codeFontFamily ?? 'open-mono',
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
-      outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
-      pinnedBookmarks: s.pinnedBookmarks ?? settings.pinnedBookmarks ?? false,
-      fileSort: s.fileSort ?? settings.fileSort,
-      hiddenPaths: s.hiddenPaths ?? settings.hiddenPaths,
-      autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
+      outsideChangeHighlights: s.outsideChangeHighlights ?? session.settings.outsideChangeHighlights ?? false,
+      pinnedBookmarks: s.pinnedBookmarks ?? session.settings.pinnedBookmarks ?? false,
+      fileSort: s.fileSort ?? session.settings.fileSort,
+      hiddenPaths: s.hiddenPaths ?? session.settings.hiddenPaths,
+      autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? session.settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
-      tableColWidths: s.tableColWidths ?? settings.tableColWidths,
-      drawerPinned: s.drawerPinned ?? settings.drawerPinned,
-      drawerWidth: s.drawerWidth ?? settings.drawerWidth,
-      contentWidth: s.contentWidth ?? settings.contentWidth,
-      rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
-      rightPanelWidth: s.rightPanelWidth ?? settings.rightPanelWidth,
-      rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
-      detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
-      rawFrontmatter: s.rawFrontmatter ?? settings.rawFrontmatter,
-      expandedDirs: s.expandedDirs ?? settings.expandedDirs,
-      bookmarks: s.bookmarks ?? settings.bookmarks,
-      bookmarkFolders: s.bookmarkFolders ?? settings.bookmarkFolders,
-      recentBookmarks: s.recentBookmarks ?? settings.recentBookmarks,
-      recentFiles: s.recentFiles ?? settings.recentFiles,
-      bookmarksOpen: s.bookmarksOpen ?? settings.bookmarksOpen,
-      bookmarksHeight: s.bookmarksHeight ?? settings.bookmarksHeight,
-      collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
-      specsOpen: s.specsOpen ?? settings.specsOpen,
-      specsHeight: s.specsHeight ?? settings.specsHeight,
-      specFolders: s.specFolders ?? settings.specFolders,
-      specStatuses: s.specStatuses ?? settings.specStatuses,
-      specSort: s.specSort ?? settings.specSort,
-      specView: s.specView ?? settings.specView,
-      specScope: s.specScope ?? settings.specScope,
+      tableColWidths: s.tableColWidths ?? session.settings.tableColWidths,
+      drawerPinned: s.drawerPinned ?? session.settings.drawerPinned,
+      drawerWidth: s.drawerWidth ?? session.settings.drawerWidth,
+      contentWidth: s.contentWidth ?? session.settings.contentWidth,
+      rightPanelCollapsed: s.rightPanelCollapsed ?? session.settings.rightPanelCollapsed,
+      rightPanelWidth: s.rightPanelWidth ?? session.settings.rightPanelWidth,
+      rightPanelTab: s.rightPanelTab ?? session.settings.rightPanelTab,
+      detailsCollapsed: s.detailsCollapsed ?? session.settings.detailsCollapsed,
+      rawFrontmatter: s.rawFrontmatter ?? session.settings.rawFrontmatter,
+      expandedDirs: s.expandedDirs ?? session.settings.expandedDirs,
+      bookmarks: s.bookmarks ?? session.settings.bookmarks,
+      bookmarkFolders: s.bookmarkFolders ?? session.settings.bookmarkFolders,
+      recentBookmarks: s.recentBookmarks ?? session.settings.recentBookmarks,
+      recentFiles: s.recentFiles ?? session.settings.recentFiles,
+      bookmarksOpen: s.bookmarksOpen ?? session.settings.bookmarksOpen,
+      bookmarksHeight: s.bookmarksHeight ?? session.settings.bookmarksHeight,
+      collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? session.settings.collapsedBookmarkFolders,
+      specsOpen: s.specsOpen ?? session.settings.specsOpen,
+      specsHeight: s.specsHeight ?? session.settings.specsHeight,
+      specFolders: s.specFolders ?? session.settings.specFolders,
+      specStatuses: s.specStatuses ?? session.settings.specStatuses,
+      specSort: s.specSort ?? session.settings.specSort,
+      specView: s.specView ?? session.settings.specView,
+      specScope: s.specScope ?? session.settings.specScope,
     };
-    fileBrowser.setSpecState?.(settings);
+    fileBrowser.setSpecState?.(session.settings);
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
-    if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
-    fileBrowser.setHiddenPaths?.(settings.hiddenPaths);
+    if (session.settings.fileSort) fileBrowser.setFileSort?.(session.settings.fileSort);
+    fileBrowser.setHiddenPaths?.(session.settings.hiddenPaths);
     fileBrowser.setBrowseState?.({
-      browseDir: settings.browseDir,
-      splitBrowseDir: settings.splitBrowseDir,
-      splitRatio: settings.splitRatio,
-      splitCollapsed: settings.splitCollapsed,
+      browseDir: session.settings.browseDir,
+      splitBrowseDir: session.settings.splitBrowseDir,
+      splitRatio: session.settings.splitRatio,
+      splitCollapsed: session.settings.splitCollapsed,
     });
     fileBrowser.setBookmarksState({
-      open: settings.bookmarksOpen,
-      height: settings.bookmarksHeight,
-      collapsedFolderIds: settings.collapsedBookmarkFolders,
+      open: session.settings.bookmarksOpen,
+      height: session.settings.bookmarksHeight,
+      collapsedFolderIds: session.settings.collapsedBookmarkFolders,
     });
-    fileBrowser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));
+    fileBrowser.setPinnedBookmarksMode?.(Boolean(session.settings.pinnedBookmarks));
     refreshBookmarksUi();
-    if (typeof settings.drawerPinned === 'boolean') drawerPinned = hostFileList ? false : settings.drawerPinned;
-    if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
-      drawerWidth = settings.drawerWidth;
+    if (typeof session.settings.drawerPinned === 'boolean') drawerPinned = hostFileList ? false : session.settings.drawerPinned;
+    if (typeof session.settings.drawerWidth === 'number' && Number.isFinite(session.settings.drawerWidth)) {
+      drawerWidth = session.settings.drawerWidth;
     }
-    if (settings.contentWidth === 'full' || settings.contentWidth === 'centered') {
-      contentWidth = settings.contentWidth;
+    if (session.settings.contentWidth === 'full' || session.settings.contentWidth === 'centered') {
+      contentWidth = session.settings.contentWidth;
     }
-    if (typeof settings.rightPanelCollapsed === 'boolean') {
-      rightPanelCollapsed = settings.rightPanelCollapsed;
+    if (typeof session.settings.rightPanelCollapsed === 'boolean') {
+      rightPanelCollapsed = session.settings.rightPanelCollapsed;
     }
-    if (typeof settings.rightPanelWidth === 'number' && Number.isFinite(settings.rightPanelWidth)) {
-      rightPanelWidth = settings.rightPanelWidth;
+    if (typeof session.settings.rightPanelWidth === 'number' && Number.isFinite(session.settings.rightPanelWidth)) {
+      rightPanelWidth = session.settings.rightPanelWidth;
     }
-    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
-      rightPanelTab = settings.rightPanelTab;
+    if (session.settings.rightPanelTab === 'outline' || session.settings.rightPanelTab === 'comments') {
+      rightPanelTab = session.settings.rightPanelTab;
     }
-    if (typeof settings.detailsCollapsed === 'boolean') {
-      detailsCollapsed = settings.detailsCollapsed;
+    if (typeof session.settings.detailsCollapsed === 'boolean') {
+      detailsCollapsed = session.settings.detailsCollapsed;
     }
-    if (typeof settings.rawFrontmatter === 'boolean') {
-      rawFrontmatter = settings.rawFrontmatter;
+    if (typeof session.settings.rawFrontmatter === 'boolean') {
+      rawFrontmatter = session.settings.rawFrontmatter;
     }
     applyDrawerLayout();
     applyContentWidthLayout();
     applyRightPanelLayout();
     if (s.ideTheme) ideTheme = s.ideTheme;
-    diffMode = settings.diffMode ?? 'sticky';
-    applyRootTheme(rootEl, settings, ideTheme);
+    diffMode = session.settings.diffMode ?? 'sticky';
+    applyRootTheme(rootEl, session.settings, ideTheme);
     syncSaveContrast();
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === session.settings.fontSize))
     );
     settingsPopEl.querySelectorAll('[data-font-opt]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (settings.fontFamily ?? 'inter')))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (session.settings.fontFamily ?? 'inter')))
     );
     settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((b) =>
       b.setAttribute(
         'aria-pressed',
-        String((b as HTMLElement).dataset.codeFontOpt === (settings.codeFontFamily ?? 'open-mono'))
+        String((b as HTMLElement).dataset.codeFontOpt === (session.settings.codeFontFamily ?? 'open-mono'))
       )
     );
     settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (session.settings.theme ?? 'auto')))
     );
     const diffEnabled = isOutsideChangeHighlightsEnabled();
     settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((b) =>
@@ -2930,7 +2908,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
     );
-    const pinnedBmEnabled = Boolean(settings.pinnedBookmarks);
+    const pinnedBmEnabled = Boolean(session.settings.pinnedBookmarks);
     settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((b) =>
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.pinnedBmFlag === 'on') === pinnedBmEnabled))
     );
@@ -2938,7 +2916,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((b) =>
       b.setAttribute(
         'aria-pressed',
-        String(((b as HTMLElement).dataset.crumbOpt === 'auto') === (settings.autoHideBreadcrumbs !== false))
+        String(((b as HTMLElement).dataset.crumbOpt === 'auto') === (session.settings.autoHideBreadcrumbs !== false))
       )
     );
   }
@@ -2980,13 +2958,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return pickNextDiffIndex(delta, rects, window.innerHeight || 800, currentIndex);
     },
     onAcceptAll: () => {
-      if (compareSession) compareSession.baseText = currentText;
-      else lastReviewedText = currentText;
+      if (session.compareSession) session.compareSession.baseText = session.currentText;
+      else session.lastReviewedText = session.currentText;
       recomputeDiffs(); // also hides the review bar and stops the fade timer
       renderDocument();
     },
     onRejectAll: () => {
-      if (compareSession) {
+      if (session.compareSession) {
         void restoreWholeOldVersion();
         return;
       }
@@ -3014,7 +2992,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const path = pendingUndoSavePath;
     pendingUndoSavePath = null;
-    if (!path || path !== activePath || !isMarkdownFile(path)) return undoSaveInFlight.then(() => {});
+    if (!path || path !== session.activePath || !isMarkdownFile(path)) return undoSaveInFlight.then(() => {});
     if (usesDiskUndoWindow && adapter.saveUndoWindow) {
       const win = docHistory.exportWindow();
       if (win.entries.length === 0) return undoSaveInFlight.then(() => {});
@@ -3026,7 +3004,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           adapter.saveUndoWindow!(path, win).then((res) => {
             if (
               res &&
-              path === activePath &&
+              path === session.activePath &&
               docHistory.total() === sentTotal &&
               docHistory.globalIndex() === sentIndex
             ) {
@@ -3048,8 +3026,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function scheduleSaveUndoHistory() {
-    if ((!usesDiskUndoWindow && !adapter.saveUndoHistory) || !activePath || !isMarkdownFile(activePath)) return;
-    pendingUndoSavePath = activePath;
+    if ((!usesDiskUndoWindow && !adapter.saveUndoHistory) || !session.activePath || !isMarkdownFile(session.activePath)) return;
+    pendingUndoSavePath = session.activePath;
     if (undoSaveTimer) clearTimeout(undoSaveTimer);
     undoSaveTimer = setTimeout(() => {
       void flushUndoHistorySave();
@@ -3059,32 +3037,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Put the whole open file back to its last reviewed copy and save it. */
   function rejectAllToReviewed() {
     clearFlashTimer();
-    currentText = lastReviewedText;
-    if (docHistory.push(currentText)) scheduleSaveUndoHistory();
+    session.currentText = session.lastReviewedText;
+    if (docHistory.push(session.currentText)) scheduleSaveUndoHistory();
     recomputeDiffs();
-    isDirty = true;
+    session.isDirty = true;
     saveRevertedText();
   }
 
   /** Writes the buffer after changes were rejected. Edits made while it is written stay unsaved. */
   function saveRevertedText() {
-    const path = activePath;
-    const text = currentText;
+    const path = session.activePath;
+    const text = session.currentText;
     void guardedSave(path, text).then((ok) => {
-      const state = settleSave(activePath, currentText, path, text);
+      const state = settleSave(session.activePath, session.currentText, path, text);
       if (state === 'other-file') {
         if (!ok) flashStatus(`${getFileBasename(path)} was not saved`);
         return;
       }
       if (!ok) {
-        isDirty = true;
+        session.isDirty = true;
         updateSaveUi();
         return;
       }
-      savedText = text;
-      isDirty = state === 'edited-since';
+      session.savedText = text;
+      session.isDirty = state === 'edited-since';
       updateSaveUi();
-      if (!activeEditor) renderDocument();
+      if (!session.activeEditor) renderDocument();
       void refreshActiveFileMetadata(path);
     });
   }
@@ -3093,43 +3071,43 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     clearFlashTimer();
     if (diffMode !== 'flash' || diffEntries.length === 0) return;
     flashTimer = setTimeout(() => {
-      lastReviewedText = currentText;
+      session.lastReviewedText = session.currentText;
       recomputeDiffs();
       renderDocument();
     }, 5000);
   }
 
   function syncFocusModeClasses() {
-    const isMarkdownDoc = Boolean(activePath) && isMarkdownFile(activePath);
+    const isMarkdownDoc = Boolean(session.activePath) && isMarkdownFile(session.activePath);
     docEl.classList.toggle('sb-doc-markdown', isMarkdownDoc);
     rootEl.classList.toggle('sb-diff-focus-mode', isMarkdownDoc && diffEntries.length > 0);
     docEl.classList.toggle(
       'sb-diff-new-file',
-      isMarkdownDoc && Boolean(compareSession && compareSession.baseText === '' && diffEntries.length > 0)
+      isMarkdownDoc && Boolean(session.compareSession && session.compareSession.baseText === '' && diffEntries.length > 0)
     );
   }
 
   function recomputeDiffs() {
     pendingLiveDiffSync = false;
     if (activeCodeView) return; // text files show their own Git diff inside the editor
-    if (!compareSession && !isOutsideChangeHighlightsEnabled()) {
+    if (!session.compareSession && !isOutsideChangeHighlightsEnabled()) {
       diffEntries = [];
       syncFocusModeClasses();
       jumpPill.update([]);
       clearFlashTimer();
       return;
     }
-    const docText = compareSession?.targetText ?? currentText;
-    const base = diffBaseText(compareSession, lastReviewedText);
-    diffEntries = (base || compareSession) && docText !== base
+    const docText = session.compareSession?.targetText ?? session.currentText;
+    const base = diffBaseText(session.compareSession, session.lastReviewedText);
+    diffEntries = (base || session.compareSession) && docText !== base
       ? computeSpecDiff(base, docText)
       : [];
     syncFocusModeClasses();
     // Change review uses the Changes panel; keep the floating jump pill only for Version History compare.
-    jumpPill.update(compareSession ? diffEntries : []);
+    jumpPill.update(session.compareSession ? diffEntries : []);
     scheduleReviewedCopySave();
     changes?.activeChanged();
-    if (diffMode === 'flash' && diffEntries.length > 0 && !compareSession) {
+    if (diffMode === 'flash' && diffEntries.length > 0 && !session.compareSession) {
       scheduleFlashClear();
     } else if (diffEntries.length === 0) {
       clearFlashTimer();
@@ -3215,8 +3193,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function scrollToHeadingSlug(headingSlug: string | null | undefined) {
     if (!headingSlug) return;
-    if (activePreviewHandle?.workbook) {
-      activePreviewHandle.workbook.revealCell(headingSlug);
+    if (session.activePreviewHandle?.workbook) {
+      session.activePreviewHandle.workbook.revealCell(headingSlug);
       return;
     }
     requestAnimationFrame(() => {
@@ -3261,9 +3239,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (target?.classList.contains('sb-section-hidden')) revealBlock(target);
   }
 
-  const linkController = createLinkActionController(docEl, () => activePath, {
+  const linkController = createLinkActionController(docEl, () => session.activePath, {
     readFile: (relPath) =>
-      adapter.readTextFile ? adapter.readTextFile(relPath, activePath) : adapter.readFile(relPath),
+      adapter.readTextFile ? adapter.readTextFile(relPath, session.activePath) : adapter.readFile(relPath),
     renderMarkdown: (md) => renderMarkdownDocument(md),
     afterRender: (bodyEl, markdown, targetPath) => {
       sizePreviewTables(bodyEl, markdown);
@@ -3276,12 +3254,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       : undefined,
     onExternalLinkError: (message) => flashStatus(message),
     onOpenUnsupported: (relPath) => {
-      if (adapter.openSourceFile) void adapter.openSourceFile(relPath, activePath);
+      if (adapter.openSourceFile) void adapter.openSourceFile(relPath, session.activePath);
       else openLinkedPath(relPath, null);
     },
     resolveLocalLink: (rawHref, parsed) => {
       if (parsed.isExternal || !parsed.targetPath || parsed.isSameFile) return parsed;
-      const targetPath = resolveWorkspaceFallbackPath(rawHref, parsed.targetPath, knownPaths);
+      const targetPath = resolveWorkspaceFallbackPath(rawHref, parsed.targetPath, session.knownPaths);
       if (targetPath === parsed.targetPath) return parsed;
       return {
         ...parsed,
@@ -3296,21 +3274,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         relativePath: relPath,
         readBinary: () =>
           adapter.readBinary
-            ? adapter.readBinary(relPath, activePath)
+            ? adapter.readBinary(relPath, session.activePath)
             : Promise.reject(new Error('Binary file reading is not supported by this adapter.')),
         readText: () =>
           adapter.readTextFile
-            ? adapter.readTextFile(relPath, activePath)
+            ? adapter.readTextFile(relPath, session.activePath)
             : adapter.readFile(relPath),
         getAssetUrl: () =>
-          adapter.getAssetUrl ? adapter.getAssetUrl(relPath, activePath) : Promise.resolve(''),
+          adapter.getAssetUrl ? adapter.getAssetUrl(relPath, session.activePath) : Promise.resolve(''),
         getFileInfo: () =>
           adapter.getFileInfo
-            ? adapter.getFileInfo(relPath, activePath)
+            ? adapter.getFileInfo(relPath, session.activePath)
             : Promise.resolve({ name: getFileBasename(relPath), size: 0, modifiedAt: '' }),
         onOpenExternal: () => {
-          if (adapter.openExternal) void adapter.openExternal(relPath, activePath);
-          else void adapter.openSourceFile?.(relPath, activePath);
+          if (adapter.openExternal) void adapter.openExternal(relPath, session.activePath);
+          else void adapter.openSourceFile?.(relPath, session.activePath);
         },
         onQuoteFile: (suffix) => {
           const isAnchor = suffix?.startsWith('page=') || suffix?.startsWith('section=') || suffix?.startsWith('slide=');
@@ -3325,13 +3303,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const descriptor = classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
       if (!descriptor) return;
       const text = adapter.readTextFile
-        ? await adapter.readTextFile(relPath, activePath)
+        ? await adapter.readTextFile(relPath, session.activePath)
         : await adapter.readFile(relPath);
       const embedAssets = embedAssetsFor(relPath);
       const handle = mountDiagramCard(bodyEl, descriptor, text, {
         theme: resolveEffectiveTheme(),
         embedAssets: embedAssets && ((html) => embedAssets(html)),
-        onOpenSource: (p) => void adapter.openSourceFile?.(p, activePath),
+        onOpenSource: (p) => void adapter.openSourceFile?.(p, session.activePath),
         onDownloadFile: adapter.saveExportedFile
           ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
           : undefined,
@@ -3463,8 +3441,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const opening = forceOpen ?? !drawerEl.classList.contains('open');
     if (dockedPanel) {
       drawerPinned = opening;
-      settings = { ...settings, drawerPinned };
-      void adapter.saveSettings(settings);
+      session.settings = { ...session.settings, drawerPinned };
+      void adapter.saveSettings(session.settings);
       applyDrawerLayout();
       return;
     }
@@ -3481,12 +3459,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Diagrams on screen (standalone or inside a spec) with unsaved edits. */
   function dirtyDiagramHandles(): DiagramMountHandle[] {
-    return diagramHandles.filter((h) => h.isDirty());
+    return session.diagramHandles.filter((h) => h.isDirty());
   }
 
   function destroyAllDiagrams() {
-    diagramHandles.forEach((h) => h.destroy());
-    diagramHandles = [];
+    session.diagramHandles.forEach((h) => h.destroy());
+    session.diagramHandles = [];
     lazyDiagramHandles = [];
     renderedDiagrams = [];
   }
@@ -3500,7 +3478,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
     if (
       lastRenderedPath &&
-      lastRenderedPath !== activePath &&
+      lastRenderedPath !== session.activePath &&
       isMarkdownFile(lastRenderedPath) &&
       renderedDiagrams.length > 0 &&
       windowPaths.has(lastRenderedPath)
@@ -3513,10 +3491,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         htmlDiagrams,
         (h) => !('isMounted' in h) || (h as LazyDiagramMountHandle).isMounted()
       );
-      for (const h of diagramHandles) {
+      for (const h of session.diagramHandles) {
         if (!parkedSet.has(h)) h.destroy();
       }
-      diagramHandles = [];
+      session.diagramHandles = [];
       lazyDiagramHandles = [];
       renderedDiagrams = [];
     } else {
@@ -3540,7 +3518,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (dirty.length === 0) return true;
     const choice = await showConfirmDialog(rootEl, {
       title: 'Unsaved diagram changes',
-      message: `Save your diagram changes in ${getFileBasename(activePath)} before leaving?`,
+      message: `Save your diagram changes in ${getFileBasename(session.activePath)} before leaving?`,
       buttons: [
         { id: 'discard', label: 'Discard', danger: true },
         { id: 'save', label: 'Save', primary: true },
@@ -3562,10 +3540,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function askLeaveUnsavedEdits(): Promise<boolean> {
-    if (!isDirty && !activeEditorDirty) return confirmLeaveDirtyDiagrams();
+    if (!session.isDirty && !session.activeEditorDirty) return confirmLeaveDirtyDiagrams();
     const choice = await showConfirmDialog(rootEl, {
       title: 'Unsaved changes',
-      message: `Save your changes in ${getFileBasename(activePath)} before leaving?`,
+      message: `Save your changes in ${getFileBasename(session.activePath)} before leaving?`,
       buttons: [
         { id: 'discard', label: 'Discard', danger: true },
         { id: 'save', label: 'Save', primary: true },
@@ -3578,7 +3556,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     await saveToDisk();
     // Still dirty: the save was refused (read-only, or the file changed on disk), so stay here.
-    if (isDirty || activeEditorDirty) return false;
+    if (session.isDirty || session.activeEditorDirty) return false;
     return dirtyDiagramHandles().length === 0 || saveDirtyDiagrams();
   }
 
@@ -3586,8 +3564,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function saveDirtyDiagrams(): Promise<boolean> {
     const results = await Promise.all(dirtyDiagramHandles().map((h) => h.requestSave()));
     const ok = results.every(Boolean);
-    if (ok && activePath && !isSpecialView(activePath)) {
-      markFileAccessEdited(activePath);
+    if (ok && session.activePath && !isSpecialView(session.activePath)) {
+      markFileAccessEdited(session.activePath);
     }
     flashStatus(ok ? 'Saved' : 'Diagram not saved');
     updateSaveUi();
@@ -3600,15 +3578,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       flashStatus('Read-only mode');
       throw new Error('Workspace is opened in read-only mode');
     }
-    if (relPath !== activePath) throw new Error('This file is no longer open');
+    if (relPath !== session.activePath) throw new Error('This file is no longer open');
     await adapter.saveFile(relPath, text);
-    if (relPath !== activePath) {
+    if (relPath !== session.activePath) {
       markFileAccessEdited(relPath);
       return;
     }
-    currentText = text;
-    savedText = text;
-    lastReviewedText = text;
+    session.currentText = text;
+    session.savedText = text;
+    session.lastReviewedText = text;
     diagramDiskPending = null;
     renderNotices();
     markFileAccessEdited(relPath);
@@ -3618,15 +3596,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Puts a newer disk version into the open standalone diagram or HTML page. */
   function applyStandaloneDiskVersion(text: string) {
     diagramDiskPending = null;
-    savedText = text;
-    currentText = text;
-    lastReviewedText = text;
+    session.savedText = text;
+    session.currentText = text;
+    session.lastReviewedText = text;
     renderNotices();
-    if (activeHtmlPage) {
-      void activeHtmlPage.updateContent(text);
+    if (session.activeHtmlPage) {
+      void session.activeHtmlPage.updateContent(text);
       return;
     }
-    diagramHandles.forEach((h) => h.updateContent(text));
+    session.diagramHandles.forEach((h) => h.updateContent(text));
   }
 
   /**
@@ -3634,10 +3612,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * From the Home page the file opens in place, so Back returns to Home.
    */
   function openLinkedPath(relPath: string, headingSlug: string | null) {
-    if (relPath === activePath) {
+    if (relPath === session.activePath) {
       scrollToHeadingSlug(headingSlug);
-    } else if (activePath && adapter.openInNewTab) {
-      void adapter.openInNewTab(relPath, headingSlug, activePath).catch(() => {
+    } else if (session.activePath && adapter.openInNewTab) {
+      void adapter.openInNewTab(relPath, headingSlug, session.activePath).catch(() => {
         void loadFile(relPath, headingSlug);
       });
     } else {
@@ -3647,17 +3625,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Cite to AI on a plain HTML page: turns a pick inside the page into a review note draft. */
   function addReviewNoteFromHtmlPick(pick: HtmlReviewPick) {
-    if (!reviewMode || !activePath) return;
+    if (!session.reviewMode || !session.activePath) return;
     let { startLine, endLine } = pick;
     if (startLine === undefined && pick.text.trim()) {
-      const hit = locateTextLines(currentText, pick.text);
+      const hit = locateTextLines(session.currentText, pick.text);
       if (hit) ({ startLine, endLine } = hit);
     }
     const lines = startLine !== undefined ? { startLine, endLine: endLine ?? startLine } : {};
     const draft: Omit<ReviewNote, 'id' | 'comment'> =
       pick.kind === 'table' && pick.tableRow
         ? {
-            path: activePath,
+            path: session.activePath,
             kind: 'table',
             ...lines,
             snippet: `| ${pick.tableRow.join(' | ')} |`,
@@ -3667,15 +3645,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 }
               : {}),
           }
-        : { path: activePath, kind: pick.kind === 'text' ? 'text' : 'block', ...lines, snippet: pick.text };
+        : { path: session.activePath, kind: pick.kind === 'text' ? 'text' : 'block', ...lines, snippet: pick.text };
     openReviewComposerFor(draft, pick.rect);
   }
 
   /** Cite to AI on a text file: a selection of lines becomes a review note draft. */
   function addReviewNoteFromCodeSelection(sel: { startLine: number; endLine: number; text: string; rect: AnchorRect }) {
-    if (!reviewMode || !activePath) return;
+    if (!session.reviewMode || !session.activePath) return;
     openReviewComposerFor(
-      { path: activePath, kind: 'text', startLine: sel.startLine, endLine: sel.endLine, snippet: sel.text },
+      { path: session.activePath, kind: 'text', startLine: sel.startLine, endLine: sel.endLine, snippet: sel.text },
       sel.rect
     );
   }
@@ -3685,7 +3663,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let commentAuthorSeq = 0;
   async function refreshCommentAuthors(docComments: SpecCommentItem[]) {
     const git = adapter.capabilities.gitHistory ? adapter.gitComments : undefined;
-    const path = activePath;
+    const path = session.activePath;
     if (!git || !path) return;
     const seq = ++commentAuthorSeq;
     const keyOf = (comment: SpecCommentItem) => `${path}\n${comment.id ?? comment.blockId}`;
@@ -3718,7 +3696,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } catch {
       return;
     }
-    if (seq === commentAuthorSeq && path === activePath) publish();
+    if (seq === commentAuthorSeq && path === session.activePath) publish();
   }
 
   /** Shows the file as it was at the last Git commit, as an inline diff (nothing when unchanged or not in Git). */
@@ -3733,7 +3711,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } catch {
       baseline = null;
     }
-    if (activePath === relPath) activeCodeView?.setBaseline(baseline);
+    if (session.activePath === relPath) activeCodeView?.setBaseline(baseline);
   }
 
   async function mountCodeFile(relPath: string, loadSeq: number) {
@@ -3742,13 +3720,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     formatBtnEl.hidden = getFileExtension(relPath) !== '.json';
     docEl.appendChild(host);
     const { mountCodeFileView } = await import('./codeFileView.ts');
-    if (loadSeq !== activeLoadSeq || activePath !== relPath || !host.isConnected) return;
+    if (loadSeq !== activeLoadSeq || session.activePath !== relPath || !host.isConnected) return;
     activeCodeView = mountCodeFileView(host, {
-      text: currentText,
+      text: session.currentText,
       ext: getFileExtension(relPath),
       onChange: (text) => {
-        currentText = text;
-        isDirty = text !== savedText;
+        session.currentText = text;
+        session.isDirty = text !== session.savedText;
         updateSaveUi();
       },
       onSelect: (sel) => addReviewNoteFromCodeSelection(sel),
@@ -3771,9 +3749,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     host.className = 'sb-standalone-html-host';
     docEl.appendChild(host);
     const inline = !adapter.capabilities.openInTextEditor;
-    activeHtmlPage = mountHtmlPage(host, {
+    session.activeHtmlPage = mountHtmlPage(host, {
       path: relPath,
-      html: currentText,
+      html: session.currentText,
       embedAssets: embedAssetsFor(relPath),
       openInTextEditorLabel: inline ? 'View source' : 'Open in VS Code',
       sourceMode: inline ? 'inline' : 'external',
@@ -3795,24 +3773,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onReviewPick: (pick) => addReviewNoteFromHtmlPick(pick),
     });
-    if (reviewMode) activeHtmlPage.setReviewMode(true);
+    if (session.reviewMode) session.activeHtmlPage.setReviewMode(true);
   }
 
   function renderNonMarkdownFile(relPath: string) {
     releaseCurrentDiagramsForNavigation();
-    activeHtmlPage?.destroy();
-    activeHtmlPage = null;
+    session.activeHtmlPage?.destroy();
+    session.activeHtmlPage = null;
     docEl.innerHTML = '';
     const ext = getFileExtension(relPath).replace(/^\./, '');
     const isHtmlFile = getFileExtension(relPath) === '.html';
     const diagramDesc =
-      isHtmlFile && !isUltimateDiagramHtml(currentText)
+      isHtmlFile && !isUltimateDiagramHtml(session.currentText)
         ? null
         : classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
     const hasPreview = (isHtmlFile && !diagramDesc) || Boolean(diagramDesc);
     rawDocBtnEl.hidden = !hasPreview;
-    if (!hasPreview || isRawDocMode) {
-      docEl.innerHTML = renderCodeBlockHtml(currentText, ext);
+    if (!hasPreview || session.isRawDocMode) {
+      docEl.innerHTML = renderCodeBlockHtml(session.currentText, ext);
       return;
     }
     if (isHtmlFile && !diagramDesc) {
@@ -3823,7 +3801,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const host = document.createElement('div');
       host.className = 'sb-standalone-diagram-host';
       docEl.appendChild(host);
-      const handle = mountDiagramCard(host, diagramDesc, currentText, {
+      const handle = mountDiagramCard(host, diagramDesc, session.currentText, {
         theme: resolveEffectiveTheme(),
         standalone: true,
         onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
@@ -3836,7 +3814,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           ? { onSaveHtmlDiagram: (_p: string, html: string) => saveStandaloneDiagram(relPath, html) }
           : {}),
       });
-      diagramHandles.push(handle);
+      session.diagramHandles.push(handle);
       if (diagramDesc.kind === 'html' || diagramDesc.kind === 'mermaid') {
         saveStatusEl.hidden = false;
         dirtyStatusEl.hidden = false;
@@ -3860,15 +3838,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onCancel?: () => void;
     }
   ) {
-    if (relPath !== activePath) {
+    if (relPath !== session.activePath) {
       const leave = await (options?.keepsUnsavedText ? confirmLeaveDirtyDiagrams() : confirmLeaveUnsavedEdits());
       if (!leave) {
-        fileBrowser.setActivePath(activePath);
+        fileBrowser.setActivePath(session.activePath);
         options?.onCancel?.();
         return;
       }
     }
-    if (activePath) {
+    if (session.activePath) {
       flushPendingLiveSync();
     } else {
       clearPendingLiveSync();
@@ -3885,10 +3863,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     hasReviewedCopy = false;
     linkController.closeAll();
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
-    activePreviewHandle?.destroy();
-    activePreviewHandle = null;
-    activeHtmlPage?.destroy();
-    activeHtmlPage = null;
+    session.activePreviewHandle?.destroy();
+    session.activePreviewHandle = null;
+    session.activeHtmlPage?.destroy();
+    session.activeHtmlPage = null;
     activeCodeView?.destroy();
     activeCodeView = null;
     diagramDiskPending = null;
@@ -3905,13 +3883,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     destroySearchPage();
     selectedBlockAnchor = null;
     selectedBlockLabel = '';
-    const leaving = leavingDirtyReport(lastReportedDirty, activePath, relPath);
+    const leaving = leavingDirtyReport(lastReportedDirty, session.activePath, relPath);
     if (leaving) {
       lastReportedDirty = false;
       adapter.dirtyStateChanged?.(leaving);
     }
-    const fromBoard = activePath === BOARD_VIEW_PATH ? boardScope : undefined;
-    activePath = relPath;
+    const fromBoard = session.activePath === BOARD_VIEW_PATH ? boardScope : undefined;
+    session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
@@ -3920,18 +3898,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderSpecPath();
     fileBrowser.setActivePath(relPath);
     if (isMarkdownFile(relPath)) showCurrentSpecs();
-    editingBlockId = null;
-    activeEditor = null;
-    activeEditorDirty = false;
+    session.editingBlockId = null;
+    session.activeEditor = null;
+    session.activeEditorDirty = false;
     setEditingToolbar(false);
-    isRawDocMode = false;
+    session.isRawDocMode = false;
     destroyRawMdView();
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
     formatBtnEl.hidden = true;
     dismissDiscardUndo?.();
     dismissDiscardUndo = null;
     openSourceBtnEl.hidden = true;
-    isDirty = false;
+    session.isDirty = false;
     pendingExternal = null;
     keepMineFor = null;
     activeFileGone = false;
@@ -3950,9 +3928,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
       if (relPath) rawDocBtnEl.hidden = true;
-      currentText = '';
-      savedText = '';
-      lastReviewedText = '';
+      session.currentText = '';
+      session.savedText = '';
+      session.lastReviewedText = '';
       diffEntries = [];
       syncFocusModeClasses();
       htmlDiagrams = {};
@@ -3989,9 +3967,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isBinaryOrReferencePreview(relPath)) {
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(true);
-      currentText = '';
-      savedText = '';
-      lastReviewedText = '';
+      session.currentText = '';
+      session.savedText = '';
+      session.lastReviewedText = '';
       diffEntries = [];
       syncFocusModeClasses();
       htmlDiagrams = {};
@@ -4026,7 +4004,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         onOpenInDefaultTab: adapter.openSourceFile
           ? () => void adapter.openSourceFile!(relPath, relPath)
           : undefined,
-        initialReviewMode: reviewMode,
+        initialReviewMode: session.reviewMode,
         onQuoteFile: (suffix) => {
           const isAnchor = suffix?.startsWith('page=') || suffix?.startsWith('section=') || suffix?.startsWith('slide=');
           const ref = isAnchor ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
@@ -4039,7 +4017,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }),
       }, () => loadSeq === activeLoadSeq);
       if (!handle) return;
-      activePreviewHandle = handle;
+      session.activePreviewHandle = handle;
       if (headingSlug) handle.workbook?.revealCell(headingSlug);
       scheduleStickyUpdate();
       return;
@@ -4049,15 +4027,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(true);
       try {
-        currentText = await adapter.readFile(relPath);
+        session.currentText = await adapter.readFile(relPath);
       } catch {
         if (loadSeq !== activeLoadSeq) return;
         showMissingFile(relPath);
         return;
       }
       if (loadSeq !== activeLoadSeq) return;
-      savedText = currentText;
-      lastReviewedText = currentText;
+      session.savedText = session.currentText;
+      session.lastReviewedText = session.currentText;
       diffEntries = [];
       syncFocusModeClasses();
       htmlDiagrams = {};
@@ -4081,7 +4059,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           title: getFileBasename(relPath),
           path: relPath,
         },
-        currentText,
+        session.currentText,
         {
           theme: resolveEffectiveTheme(),
           standalone: true,
@@ -4094,7 +4072,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onSaveMermaidDiagram: (nextMermaid) => saveStandaloneDiagram(relPath, nextMermaid),
         }
       );
-      diagramHandles.push(handle);
+      session.diagramHandles.push(handle);
       saveStatusEl.hidden = false;
       dirtyStatusEl.hidden = false;
       openSourceBtnEl.hidden = !adapter.openSourceFile;
@@ -4125,33 +4103,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (loadSeq !== activeLoadSeq) return;
-    currentText = diskText;
-    savedText = currentText;
+    session.currentText = diskText;
+    session.savedText = session.currentText;
     // Highlight everything changed since the user last reviewed this file (even while it was closed).
     hasReviewedCopy = reviewedCopy !== null;
-    lastReviewedText = reviewedCopy ?? currentText;
+    session.lastReviewedText = reviewedCopy ?? session.currentText;
     // Unsaved edits from before the tab was unloaded come back as the buffer; if the file changed
     // meanwhile, that is handled like an outside change that arrived while the buffer was dirty.
     const dirtyRestore = decideDirtyRestore(options?.restore ?? null, relPath, diskText, options?.restoreMovedFile);
     if (dirtyRestore.kind === 'reapply') {
-      currentText = dirtyRestore.text;
-      isDirty = true;
+      session.currentText = dirtyRestore.text;
+      session.isDirty = true;
       if (
         dirtyRestore.reviewInSync === true ||
         (dirtyRestore.reviewInSync === undefined && (reviewedCopy === null || reviewedCopy === diskText))
       ) {
-        lastReviewedText = dirtyRestore.text;
+        session.lastReviewedText = dirtyRestore.text;
       } else if (dirtyRestore.reviewedText !== undefined) {
-        lastReviewedText = dirtyRestore.reviewedText;
+        session.lastReviewedText = dirtyRestore.reviewedText;
       }
     } else if (dirtyRestore.kind === 'conflict') {
-      currentText = dirtyRestore.text;
-      savedText = dirtyRestore.baseText;
-      isDirty = true;
+      session.currentText = dirtyRestore.text;
+      session.savedText = dirtyRestore.baseText;
+      session.isDirty = true;
       if (dirtyRestore.reviewInSync === true) {
-        lastReviewedText = dirtyRestore.text;
+        session.lastReviewedText = dirtyRestore.text;
       } else if (dirtyRestore.reviewedText !== undefined) {
-        lastReviewedText = dirtyRestore.reviewedText;
+        session.lastReviewedText = dirtyRestore.reviewedText;
       }
       pendingExternal = dirtyRestore.diskText;
       renderNotices();
@@ -4190,7 +4168,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     headingCache.set(relPath, headingsFromBlocks(relPath, blocks));
     const diagramPaths = blocks
       .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
@@ -4213,7 +4191,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter
         .readHtmlDiagrams(relPath, diagramPaths)
         .then((loaded) => {
-          if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+          if (loadSeq !== activeLoadSeq || session.activePath !== relPath) return;
           Object.assign(htmlDiagrams, loaded);
           for (const [diagPath, html] of Object.entries(loaded)) {
             for (const entry of renderedDiagrams) {
@@ -4234,7 +4212,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             .catch(() => null)
         )
       ).then((results) => {
-        if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+        if (loadSeq !== activeLoadSeq || session.activePath !== relPath) return;
         for (const item of results) {
           if (!item) continue;
           htmlDiagrams[item.diagPath] = item.text;
@@ -4246,17 +4224,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       });
     }
-    docHistory.reset(currentText);
+    docHistory.reset(session.currentText);
     if (usesDiskUndoWindow && adapter.loadUndoWindow) {
       void adapter
         .loadUndoWindow(relPath, {
-          expectedCurrentText: currentText,
+          expectedCurrentText: session.currentText,
           windowSize: RAM_UNDO_WINDOW_SIZE,
         })
         .then((win) => {
-          if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+          if (loadSeq !== activeLoadSeq || session.activePath !== relPath) return;
           if (docHistory.canUndo() || docHistory.canRedo()) return;
-          if (docHistory.applyWindow(win, currentText)) {
+          if (docHistory.applyWindow(win, session.currentText)) {
             updateSaveUi();
           }
         })
@@ -4265,9 +4243,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter
         .loadUndoHistory(relPath)
         .then((snap) => {
-          if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+          if (loadSeq !== activeLoadSeq || session.activePath !== relPath) return;
           if (docHistory.canUndo() || docHistory.canRedo()) return;
-          if (docHistory.restoreSnapshot(snap, currentText)) {
+          if (docHistory.restoreSnapshot(snap, session.currentText)) {
             updateSaveUi();
           }
         })
@@ -4275,12 +4253,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     recomputeDiffs();
     updateSaveUi();
-    const savedLayout = layoutFor(options?.restore ?? null, relPath, currentText);
+    const savedLayout = layoutFor(options?.restore ?? null, relPath, session.currentText);
     if (savedLayout) {
       savedLayout.collapsed.forEach((id) => collapsedHeadings.add(id));
       savedLayout.details.forEach((id) => toggledDetails.add(id));
-      isRawDocMode = savedLayout.raw;
-      rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
+      session.isRawDocMode = savedLayout.raw;
+      rawDocBtnEl.setAttribute('aria-pressed', String(session.isRawDocMode));
     }
     renderDocument();
     if (options?.line && options.line > 0) {
@@ -4306,14 +4284,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function showMissingFile(relPath: string) {
     setReadOnlyBinaryToolbar(true);
-    currentText = '';
-    savedText = '';
-    lastReviewedText = '';
+    session.currentText = '';
+    session.savedText = '';
+    session.lastReviewedText = '';
     diffEntries = [];
     syncFocusModeClasses();
     htmlDiagrams = {};
-    diagramHandles.forEach((h) => h.destroy());
-    diagramHandles = [];
+    session.diagramHandles.forEach((h) => h.destroy());
+    session.diagramHandles = [];
     renderedDiagrams = [];
     lastRenderedPath = '';
     jumpPill.update(diffEntries);
@@ -4595,7 +4573,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     // In a narrow window the open side panel covers the page, so the dots would stand on the text.
     const panelCoversPage = Boolean(narrowPanelMq?.matches) && !rightPanelEl.hidden;
     const showDots =
-      !panelCoversPage && isMarkdownFile(activePath) && !isRawDocMode && !activePreviewHandle && !detectMergeConflict(currentText);
+      !panelCoversPage && isMarkdownFile(session.activePath) && !session.isRawDocMode && !session.activePreviewHandle && !detectMergeConflict(session.currentText);
     outlineDots.setEnabled(showDots);
     if (showDots) {
       const { activeThreshold } = computeHeadingJumpOffsets(
@@ -4650,9 +4628,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Shows for each open spec, also while the Specs section is folded. Only a change of the page or the specs changes the path, not a scroll. */
   function renderSpecPath() {
-    if (specPathFor?.model === boardModel && specPathFor.path === activePath) return;
-    specPathFor = { model: boardModel, path: activePath };
-    const path = boardModel && isMarkdownFile(activePath) ? specFilePath(boardModel, activePath) : [];
+    if (specPathFor?.model === boardModel && specPathFor.path === session.activePath) return;
+    specPathFor = { model: boardModel, path: session.activePath };
+    const path = boardModel && isMarkdownFile(session.activePath) ? specFilePath(boardModel, session.activePath) : [];
     breadcrumbsEl.hidden = path.length === 0;
     document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(path.length > 0)}px`;
     breadcrumbsInnerEl.innerHTML = path
@@ -4725,10 +4703,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateSaveUi(opts?: { deferHostSync?: boolean }) {
     const state = computeSaveUiState({
-      activePath,
-      isMarkdown: Boolean(activePath) && isMarkdownFile(activePath),
-      effectiveDirty: isDirty || activeEditorDirty,
-      hasActiveEditor: activeEditor !== null,
+      activePath: session.activePath,
+      isMarkdown: Boolean(session.activePath) && isMarkdownFile(session.activePath),
+      effectiveDirty: session.isDirty || session.activeEditorDirty,
+      hasActiveEditor: session.activeEditor !== null,
       canUndo: docHistory.canUndo(),
       canRedo: docHistory.canRedo(),
     });
@@ -4745,23 +4723,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     redoBtnEl.disabled = !state.canRedo;
     dirtyStatusEl.textContent = state.dirtyStatusText;
     // A diagram with unsaved edits (it saves itself): show Save, no Discard.
-    if (!state.canSave && activePath && dirtyDiagramHandles().length > 0) {
+    if (!state.canSave && session.activePath && dirtyDiagramHandles().length > 0) {
       saveBtnEl.hidden = false;
       saveBtnEl.disabled = false;
       saveBtnEl.classList.add('primary', 'is-dirty');
       dirtyStatusEl.textContent = 'Unsaved diagram changes';
     }
     if (adapter.dirtyStateChanged) {
-      const dirty = Boolean(activePath) && hasUnsavedEdits();
+      const dirty = Boolean(session.activePath) && hasUnsavedEdits();
       const dirtyFlipped = dirty !== lastReportedDirty;
       if (dirtyFlipped || (!opts?.deferHostSync && (dirty || lastReportedDirty))) {
         lastReportedDirty = dirty;
         const content =
-          dirty && (isDirty || activeEditorDirty) && dirtyDiagramHandles().length === 0
-            ? currentText
+          dirty && (session.isDirty || session.activeEditorDirty) && dirtyDiagramHandles().length === 0
+            ? session.currentText
             : null;
-        const baseText = content === null ? null : (keepMineFor ?? savedText);
-        adapter.dirtyStateChanged({ dirty, path: activePath, content, baseText });
+        const baseText = content === null ? null : (keepMineFor ?? session.savedText);
+        adapter.dirtyStateChanged({ dirty, path: session.activePath, content, baseText });
       }
     }
     syncEditSep();
@@ -4777,13 +4755,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function applyDocumentMutation(nextText: string, historyMeta?: HistoryPushOptions) {
-    if (nextText !== currentText) {
-      if (editKeepsReviewInSync(compareSession, lastReviewedText, currentText, diffEntries.length)) {
-        lastReviewedText = nextText;
+    if (nextText !== session.currentText) {
+      if (editKeepsReviewInSync(session.compareSession, session.lastReviewedText, session.currentText, diffEntries.length)) {
+        session.lastReviewedText = nextText;
       }
-      currentText = nextText;
+      session.currentText = nextText;
       if (docHistory.push(nextText, historyMeta)) scheduleSaveUndoHistory();
-      isDirty = nextText !== savedText;
+      session.isDirty = nextText !== session.savedText;
     }
   }
 
@@ -4792,11 +4770,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleSaveUndoHistory();
     const prevScrollTop = docEl.scrollTop;
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
-    if (editKeepsReviewInSync(compareSession, lastReviewedText, currentText, diffEntries.length)) {
-      lastReviewedText = targetText;
+    if (editKeepsReviewInSync(session.compareSession, session.lastReviewedText, session.currentText, diffEntries.length)) {
+      session.lastReviewedText = targetText;
     }
-    currentText = targetText;
-    isDirty = currentText !== savedText;
+    session.currentText = targetText;
+    session.isDirty = session.currentText !== session.savedText;
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -4809,14 +4787,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     historyStepQueue = historyStepQueue
       .catch(() => {})
       .then(async () => {
-        if (!activePath || !isMarkdownFile(activePath)) return;
-        const stepPath = activePath;
+        if (!session.activePath || !isMarkdownFile(session.activePath)) return;
+        const stepPath = session.activePath;
         const stepLoadSeq = activeLoadSeq;
-        if (activeEditor) {
-          const editorToClose = activeEditor;
-          activeEditor = null;
-          editingBlockId = null;
-          activeEditorDirty = false;
+        if (session.activeEditor) {
+          const editorToClose = session.activeEditor;
+          session.activeEditor = null;
+          session.editingBlockId = null;
+          session.activeEditorDirty = false;
           setEditingToolbar(false);
           if (editorToClose.handle.detach) {
             editorToClose.handle.detach();
@@ -4839,12 +4817,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           return;
         }
         await flushUndoHistorySave();
-        if (stepLoadSeq !== activeLoadSeq || activePath !== stepPath) return;
+        if (stepLoadSeq !== activeLoadSeq || session.activePath !== stepPath) return;
         const targetIndex = docHistory.globalIndex() + (direction === 'undo' ? -1 : 1);
         const win = await adapter
           .loadUndoWindow(stepPath, { targetIndex, windowSize: RAM_UNDO_WINDOW_SIZE })
           .catch(() => null);
-        if (stepLoadSeq !== activeLoadSeq || activePath !== stepPath) return;
+        if (stepLoadSeq !== activeLoadSeq || session.activePath !== stepPath) return;
         if (!docHistory.applyWindow(win)) {
           updateSaveUi();
           return;
@@ -4894,7 +4872,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return true;
     }
     // These belong to `path` only while it stays open; keep them in case another file is opened.
-    const baseAtStart = savedText;
+    const baseAtStart = session.savedText;
     const keepAtStart = keepMineFor;
     let disk: string | null = pendingExternal;
     if (disk === null) {
@@ -4904,17 +4882,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         disk = null; // unreadable or missing: nothing to protect
       }
     }
-    const base = activePath === path ? savedText : baseAtStart;
-    const keep = activePath === path ? keepMineFor : keepAtStart;
+    const base = session.activePath === path ? session.savedText : baseAtStart;
+    const keep = session.activePath === path ? keepMineFor : keepAtStart;
     if (disk !== null && disk !== base && disk !== text && disk !== keep) {
-      if (activePath === path) {
+      if (session.activePath === path) {
         pendingExternal = disk;
         renderNotices();
       }
       return false;
     }
     await adapter.saveFile(path, text);
-    if (activePath !== path) return true;
+    if (session.activePath !== path) return true;
     pendingExternal = null;
     keepMineFor = null;
     showExternalReview = false;
@@ -4924,20 +4902,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Loads `text` as the new on-disk version (clean change, "Use theirs", or after a merge). */
   function applyDiskVersion(text: string, diagrams?: Record<string, string>, nextBuffer = text) {
-    const removed = findRemovedNotes(savedText, text);
-    if (activeEditor) {
-      const editorToCancel = activeEditor;
-      activeEditor = null;
+    const removed = findRemovedNotes(session.savedText, text);
+    if (session.activeEditor) {
+      const editorToCancel = session.activeEditor;
+      session.activeEditor = null;
       editorToCancel.handle.cancel();
     }
-    editingBlockId = null;
-    activeEditorDirty = false;
+    session.editingBlockId = null;
+    session.activeEditorDirty = false;
     setEditingToolbar(false);
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
-    savedText = text;
-    currentText = nextBuffer;
-    isDirty = currentText !== savedText;
-    docHistory.reset(currentText);
+    session.savedText = text;
+    session.currentText = nextBuffer;
+    session.isDirty = session.currentText !== session.savedText;
+    docHistory.reset(session.currentText);
     pendingExternal = null;
     keepMineFor = null;
     showExternalReview = false;
@@ -4953,12 +4931,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     renderDocument();
     renderNotices();
-    void refreshActiveFileMetadata(activePath);
+    void refreshActiveFileMetadata(session.activePath);
   }
 
   function restoreRemovedNotes() {
     if (!removedNotice) return;
-    const result = restoreNotes(currentText, removedNotice.notes);
+    const result = restoreNotes(session.currentText, removedNotice.notes);
     if (result.restored.length > 0) {
       applyDocumentMutation(result.text);
       recomputeDiffs();
@@ -5023,7 +5001,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       banner.appendChild(msg);
       noticeHostEl.appendChild(banner);
     }
-    if (activePath && diagramDiskPending !== null && !isMarkdownFile(activePath)) {
+    if (session.activePath && diagramDiskPending !== null && !isMarkdownFile(session.activePath)) {
       const theirs = diagramDiskPending;
       const banner = document.createElement('div');
       banner.className = 'sb-conflict-banner sb-notice-banner';
@@ -5044,7 +5022,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noticeHostEl.appendChild(banner);
       return;
     }
-    if (!activePath || (!isMarkdownFile(activePath) && !isPlainTextFile(activePath))) return;
+    if (!session.activePath || (!isMarkdownFile(session.activePath) && !isPlainTextFile(session.activePath))) return;
 
     if (pendingExternal !== null && pendingExternal !== keepMineFor) {
       const theirs = pendingExternal;
@@ -5063,14 +5041,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       review.setAttribute('aria-expanded', String(showExternalReview));
       actions.appendChild(review);
-      const merged = mergeLineEdits(savedText, currentText, theirs);
+      const merged = mergeLineEdits(session.savedText, session.currentText, theirs);
       if (merged !== null) {
         actions.appendChild(
           noticeButton(
             'Merge both',
             () => {
-              if (activeEditor) activeEditor.handle.commit();
-              const again = mergeLineEdits(savedText, currentText, theirs);
+              if (session.activeEditor) session.activeEditor.handle.commit();
+              const again = mergeLineEdits(session.savedText, session.currentText, theirs);
               if (again === null) {
                 renderNotices();
                 return;
@@ -5094,14 +5072,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (showExternalReview) {
         const details = document.createElement('div');
         details.className = 'sb-notice-details';
-        appendLineChanges(details, 'Changed outside the editor', savedText, theirs);
-        appendLineChanges(details, 'Your unsaved changes', savedText, currentText);
+        appendLineChanges(details, 'Changed outside the editor', session.savedText, theirs);
+        appendLineChanges(details, 'Your unsaved changes', session.savedText, session.currentText);
         banner.appendChild(details);
       }
       noticeHostEl.appendChild(banner);
     }
 
-    if (removedNotice && isMarkdownFile(activePath)) {
+    if (removedNotice && isMarkdownFile(session.activePath)) {
       const banner = document.createElement('div');
       banner.className = 'sb-conflict-banner sb-notice-banner';
       banner.setAttribute('role', 'status');
@@ -5143,16 +5121,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function saveToDisk() {
-    if (!activePath) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (!session.activePath) return;
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
     flushPendingLiveSync();
     // The file and text as written: the user can type or open another file while the write runs.
-    const path = activePath;
-    const text = currentText;
+    const path = session.activePath;
+    const text = session.currentText;
     const ok = await guardedSave(path, text);
-    const state = settleSave(activePath, currentText, path, text);
+    const state = settleSave(session.activePath, session.currentText, path, text);
     if (!ok) {
       if (state === 'other-file') flashStatus(`${getFileBasename(path)} was not saved`);
       updateSaveUi();
@@ -5168,52 +5146,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       flashSaved();
       return;
     }
-    savedText = text;
-    lastReviewedText = text;
+    session.savedText = text;
+    session.lastReviewedText = text;
     hasReviewedCopy = isOutsideChangeHighlightsEnabled();
-    if (state === 'edited-since' || activeEditor) {
+    if (state === 'edited-since' || session.activeEditor) {
       // Newer edits (or an editor opened meanwhile) stay as they are, still unsaved.
-      isDirty = currentText !== savedText;
+      session.isDirty = session.currentText !== session.savedText;
       recomputeDiffs();
       updateSaveUi();
       markFileAccessEdited(path);
       flashSaved();
-      if (!activeEditor) renderDocument();
+      if (!session.activeEditor) renderDocument();
       return;
     }
     diffEntries = [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
-    if (compareSession) recomputeDiffs();
-    isDirty = false;
-    activeEditorDirty = false;
+    if (session.compareSession) recomputeDiffs();
+    session.isDirty = false;
+    session.activeEditorDirty = false;
     setEditingToolbar(false);
     updateSaveUi();
-    markFileAccessEdited(activePath);
+    markFileAccessEdited(session.activePath);
     flashSaved();
     renderDocument();
-    if (activeCodeView) void refreshCodeBaseline(activePath);
-    void refreshActiveFileMetadata(activePath);
+    if (activeCodeView) void refreshCodeBaseline(session.activePath);
+    void refreshActiveFileMetadata(session.activePath);
   }
 
   function cancelWholeFile() {
-    if (!activePath || (!isDirty && !activeEditor && !activeEditorDirty)) return;
+    if (!session.activePath || (!session.isDirty && !session.activeEditor && !session.activeEditorDirty)) return;
     // Text still open in an editor joins the document first, so Undo can bring it back too.
-    if (activeEditor && activeEditorDirty) activeEditor.handle.commit();
-    const before = { text: currentText, savedText, pendingExternal, removedNotice };
+    if (session.activeEditor && session.activeEditorDirty) session.activeEditor.handle.commit();
+    const before = { text: session.currentText, savedText: session.savedText, pendingExternal, removedNotice };
     clearPendingLiveSync();
-    if (activeEditor) {
-      const editorToCancel = activeEditor;
-      activeEditor = null;
-      editingBlockId = null;
+    if (session.activeEditor) {
+      const editorToCancel = session.activeEditor;
+      session.activeEditor = null;
+      session.editingBlockId = null;
       if (editorToCancel.handle.detach) editorToCancel.handle.detach();
       else editorToCancel.handle.cancel();
     }
-    activeEditorDirty = false;
+    session.activeEditorDirty = false;
     setEditingToolbar(false);
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
-    applyDocumentMutation(savedText);
-    isDirty = false;
+    applyDocumentMutation(session.savedText);
+    session.isDirty = false;
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -5232,16 +5210,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     pendingExternal: string | null;
     removedNotice: typeof removedNotice;
   }) {
-    if (activeEditor) closeOrCommitActiveEditor();
+    if (session.activeEditor) closeOrCommitActiveEditor();
     clearPendingLiveSync();
     // Discard also loaded a waiting outside version: ask about it again instead of overwriting it on Save.
-    if (before.pendingExternal !== null && savedText === before.pendingExternal) {
-      savedText = before.savedText;
+    if (before.pendingExternal !== null && session.savedText === before.pendingExternal) {
+      session.savedText = before.savedText;
       pendingExternal = before.pendingExternal;
       removedNotice = before.removedNotice;
     }
     applyDocumentMutation(before.text);
-    isDirty = currentText !== savedText;
+    session.isDirty = session.currentText !== session.savedText;
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -5251,9 +5229,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function saveBlockReplacement(block: SpecBlock, replacement: string) {
     clearPendingLiveSync();
-    const nextText = spliceBlockLines(currentText, block.startLine, block.endLine, replacement);
-    editingBlockId = null;
-    activeEditor = null;
+    const nextText = spliceBlockLines(session.currentText, block.startLine, block.endLine, replacement);
+    session.editingBlockId = null;
+    session.activeEditor = null;
     applyDocumentMutation(nextText);
     recomputeDiffs();
     updateSaveUi();
@@ -5263,9 +5241,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // Personal widths are keyed by table header row (see tableWidthKeys.ts), never by position.
   function getTableWidthKeys(blocks: SpecBlock[], blockIdx: number): TableWidthKeys {
     return (
-      computeTableWidthKeys(activePath, blocks).get(blockIdx) ?? {
-        key: `${activePath}::`,
-        legacyKey: `${activePath}::0`,
+      computeTableWidthKeys(session.activePath, blocks).get(blockIdx) ?? {
+        key: `${session.activePath}::`,
+        legacyKey: `${session.activePath}::0`,
       }
     );
   }
@@ -5273,12 +5251,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Personal widths for a table; migrates an old position-based key to the header key once. */
   function getPersonalTableWidths(blocks: SpecBlock[], blockIdx: number): number[] | undefined {
     const keys = getTableWidthKeys(blocks, blockIdx);
-    const resolved = resolveSavedTableWidths(settings.tableColWidths, keys);
+    const resolved = resolveSavedTableWidths(session.settings.tableColWidths, keys);
     if (resolved.migrate && resolved.widths) {
-      const next = { ...(settings.tableColWidths ?? {}), [keys.key]: resolved.widths };
+      const next = { ...(session.settings.tableColWidths ?? {}), [keys.key]: resolved.widths };
       delete next[keys.legacyKey];
-      settings = { ...settings, tableColWidths: next };
-      void adapter.saveSettings(settings);
+      session.settings = { ...session.settings, tableColWidths: next };
+      void adapter.saveSettings(session.settings);
     }
     return resolved.widths;
   }
@@ -5294,22 +5272,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Table output inputs that are not part of `raw`: saved widths and the container width used for auto widths. */
   function tableRenderExtraKey(blocks: SpecBlock[], blockIdx: number): string {
     const keys = getTableWidthKeys(blocks, blockIdx);
-    const saved = settings.tableColWidths ?? {};
+    const saved = session.settings.tableColWidths ?? {};
     return JSON.stringify([keys.key, saved[keys.key] ?? null, saved[keys.legacyKey] ?? null, getHostInnerWidth(docEl)]);
   }
 
   function saveTableColumnWidths(blocks: SpecBlock[], blockIdx: number, colWidths: number[]) {
-    if (!activePath || colWidths.length === 0) return;
+    if (!session.activePath || colWidths.length === 0) return;
     const key = getTableWidthKeys(blocks, blockIdx).key;
     const nextWidths = colWidths.map((w) => Math.max(24, Math.round(w)));
-    settings = {
-      ...settings,
+    session.settings = {
+      ...session.settings,
       tableColWidths: {
-        ...(settings.tableColWidths ?? {}),
+        ...(session.settings.tableColWidths ?? {}),
         [key]: nextWidths,
       },
     };
-    void adapter.saveSettings(settings);
+    void adapter.saveSettings(session.settings);
   }
 
   function hasExplicitTableWidths(blocks: SpecBlock[], blockIdx: number): boolean {
@@ -5317,18 +5295,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function clearTableColumnWidths(blocks: SpecBlock[], blockIdx: number) {
-    if (!activePath) return;
+    if (!session.activePath) return;
     const keys = getTableWidthKeys(blocks, blockIdx);
-    const existing = settings.tableColWidths;
+    const existing = session.settings.tableColWidths;
     if (!existing || (!(keys.key in existing) && !(keys.legacyKey in existing))) return;
     const next = { ...existing };
     delete next[keys.key];
     delete next[keys.legacyKey];
-    settings = {
-      ...settings,
+    session.settings = {
+      ...session.settings,
       tableColWidths: Object.keys(next).length > 0 ? next : undefined,
     };
-    void adapter.saveSettings(settings);
+    void adapter.saveSettings(session.settings);
   }
 
   function stripLegacyTableWidthsConfig(blocks: SpecBlock[], blockIdx: number): boolean {
@@ -5345,8 +5323,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const curRows = Math.max(1, Math.min(block.table.freezeRows ?? 1, block.table.rows.length + 1));
     const configLine = serializeTableConfigComment({ freezeCols: curCols, freezeRows: curRows });
     const replacement = configLine ? `${configLine}\n${block.raw}` : block.raw;
-    const nextText = spliceBlockLines(currentText, prev.startLine, block.endLine, replacement);
-    if (nextText === currentText) return false;
+    const nextText = spliceBlockLines(session.currentText, prev.startLine, block.endLine, replacement);
+    if (nextText === session.currentText) return false;
     applyDocumentMutation(nextText);
     return true;
   }
@@ -5397,13 +5375,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       replacement = configLine ? `${configLine}\n${md}` : md;
     }
 
-    const nextText = spliceBlockLines(currentText, startLine, block.endLine, replacement);
-    editingBlockId = null;
-    activeEditor = null;
+    const nextText = spliceBlockLines(session.currentText, startLine, block.endLine, replacement);
+    session.editingBlockId = null;
+    session.activeEditor = null;
     applyDocumentMutation(nextText);
-    if (nextColWidths && nextColWidths.length > 0 && activePath) {
+    if (nextColWidths && nextColWidths.length > 0 && session.activePath) {
       const tableOrdinal = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
-      const nextBlocks = getParsedBlocks(currentText);
+      const nextBlocks = getParsedBlocks(session.currentText);
       let seen = 0;
       const nextBlockIdx = nextBlocks.findIndex((b) => {
         if (b.type !== 'table') return false;
@@ -5422,9 +5400,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function deleteRange(startLine: number, endLine: number) {
     clearPendingLiveSync();
-    const nextText = deleteBlockLines(currentText, startLine, endLine);
-    editingBlockId = null;
-    activeEditor = null;
+    const nextText = deleteBlockLines(session.currentText, startLine, endLine);
+    session.editingBlockId = null;
+    session.activeEditor = null;
     applyDocumentMutation(nextText);
     recomputeDiffs();
     updateSaveUi();
@@ -5433,10 +5411,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function moveRangeAfter(startLine: number, endLine: number, targetAfterLine: number) {
     clearPendingLiveSync();
-    const nextText = moveBlockLines(currentText, startLine, endLine, targetAfterLine);
-    if (nextText === currentText) return;
-    editingBlockId = null;
-    activeEditor = null;
+    const nextText = moveBlockLines(session.currentText, startLine, endLine, targetAfterLine);
+    if (nextText === session.currentText) return;
+    session.editingBlockId = null;
+    session.activeEditor = null;
     applyDocumentMutation(nextText);
     recomputeDiffs();
     updateSaveUi();
@@ -5447,9 +5425,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const initialBlock = blocks[blockIdx];
     const blockId = initialBlock.id;
     const resolveLiveState = () => {
-      const liveBlocks = compareSession?.targetText
-        ? (renderedBlocks.length > 0 ? renderedBlocks : blocks)
-        : getParsedBlocks(currentText);
+      const liveBlocks = session.compareSession?.targetText
+        ? (session.renderedBlocks.length > 0 ? session.renderedBlocks : blocks)
+        : getParsedBlocks(session.currentText);
       const liveBlockId = wrapper.dataset.blockId || blockId;
       const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
       let liveIdx =
@@ -5492,9 +5470,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     // Clicking the drag handle opens the block menu (Notion-style); dragging it moves the block.
     const openBlockActions = (anchorEl: HTMLElement) => {
-      if (activeEditor) {
+      if (session.activeEditor) {
         if (!closeActiveEditorInPlaceIfClean()) {
-          activeEditor.handle.commit();
+          session.activeEditor.handle.commit();
         }
       }
       const { liveBlock, liveSectionRange } = resolveLiveState();
@@ -5724,7 +5702,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       '.sb-block[data-block-type="table"]:not(.sb-editing)'
     );
     if (wrappers.length === 0) return;
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     wrappers.forEach((wrapper) => {
       const idx = Number(wrapper.dataset.blockIdx);
       const block = blocks[idx];
@@ -6003,7 +5981,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function refreshActiveSpotlight() {
     if (!activeSpotlight?.handle.isOpen()) return;
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     let idx = blocks.findIndex((b) => b.type === 'table' && b.id === activeSpotlight!.blockId);
     if (idx < 0) {
       idx = blocks.findIndex((b) => b.type === 'table' && b.startLine === activeSpotlight!.startLine);
@@ -6049,8 +6027,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const loadSeq = activeLoadSeq;
     const { openTableSpotlightDialog } = tableSpotlightMod ?? (await loadTableSpotlight());
     if (loadSeq !== activeLoadSeq) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
     if (activeSpotlight?.handle.isOpen()) {
       activeSpotlight.handle.close();
@@ -6088,14 +6066,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             return false;
           }
         }
-        if (activeEditor && activeSpotlight?.handle.dialog.contains(activeEditor.el)) {
-          if (activeEditorDirty) {
-            activeEditor.handle.commit();
+        if (session.activeEditor && activeSpotlight?.handle.dialog.contains(session.activeEditor.el)) {
+          if (session.activeEditorDirty) {
+            session.activeEditor.handle.commit();
           } else {
-            const ed = activeEditor;
-            activeEditor = null;
-            editingBlockId = null;
-            activeEditorDirty = false;
+            const ed = session.activeEditor;
+            session.activeEditor = null;
+            session.editingBlockId = null;
+            session.activeEditorDirty = false;
             setEditingToolbar(false);
             ed.handle.cancel();
           }
@@ -6134,7 +6112,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     fallbackBlock: SpecBlock,
     isSpotlight = false
   ): { liveBlocks: SpecBlock[]; liveIdx: number; liveBlock: SpecBlock } {
-    const liveBlocks = isSpotlight ? fallbackBlocks : getParsedBlocks(currentText);
+    const liveBlocks = isSpotlight ? fallbackBlocks : getParsedBlocks(session.currentText);
     const id = wrapper.dataset.blockId || fallbackBlock.id;
     const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
     let liveIdx =
@@ -6230,7 +6208,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target.closest('.sb-comment-body-badge') ||
         target.closest('a') ||
         target.closest('img.spec-inline-img') ||
-        activeEditor?.el === wrapper
+        session.activeEditor?.el === wrapper
       ) {
         return;
       }
@@ -6818,7 +6796,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let lastHoverMoveEvent: { target: HTMLElement | null; clientX: number; clientY: number } | null = null;
 
     const processHoverMove = (target: HTMLElement | null, clientX: number, clientY: number) => {
-      if (!target || !wrapper.isConnected || activeEditor?.el === wrapper || draggingReorder) {
+      if (!target || !wrapper.isConnected || session.activeEditor?.el === wrapper || draggingReorder) {
         hideInsertMarker();
         return;
       }
@@ -7471,9 +7449,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function insertTableAfterLine(afterLine: number) {
-    if (!activePath) return;
-    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-    const lines = currentText.split(/\r?\n/);
+    if (!session.activePath) return;
+    const eol = session.currentText.includes('\r\n') ? '\r\n' : '\n';
+    const lines = session.currentText.split(/\r?\n/);
     const blankTable = createBlankTableMarkdown(3, 2).split('\n');
     const idx = Math.min(lines.length, Math.max(0, afterLine));
     const next = [...lines.slice(0, idx), '', ...blankTable, ...lines.slice(idx)];
@@ -7533,7 +7511,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     image: ClipboardImagePayload,
     alt: string
   ): Promise<string | null> {
-    if (!activePath) return null;
+    if (!session.activePath) return null;
     if (!adapter.savePastedAsset) {
       flashStatus('Image paste is not supported in this host.');
       return null;
@@ -7547,7 +7525,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const fileName = formatPastedImageFileName(image);
     try {
-      const relPath = await adapter.savePastedAsset(activePath, fileName, bytesToBase64(image.bytes));
+      const relPath = await adapter.savePastedAsset(session.activePath, fileName, bytesToBase64(image.bytes));
       const safeAlt = (alt || 'image').replace(/[\[\]]/g, '').trim() || 'image';
       return `![${safeAlt}](${relPath})`;
     } catch (err) {
@@ -7578,7 +7556,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     afterEl: HTMLElement | null,
     options?: { openMenu?: boolean }
   ) {
-    if (!activePath) return;
+    if (!session.activePath) return;
     discardInsertDraft();
     actionBar.close();
     actionBarAnchor = { afterLine };
@@ -7721,10 +7699,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function insertMarkdownBelow(afterLine: number, snippet: string, initialCaret?: 'start' | 'end') {
-    if (!activePath) return;
+    if (!session.activePath) return;
     closeOrCommitActiveEditor();
-    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-    const lines = currentText.split(/\r?\n/);
+    const eol = session.currentText.includes('\r\n') ? '\r\n' : '\n';
+    const lines = session.currentText.split(/\r?\n/);
     const idx = Math.min(lines.length, Math.max(0, afterLine));
     if (snippet.trim() === '') {
       const next = [...lines.slice(0, idx), '', ...lines.slice(idx)];
@@ -7732,7 +7710,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recomputeDiffs();
       updateSaveUi();
       renderDocument();
-      const refreshedBlocks = getParsedBlocks(currentText);
+      const refreshedBlocks = getParsedBlocks(session.currentText);
       const prevIdx = refreshedBlocks.reduce(
         (best, b, bIdx) => (b.endLine <= idx ? bIdx : best),
         -1
@@ -7755,7 +7733,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
 
     const targetStartLine = idx + prefix.length + 1;
-    const refreshedBlocks = getParsedBlocks(currentText);
+    const refreshedBlocks = getParsedBlocks(session.currentText);
     let targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
     // A new accordion opens, and editing starts in its content.
     if (refreshedBlocks[targetIdx]?.details === 'open') {
@@ -7789,22 +7767,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     kind: ConvertSyntaxKind,
     selectionInput?: SelectedBlockConversionInput
   ) {
-    if (!activePath) return;
-    if (activeEditor) {
+    if (!session.activePath) return;
+    if (session.activeEditor) {
       suppressRender = true;
-      if (activeEditorDirty) {
-        activeEditor.handle.commit();
+      if (session.activeEditorDirty) {
+        session.activeEditor.handle.commit();
       } else {
-        const editorToCancel = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
+        const editorToCancel = session.activeEditor;
+        session.activeEditor = null;
+        session.editingBlockId = null;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         editorToCancel.handle.cancel();
       }
       suppressRender = false;
     }
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     const block = blocks.find((b) => b.id === blockId);
     if (!block) return;
     // Callout → another callout type: swap only the type keyword, keep the body as is.
@@ -7818,9 +7796,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function freezeTableById(blockId: string, freezeCols: number, freezeRows: number) {
-    if (!activePath) return;
+    if (!session.activePath) return;
     closeOrCommitActiveEditor();
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     const idx = blocks.findIndex((b) => b.id === blockId);
     const block = idx >= 0 ? blocks[idx] : null;
     if (!block || block.type !== 'table' || !block.table) return;
@@ -7831,8 +7809,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (freezeCols === curCols && freezeRows === curRows) return;
     const configLine = serializeTableConfigComment({ freezeCols, freezeRows });
     const replacement = configLine ? `${configLine}\n${block.raw}` : block.raw;
-    const nextText = spliceBlockLines(currentText, range.startLine, range.endLine, replacement);
-    if (nextText !== currentText) {
+    const nextText = spliceBlockLines(session.currentText, range.startLine, range.endLine, replacement);
+    if (nextText !== session.currentText) {
       applyDocumentMutation(nextText);
       recomputeDiffs();
       updateSaveUi();
@@ -7841,12 +7819,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function quickTableActionById(blockId: string, action: TableQuickAction) {
-    if (!activePath) return;
-    const preBlocks = getParsedBlocks(currentText);
+    if (!session.activePath) return;
+    const preBlocks = getParsedBlocks(session.currentText);
     const preBlock = preBlocks.find((b) => b.id === blockId);
     const preStartLine = preBlock?.startLine;
     closeOrCommitActiveEditor();
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     let idx = blocks.findIndex((b) => b.id === blockId);
     if (idx < 0 && preStartLine !== undefined) {
       idx = blocks.findIndex((b) => b.type === 'table' && b.startLine === preStartLine);
@@ -7858,8 +7836,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const rows = block.table.rows.map((r) => [...r]);
     if (action === 'copy-markdown') {
       const md = block.raw.trim() || serializeTableMarkdown(headers, alignments, rows);
-      if (activePath) {
-        void adapter.copyToClipboard(md, activePath);
+      if (session.activePath) {
+        void adapter.copyToClipboard(md, session.activePath);
       } else {
         void navigator.clipboard?.writeText(md);
       }
@@ -7883,14 +7861,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     text: string,
     target?: CommentTarget
   ) {
-    if (!activePath) return;
+    if (!session.activePath) return;
     closeOrCommitActiveEditor();
     const commentLine = buildCommentMarkdown(text, target);
-    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-    const lines = currentText.split(/\r?\n/);
+    const eol = session.currentText.includes('\r\n') ? '\r\n' : '\n';
+    const lines = session.currentText.split(/\r?\n/);
     let insertIdx = lines.length;
     if (blockId) {
-      const blocks = getParsedBlocks(currentText);
+      const blocks = getParsedBlocks(session.currentText);
       const idx = blocks.findIndex((b) => b.id === blockId);
       if (idx >= 0) {
         const range = blocks[idx].type === 'table' ? getTableLineRange(blocks, idx) : blocks[idx];
@@ -7909,8 +7887,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     rightPanelTab = 'comments';
     markRightPanelOpen(true);
-    settings = { ...settings, rightPanelTab, rightPanelCollapsed };
-    void adapter.saveSettings(settings);
+    session.settings = { ...session.settings, rightPanelTab, rightPanelCollapsed };
+    void adapter.saveSettings(session.settings);
     renderDocument();
     commentsController.focusComment(newCommentId);
   }
@@ -7982,17 +7960,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const armed = armedDeleteBlock;
     clearArmedDelete();
     if (!armed) return;
-    if (activeEditor) {
-      const editorToClose = activeEditor;
-      activeEditor = null;
-      editingBlockId = null;
-      activeEditorDirty = false;
+    if (session.activeEditor) {
+      const editorToClose = session.activeEditor;
+      session.activeEditor = null;
+      session.editingBlockId = null;
+      session.activeEditorDirty = false;
       setEditingToolbar(false);
       if (editorToClose.handle.detach) editorToClose.handle.detach();
       else editorToClose.handle.cancel();
     }
     deleteRange(armed.startLine, armed.endLine);
-    const refreshedBlocks = getParsedBlocks(currentText);
+    const refreshedBlocks = getParsedBlocks(session.currentText);
     const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === armed.ownerBlockStartLine);
     const ownerBlock = ownerIdx >= 0 ? refreshedBlocks[ownerIdx] : null;
     const ownerEl = ownerBlock
@@ -8023,7 +8001,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     liveEndLine: number,
     key: 'Backspace' | 'Delete'
   ): boolean {
-    const blocks = getParsedBlocks(currentText);
+    const blocks = getParsedBlocks(session.currentText);
     const curIdx = blocks.findIndex((b) => b.startLine === liveStartLine);
     const isEmpty = isEditableBlockEmpty(blockEl);
 
@@ -8053,23 +8031,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const targetNeighbor = key === 'Delete' ? nextBlock : prevBlock;
       if (!targetNeighbor) return false;
 
-      if (activeEditor) {
-        const editorToClose = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
+      if (session.activeEditor) {
+        const editorToClose = session.activeEditor;
+        session.activeEditor = null;
+        session.editingBlockId = null;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         if (editorToClose.handle.detach) editorToClose.handle.detach();
         else editorToClose.handle.cancel();
       }
       clearPendingLiveSync();
-      const nextText = deleteBlockLines(currentText, liveStartLine, liveEndLine);
+      const nextText = deleteBlockLines(session.currentText, liveStartLine, liveEndLine);
       applyDocumentMutation(nextText);
       recomputeDiffs();
       updateSaveUi();
       renderDocument();
 
-      const refreshedBlocks = getParsedBlocks(currentText);
+      const refreshedBlocks = getParsedBlocks(session.currentText);
       const targetIdx =
         key === 'Backspace'
           ? refreshedBlocks.findIndex((b) => b.startLine === targetNeighbor.startLine)
@@ -8109,15 +8087,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return false;
     }
     if (key === 'Delete' && neighbor.type === 'thematicBreak') {
-      if (activeEditor) {
-        activeEditor.handle.commit();
+      if (session.activeEditor) {
+        session.activeEditor.handle.commit();
       }
-      const freshBlocks = getParsedBlocks(currentText);
+      const freshBlocks = getParsedBlocks(session.currentText);
       const freshOwnerIdx = freshBlocks.findIndex((b) => b.startLine === liveStartLine);
       const freshHr = freshOwnerIdx >= 0 ? freshBlocks[freshOwnerIdx + 1] : undefined;
       if (!freshHr || freshHr.type !== 'thematicBreak') return false;
       deleteRange(freshHr.startLine, freshHr.endLine);
-      const refreshedBlocks = getParsedBlocks(currentText);
+      const refreshedBlocks = getParsedBlocks(session.currentText);
       const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
       const ownerBlock = ownerIdx >= 0 ? refreshedBlocks[ownerIdx] : null;
       const ownerEl = ownerBlock
@@ -8143,11 +8121,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return false;
     }
 
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
 
-    const freshBlocks = getParsedBlocks(currentText);
+    const freshBlocks = getParsedBlocks(session.currentText);
     const freshFirstIdx = freshBlocks.findIndex((b) => b.startLine === firstBlock.startLine);
     const freshSecondIdx = freshFirstIdx >= 0 ? freshFirstIdx + 1 : -1;
     const freshFirst = freshFirstIdx >= 0 ? freshBlocks[freshFirstIdx] : undefined;
@@ -8169,7 +8147,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const startBoundary = extractBoundaryEdit(firstEl!, freshFirst, freshFirstIdx, boundaryRange, 'start');
     const endBoundary = extractBoundaryEdit(secondEl!, freshSecond, freshSecondIdx, boundaryRange, 'end');
-    const result = replaceCrossBlockSelection(currentText, freshBlocks, startBoundary, endBoundary, '');
+    const result = replaceCrossBlockSelection(session.currentText, freshBlocks, startBoundary, endBoundary, '');
 
     clearPendingLiveSync();
     applyDocumentMutation(result.text);
@@ -8178,7 +8156,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
 
     if (result.openCaret) {
-      const mergedBlocks = getParsedBlocks(currentText);
+      const mergedBlocks = getParsedBlocks(session.currentText);
       const mergedIdx = mergedBlocks.findIndex((b) => b.startLine === result.openCaret!.blockStartLine);
       const mergedBlock = mergedIdx >= 0 ? mergedBlocks[mergedIdx] : null;
       const mergedEl = mergedBlock
@@ -8207,20 +8185,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     initialPoint?: { x: number; y: number }
   ) {
     const block = blocks[blockIdx];
-    if (compareSession?.isCommitCompare) return;
-    if (activeEditor?.el === blockEl) return;
+    if (session.compareSession?.isCommitCompare) return;
+    if (session.activeEditor?.el === blockEl) return;
     const loadSeq = activeLoadSeq;
     if (block.type === 'table') {
       const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
-      if (loadSeq !== activeLoadSeq || !blockEl.isConnected || compareSession?.isCommitCompare || activeEditor?.el === blockEl) {
+      if (loadSeq !== activeLoadSeq || !blockEl.isConnected || session.compareSession?.isCommitCompare || session.activeEditor?.el === blockEl) {
         return;
       }
       clearArmedDelete();
       closeActiveTableViewMenu?.();
       closeOrCommitActiveEditor();
       blockEl.querySelectorAll('.sb-cv-auto-text').forEach((el) => el.classList.remove('sb-cv-auto-text'));
-      editingBlockId = block.id;
-      activeEditorDirty = false;
+      session.editingBlockId = block.id;
+      session.activeEditorDirty = false;
       setEditingToolbar(true);
       const spotlightWidth = isSpotlight
         ? Math.max(320, Math.floor((blockEl.clientWidth || docEl.clientWidth || 760) - 48))
@@ -8241,7 +8219,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       const tableOrdinal = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
       const resolveLiveTableByOrdinal = () => {
-        const liveBlocks = getParsedBlocks(currentText);
+        const liveBlocks = getParsedBlocks(session.currentText);
         let seen = 0;
         const liveIdx = liveBlocks.findIndex((b) => b.type === 'table' && seen++ === tableOrdinal);
         return liveIdx >= 0 ? { liveBlocks, liveIdx } : null;
@@ -8252,15 +8230,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         {
           toolbarHost: toolbarHostOverride ?? editHostEl,
           onDirtyChange: (dirty) => {
-            activeEditorDirty = dirty;
+            session.activeEditorDirty = dirty;
             updateSaveUi();
           },
           onSave: (md, colWidths, freezeConfig) => {
-            activeEditorDirty = false;
+            session.activeEditorDirty = false;
             setEditingToolbar(false);
             saveTableReplacement(blocks, blockIdx, md, freezeConfig, colWidths);
             if (resetWidthsInEditor && !colWidths?.length) {
-              const afterBlocks = getParsedBlocks(currentText);
+              const afterBlocks = getParsedBlocks(session.currentText);
               const tableOrd = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
               let seen = 0;
               const afterIdx = afterBlocks.findIndex((b) => b.type === 'table' && seen++ === tableOrd);
@@ -8273,12 +8251,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           },
           onCancel: () => {
             const hadUnrestoredWrap = Boolean(blockEl.querySelector(':scope > .sb-table-editor'));
-            if (!activeEditorDirty && handle?.detach) {
+            if (!session.activeEditorDirty && handle?.detach) {
               handle.detach();
             }
-            editingBlockId = null;
-            activeEditor = null;
-            activeEditorDirty = false;
+            session.editingBlockId = null;
+            session.activeEditor = null;
+            session.activeEditorDirty = false;
             setEditingToolbar(false);
             updateSaveUi();
             if (resetWidthsInEditor) {
@@ -8327,9 +8305,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               }
             : {}),
           onDelete: () => {
-            editingBlockId = null;
-            activeEditor = null;
-            activeEditorDirty = false;
+            session.editingBlockId = null;
+            session.activeEditor = null;
+            session.activeEditorDirty = false;
             setEditingToolbar(false);
             const r = tableRange ?? getTableLineRange(blocks, blockIdx);
             void deleteRange(r.startLine, r.endLine);
@@ -8350,7 +8328,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         initialWidths,
         { hasExplicitWidths }
       );
-      activeEditor = { el: blockEl, handle };
+      session.activeEditor = { el: blockEl, handle };
       commentsController.refreshBodyHighlights();
       updateSaveUi();
       return;
@@ -8358,29 +8336,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const { mountVisualBlockEditor, stripSlashQueryAtCaret, isCalloutTrailingLineEmpty } =
       blockEditorMod ?? (await loadBlockEditor());
-    if (loadSeq !== activeLoadSeq || !blockEl.isConnected || compareSession?.isCommitCompare || activeEditor?.el === blockEl) {
+    if (loadSeq !== activeLoadSeq || !blockEl.isConnected || session.compareSession?.isCommitCompare || session.activeEditor?.el === blockEl) {
       return;
     }
     clearArmedDelete();
     closeActiveTableViewMenu?.();
-    if (activeEditor) {
+    if (session.activeEditor) {
       if (!closeActiveEditorInPlaceIfClean()) {
-        activeEditor.handle.commit();
+        session.activeEditor.handle.commit();
       }
     }
     blockEl.querySelectorAll('.sb-cv-auto-text').forEach((el) => el.classList.remove('sb-cv-auto-text'));
-    editingBlockId = block.id;
-    activeEditorDirty = false;
+    session.editingBlockId = block.id;
+    session.activeEditorDirty = false;
     setEditingToolbar(true);
 
     const isCalloutBlock = block.type === 'blockquote' && Boolean(blockEl.querySelector('.spec-alert'));
-    const preEditText = currentText;
+    const preEditText = session.currentText;
     let liveStartLine = block.startLine;
     let liveEndLine = block.endLine;
     const syncLiveRange = (md: string, historyMeta?: HistoryPushOptions) => {
-      const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, md);
+      const nextText = spliceBlockLines(session.currentText, liveStartLine, liveEndLine, md);
       liveEndLine = liveStartLine + md.replace(/\r\n/g, '\n').split('\n').length - 1;
-      if (nextText !== currentText) {
+      if (nextText !== session.currentText) {
         applyDocumentMutation(nextText, historyMeta);
         pendingLiveDiffSync = true;
         pendingLiveSaveUiSync = true;
@@ -8405,8 +8383,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               activeCalloutSlashCleanup = () => {
                 stripSlashQueryAtCaret(blockEl);
                 const startLine = block.startLine;
-                activeEditor?.handle.commit();
-                const refreshed = getParsedBlocks(currentText).find((b) => b.startLine === startLine);
+                session.activeEditor?.handle.commit();
+                const refreshed = getParsedBlocks(session.currentText).find((b) => b.startLine === startLine);
                 if (refreshed) actionBarAnchor.afterLine = refreshed.endLine;
               };
               actionBar.openInsertMenu(blockEl);
@@ -8432,23 +8410,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         : undefined,
       onContentChange: syncLiveRange,
       onSplitParagraph: (beforeMd, afterMd, options) => {
-        if (!activePath) return false;
-        const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-        const editorToClose = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
+        if (!session.activePath) return false;
+        const eol = session.currentText.includes('\r\n') ? '\r\n' : '\n';
+        const editorToClose = session.activeEditor;
+        session.activeEditor = null;
+        session.editingBlockId = null;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         editorToClose?.handle.detach?.();
 
         if (!beforeMd && !afterMd) {
           clearPendingLiveSync();
-          const nextText = deleteBlockLines(currentText, liveStartLine, liveEndLine);
+          const nextText = deleteBlockLines(session.currentText, liveStartLine, liveEndLine);
           applyDocumentMutation(nextText);
           recomputeDiffs();
           updateSaveUi();
           renderDocument();
-          const refreshedBlocks = getParsedBlocks(currentText);
+          const refreshedBlocks = getParsedBlocks(session.currentText);
           const prevIdx = refreshedBlocks.reduce(
             (best, b, idx) => (b.endLine < liveStartLine ? idx : best),
             -1
@@ -8463,12 +8441,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
         if (!beforeMd && afterMd) {
           clearPendingLiveSync();
-          const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, afterMd);
+          const nextText = spliceBlockLines(session.currentText, liveStartLine, liveEndLine, afterMd);
           applyDocumentMutation(nextText);
           recomputeDiffs();
           updateSaveUi();
           renderDocument();
-          const refreshedBlocks = getParsedBlocks(currentText);
+          const refreshedBlocks = getParsedBlocks(session.currentText);
           if (options?.insertBlankBetween) {
             const prevIdx = refreshedBlocks.reduce(
               (best, b, idx) => (b.endLine < liveStartLine ? idx : best),
@@ -8499,13 +8477,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ? `${beforeMd}${eol}`
             : beforeMd;
         clearPendingLiveSync();
-        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
+        const nextText = spliceBlockLines(session.currentText, liveStartLine, liveEndLine, replacement);
         applyDocumentMutation(nextText);
         recomputeDiffs();
         updateSaveUi();
         renderDocument();
 
-        const refreshedBlocks = getParsedBlocks(currentText);
+        const refreshedBlocks = getParsedBlocks(session.currentText);
         if (!afterMd || options?.insertBlankBetween) {
           const firstIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
           const firstBlock = firstIdx >= 0 ? refreshedBlocks[firstIdx] : null;
@@ -8530,13 +8508,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return true;
       },
       onLiveBlockConvert: (convertedMd, trigger) => {
-        if (!activePath) return false;
+        if (!session.activePath) return false;
         clearPendingLiveSync();
-        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, convertedMd);
-        const editorToClose = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
+        const nextText = spliceBlockLines(session.currentText, liveStartLine, liveEndLine, convertedMd);
+        const editorToClose = session.activeEditor;
+        session.activeEditor = null;
+        session.editingBlockId = null;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         editorToClose?.handle.detach?.();
         applyDocumentMutation(nextText);
@@ -8544,7 +8522,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         updateSaveUi();
         renderDocument();
 
-        const refreshedBlocks = getParsedBlocks(currentText);
+        const refreshedBlocks = getParsedBlocks(session.currentText);
         const targetIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
         const targetBlock = targetIdx >= 0 ? refreshedBlocks[targetIdx] : null;
         const targetEl = targetBlock
@@ -8560,18 +8538,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return true;
       },
       onPasteMarkdown: (beforeMd, pastedMd, afterMd) => {
-        if (!activePath) return false;
+        if (!session.activePath) return false;
         clearPendingLiveSync();
         const parts: string[] = [];
         if (beforeMd.trim()) parts.push(beforeMd.trimEnd());
         parts.push(pastedMd.trim());
         if (afterMd.trim()) parts.push(afterMd.trimStart());
         const combinedMd = parts.join('\n\n');
-        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, combinedMd);
-        const editorToClose = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
+        const nextText = spliceBlockLines(session.currentText, liveStartLine, liveEndLine, combinedMd);
+        const editorToClose = session.activeEditor;
+        session.activeEditor = null;
+        session.editingBlockId = null;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         editorToClose?.handle.detach?.();
         applyDocumentMutation(nextText);
@@ -8586,8 +8564,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (block.type === 'blockquote') {
           if (!isCalloutTrailingLineEmpty(blockEl)) return false;
           const startLine = block.startLine;
-          activeEditor?.handle.commit();
-          const refreshed = getParsedBlocks(currentText).find((b) => b.startLine === startLine);
+          session.activeEditor?.handle.commit();
+          const refreshed = getParsedBlocks(session.currentText).find((b) => b.startLine === startLine);
           const refreshedEl = refreshed
             ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
             : null;
@@ -8596,8 +8574,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
         if (block.type !== 'heading') return false;
         const startLine = block.startLine;
-        activeEditor?.handle.commit();
-        const refreshed = getParsedBlocks(currentText).find((b) => b.startLine === startLine);
+        session.activeEditor?.handle.commit();
+        const refreshed = getParsedBlocks(session.currentText).find((b) => b.startLine === startLine);
         const refreshedEl = refreshed
           ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
           : null;
@@ -8616,7 +8594,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         // No visible block at all in that direction: leave the key to the browser.
         if (!directNeighbor) return false;
         const neighbor = findAdjacentTextBlock(blocks, scanIdx - step, dir);
-        const lineCount = () => currentText.split(/\r?\n/).length;
+        const lineCount = () => session.currentText.split(/\r?\n/).length;
         const before = lineCount();
         // Commit keeps the change in the dirty buffer only; nothing is written to disk.
         if (!closeActiveEditorInPlaceIfClean()) {
@@ -8626,7 +8604,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (!neighbor) return true;
         // Blocks after the edited one shift by the number of lines the edit added or removed.
         const startLine = neighbor.block.startLine + (dir === 'next' ? lineCount() - before : 0);
-        const refreshedBlocks = getParsedBlocks(currentText);
+        const refreshedBlocks = getParsedBlocks(session.currentText);
         const refreshedIdx = refreshedBlocks.findIndex((b) => b.startLine === startLine);
         const refreshed = refreshedIdx >= 0 ? refreshedBlocks[refreshedIdx] : null;
         const refreshedEl = refreshed
@@ -8641,22 +8619,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onEdgeDelete: (key) => handleEdgeDelete(blockEl, liveStartLine, liveEndLine, key),
       onExtendSelection: (dir) => extendSelectionFromActiveEditor(dir),
       onDirtyChange: (dirty) => {
-        activeEditorDirty = dirty;
+        session.activeEditorDirty = dirty;
         updateSaveUi();
       },
       onSave: (md) => {
-        activeEditorDirty = false;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         saveBlockReplacement({ ...block, startLine: liveStartLine, endLine: liveEndLine }, md);
       },
       onCancel: () => {
         clearPendingLiveSync();
-        editingBlockId = null;
-        activeEditor = null;
-        activeEditorDirty = false;
+        session.editingBlockId = null;
+        session.activeEditor = null;
+        session.activeEditorDirty = false;
         setEditingToolbar(false);
         delete blockEl.dataset.reuseKey;
-        if (currentText !== preEditText) {
+        if (session.currentText !== preEditText) {
           applyDocumentMutation(preEditText);
           recomputeDiffs();
         }
@@ -8664,7 +8642,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         renderDocument();
       },
     });
-    activeEditor = { el: blockEl, handle };
+    session.activeEditor = { el: blockEl, handle };
     commentsController.refreshBodyHighlights();
     updateSaveUi();
   }
@@ -8773,8 +8751,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         input.replaceWith(toggle);
         return;
       }
-      const lines = currentText.split(/\r?\n/);
-      const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+      const lines = session.currentText.split(/\r?\n/);
+      const eol = session.currentText.includes('\r\n') ? '\r\n' : '\n';
       const last = Math.min(lines.length, block.detailsEndLine ?? lines.length);
       const summaryIdx = lines.findIndex((l, i) => i >= block.startLine - 1 && i < last && /<summary[^>]*>[\s\S]*?<\/summary>/i.test(l));
       if (summaryIdx >= 0) {
@@ -8833,33 +8811,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         acceptDiffEntry(entry.id);
         recomputeDiffs();
         renderDocument();
-      } else if (blockAct === 'reject' && compareSession) {
+      } else if (blockAct === 'reject' && session.compareSession) {
         e.stopPropagation();
-        restoreFromOldVersion(rejectBlockDiff(compareSession.baseText, currentText, entry.id));
+        restoreFromOldVersion(rejectBlockDiff(session.compareSession.baseText, session.currentText, entry.id));
       } else if (blockAct === 'reject') {
         e.stopPropagation();
-        if (isDirty) {
+        if (session.isDirty) {
           // Warn user via status indicator on unsaved local edits before reverting
           saveStatusEl.textContent = 'Reverted';
         }
-        applyDocumentMutation(rejectBlockDiff(lastReviewedText, currentText, entry.id));
+        applyDocumentMutation(rejectBlockDiff(session.lastReviewedText, session.currentText, entry.id));
         recomputeDiffs();
         saveRevertedText();
       } else if (rowAct === 'accept' || rowAct === 'reject') {
         e.stopPropagation();
         const rowIndex = Number(btn.dataset.diffRow);
         if (rowAct === 'accept') {
-          if (compareSession) {
-            compareSession.baseText = acceptTableRowDiff(compareSession.baseText, currentText, entry.id, rowIndex);
+          if (session.compareSession) {
+            session.compareSession.baseText = acceptTableRowDiff(session.compareSession.baseText, session.currentText, entry.id, rowIndex);
           } else {
-            lastReviewedText = acceptTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex);
+            session.lastReviewedText = acceptTableRowDiff(session.lastReviewedText, session.currentText, entry.id, rowIndex);
           }
           recomputeDiffs();
           renderDocument();
-        } else if (compareSession) {
-          restoreFromOldVersion(rejectTableRowDiff(compareSession.baseText, currentText, entry.id, rowIndex));
+        } else if (session.compareSession) {
+          restoreFromOldVersion(rejectTableRowDiff(session.compareSession.baseText, session.currentText, entry.id, rowIndex));
         } else {
-          applyDocumentMutation(rejectTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex));
+          applyDocumentMutation(rejectTableRowDiff(session.lastReviewedText, session.currentText, entry.id, rowIndex));
           recomputeDiffs();
           saveRevertedText();
         }
@@ -8901,7 +8879,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const idxAttr = wrapper.dataset.blockIdx;
     if (idxAttr === undefined) return;
     const idx = Number(idxAttr);
-    const block = renderedBlocks[idx];
+    const block = session.renderedBlocks[idx];
     if (!block) return;
     if (block.type === 'thematicBreak' || block.type === 'htmlComment') return;
     if (block.type === 'table' || block.type === 'diagram' || block.type === 'htmlDiagram') return;
@@ -8919,12 +8897,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       target?.closest('.sb-wireframe-actions') ||
       target?.closest('.spec-frontmatter-summary') ||
       target?.closest('a[data-spec-link="true"]') ||
-      activeEditor?.el === wrapper
+      session.activeEditor?.el === wrapper
     ) {
       return;
     }
     if (window.getSelection()?.toString().trim()) return;
-    openBlockEditor(wrapper, renderedBlocks, idx, undefined, undefined, undefined, undefined, false, {
+    openBlockEditor(wrapper, session.renderedBlocks, idx, undefined, undefined, undefined, undefined, false, {
       x: e.clientX,
       y: e.clientY,
     });
@@ -8941,7 +8919,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   docEl.addEventListener('dragover', (e) => {
     if (isExternalFileDrag(e.dataTransfer)) {
-      if (activePath && isMarkdownFile(activePath)) {
+      if (session.activePath && isMarkdownFile(session.activePath)) {
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
         docEl.classList.add('sb-html-drop-active');
@@ -8984,7 +8962,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     wrapper.classList.remove('sb-drop-zone');
     const idxAttr = wrapper.dataset.blockIdx;
     if (idxAttr === undefined) return;
-    const block = renderedBlocks[Number(idxAttr)];
+    const block = session.renderedBlocks[Number(idxAttr)];
     if (!block) return;
     if (e.dataTransfer?.getData('application/x-sb-new-table') === '1') {
       e.preventDefault();
@@ -9008,7 +8986,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!wrapper) return;
     const idxAttr = wrapper.dataset.blockIdx;
     if (idxAttr === undefined) return;
-    const block = renderedBlocks[Number(idxAttr)];
+    const block = session.renderedBlocks[Number(idxAttr)];
     if (block) pendingQuoteBlock = block;
   });
 
@@ -9028,29 +9006,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     syncFocusModeClasses();
     if (suppressRender) return;
     if (activeCodeView) {
-      activeCodeView.setText(currentText);
+      activeCodeView.setText(session.currentText);
       return;
     }
     discardInsertDraft();
     clearArmedDelete();
     const seq = ++renderDocSeq;
-    const sameFile = lastRenderedPath !== '' && lastRenderedPath === activePath;
+    const sameFile = lastRenderedPath !== '' && lastRenderedPath === session.activePath;
     const prevScrollY = window.scrollY;
     const prevDocScrollTop = docEl.scrollTop;
 
-    setFilepath(activePath || 'No file selected');
+    setFilepath(session.activePath || 'No file selected');
 
-    if (activePath === HISTORY_VIEW_PATH) {
+    if (session.activePath === HISTORY_VIEW_PATH) {
       releaseCurrentDiagramsForNavigation();
       renderAccessHistoryView();
       return;
     }
-    if (activePath === SEARCH_VIEW_PATH) {
+    if (session.activePath === SEARCH_VIEW_PATH) {
       releaseCurrentDiagramsForNavigation();
       renderSearchView();
       return;
     }
-    if (activePath === BOARD_VIEW_PATH) {
+    if (session.activePath === BOARD_VIEW_PATH) {
       renderBoardView();
       return;
     }
@@ -9061,7 +9039,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     destroySearchPage();
 
-    if (!activePath) {
+    if (!session.activePath) {
       releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
       lastRenderedPath = '';
@@ -9118,7 +9096,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHomePage = null;
     }
 
-    if (detectMergeConflict(currentText)) {
+    if (detectMergeConflict(session.currentText)) {
       if (sameFile) destroyAllDiagrams();
       else releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
@@ -9136,14 +9114,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
       `;
       conflictHostEl.querySelector('#sb-open-merge')?.addEventListener('click', () => {
-        void adapter.openMergeEditor(activePath);
+        void adapter.openMergeEditor(session.activePath);
       });
-      docEl.innerHTML = `<pre class="spec-code">${escapeHtml(currentText)}</pre>`;
+      docEl.innerHTML = `<pre class="spec-code">${escapeHtml(session.currentText)}</pre>`;
       if (sameFile) {
         if (prevScrollY > 0) window.scrollTo(0, prevScrollY);
         if (prevDocScrollTop > 0) docEl.scrollTop = prevDocScrollTop;
       }
-      lastRenderedPath = activePath;
+      lastRenderedPath = session.activePath;
       scheduleStickyUpdate();
       return;
     }
@@ -9152,7 +9130,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     closeActiveTableViewMenu?.();
     conflictHostEl.innerHTML = '';
 
-    if (isRawDocMode) {
+    if (session.isRawDocMode) {
       if (sameFile) destroyAllDiagrams();
       else releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
@@ -9171,10 +9149,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       // Reuse the mounted CodeMirror instance on same-file updates (e.g. Find & Replace) to preserve scroll/cursor.
       if (sameFile && activeRawMdView && docEl.querySelector('.sb-raw-doc-shell')) {
-        activeRawMdView.setText(currentText);
+        activeRawMdView.setText(session.currentText);
         const metaEl = docEl.querySelector('.sb-raw-doc-meta');
-        if (metaEl) metaEl.textContent = formatLineCount(currentText);
-        lastRenderedPath = activePath;
+        if (metaEl) metaEl.textContent = formatLineCount(session.currentText);
+        lastRenderedPath = session.activePath;
         scheduleStickyUpdate();
         return;
       }
@@ -9186,7 +9164,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       const rawMeta = document.createElement('div');
       rawMeta.className = 'sb-raw-doc-meta';
-      rawMeta.textContent = formatLineCount(currentText);
+      rawMeta.textContent = formatLineCount(session.currentText);
 
       const rawHost = document.createElement('div');
       rawHost.className = 'sb-code-file sb-raw-doc-code-file';
@@ -9194,13 +9172,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.appendChild(rawShell);
 
       const mountSeq = ++rawMdMountSeq;
-      const mountPath = activePath;
+      const mountPath = session.activePath;
       void import('./codeFileView.ts').then(({ mountCodeFileView }) => {
-        if (mountSeq !== rawMdMountSeq || !isRawDocMode || activePath !== mountPath || !rawHost.isConnected) {
+        if (mountSeq !== rawMdMountSeq || !session.isRawDocMode || session.activePath !== mountPath || !rawHost.isConnected) {
           return;
         }
         activeRawMdView = mountCodeFileView(rawHost, {
-          text: currentText,
+          text: session.currentText,
           ext: '.md',
           onChange: (text) => {
             rawMeta.textContent = formatLineCount(text);
@@ -9213,12 +9191,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }, 250);
           },
           onSelect: (sel) => {
-            if (!reviewMode || !activePath) return;
+            if (!session.reviewMode || !session.activePath) return;
             const snippet = sel.text.trim();
             if (!snippet) return;
             openReviewComposerFor(
               {
-                path: activePath,
+                path: session.activePath,
                 kind: 'text',
                 startLine: sel.startLine + 1,
                 endLine: sel.endLine + 1,
@@ -9234,7 +9212,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       });
 
-      lastRenderedPath = activePath;
+      lastRenderedPath = session.activePath;
       scheduleStickyUpdate();
       return;
     }
@@ -9243,9 +9221,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       destroyRawMdView();
     }
 
-    const docText = compareSession?.targetText ?? currentText;
+    const docText = session.compareSession?.targetText ?? session.currentText;
     const blocks = getParsedBlocks(docText);
-    headingCache.set(activePath, extractHeadingsFromMarkdown(activePath, docText));
+    headingCache.set(session.activePath, extractHeadingsFromMarkdown(session.activePath, docText));
     const docComments = extractDocumentComments(blocks);
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;
 
@@ -9275,15 +9253,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           entry.handle.destroy();
         }
       }
-      for (const h of diagramHandles) {
+      for (const h of session.diagramHandles) {
         if (!pooledHandles.has(h)) h.destroy();
       }
-      diagramHandles = [];
+      session.diagramHandles = [];
       lazyDiagramHandles = [];
       renderedDiagrams = [];
     } else {
       releaseCurrentDiagramsForNavigation();
-      const parkedPage = isMarkdownFile(activePath) ? diagramPark.take(activePath) : null;
+      const parkedPage = isMarkdownFile(session.activePath) ? diagramPark.take(session.activePath) : null;
       if (parkedPage) {
         for (const [diagPath, diagHtml] of Object.entries(parkedPage.htmlDiagrams)) {
           if (!(diagPath in htmlDiagrams)) htmlDiagrams[diagPath] = diagHtml;
@@ -9314,7 +9292,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     topAccordionsEl.className = 'sb-doc-top-accordions';
     nextChildren.push(topAccordionsEl);
 
-    if (blocks.length === 0 && !reviewMode && !isRawDocMode && !compareSession) {
+    if (blocks.length === 0 && !session.reviewMode && !session.isRawDocMode && !session.compareSession) {
       const emptyAddWrap = document.createElement('div');
       emptyAddWrap.className = 'sb-empty-add-wrap';
       const emptyGutter = document.createElement('div');
@@ -9358,7 +9336,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     const compareDiffUiMode = () =>
-      compareSession ? (compareSession.isCommitCompare ? 'history' : 'compare') : 'review';
+      session.compareSession ? (session.compareSession.isCommitCompare ? 'history' : 'compare') : 'review';
     const pushRemoved = (entries: BlockDiffEntry[] | undefined) => {
       for (const entry of entries ?? []) {
         const removedEl = document.createElement('div');
@@ -9376,7 +9354,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     let jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
     const outlineHeadings: (OutlineHeading & { line: number })[] = [];
-    renderedBlocks = blocks;
+    session.renderedBlocks = blocks;
     const reusableBlockPool = new Map<string, HTMLElement[]>();
     if (sameFile) {
       for (const child of Array.from(docEl.children)) {
@@ -9447,7 +9425,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const insertAfter = prevVisibleEndLine;
           blankLineEl.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            if (activeEditor) activeEditor.handle.commit();
+            if (session.activeEditor) session.activeEditor.handle.commit();
             openInsertDraft(insertAfter, blankLineEl);
           });
           nextChildren.push(blankLineEl);
@@ -9460,7 +9438,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         !isDiagramBlock &&
         !gherkinTableBlocks.has(block.id) &&
         !activeDiff &&
-        editingBlockId !== block.id;
+        session.editingBlockId !== block.id;
       const reuseKey = isReuseEligible
         ? computeBlockRenderKey({
             id: block.id,
@@ -9520,7 +9498,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         wireDiffActions(wrapper, activeDiff);
 
         // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode (disabled in read-only commit history)
-        if (block.type !== 'thematicBreak' && !compareSession?.isCommitCompare) {
+        if (block.type !== 'thematicBreak' && !session.compareSession?.isCommitCompare) {
           wrapper.addEventListener('click', (e) => {
             const target = e.target as HTMLElement;
             if (target.closest('[data-diff-act], [data-diff-row-act], a[data-spec-link="true"]')) return;
@@ -9529,7 +9507,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             recomputeDiffs();
             renderDocument();
             const refreshedEl = docEl.querySelector(`[data-block-id="${CSS.escape(block.id)}"]`) as HTMLElement | null;
-            const refreshedBlocks = parseSpecBlocks(currentText);
+            const refreshedBlocks = parseSpecBlocks(session.currentText);
             const refreshedIdx = refreshedBlocks.findIndex((b) => b.id === block.id);
             if (refreshedEl && refreshedIdx >= 0) {
               const range =
@@ -9582,9 +9560,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const cacheKey = makeKey(initialContent, theme);
         const callbacks: DiagramMountCallbacks = {
           theme,
-          embedAssets: embedAssetsFor(activePath),
-          onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
-          onSaveHtmlDiagram: (relPath, html) => adapter.saveHtmlDiagram(activePath, relPath, html),
+          embedAssets: embedAssetsFor(session.activePath),
+          onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, session.activePath),
+          onSaveHtmlDiagram: (relPath, html) => adapter.saveHtmlDiagram(session.activePath, relPath, html),
           onDownloadFile: adapter.saveExportedFile
             ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
             : undefined,
@@ -9592,11 +9570,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onDirtyChange: () => updateSaveUi(),
           onSaveMermaidDiagram: (nextMermaid) => {
             if (block.diagram?.source === 'embed' && block.diagramPath) {
-              return adapter.saveHtmlDiagram(activePath, block.diagramPath, nextMermaid);
+              return adapter.saveHtmlDiagram(session.activePath, block.diagramPath, nextMermaid);
             }
             if (block.diagram?.source === 'fence') {
               const { text: updated, endLine: nextEndLine } = replaceFencedBlockContent(
-                currentText,
+                session.currentText,
                 block.startLine,
                 block.endLine,
                 nextMermaid
@@ -9605,13 +9583,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               applyDocumentMutation(updated);
               updateSaveUi();
               updateRightPanelMetadata();
-              const path = activePath;
+              const path = session.activePath;
               return guardedSave(path, updated).then((ok) => {
                 if (!ok) throw new Error('The spec was not saved');
-                if (activePath !== path) return;
-                savedText = updated;
-                lastReviewedText = updated;
-                isDirty = currentText !== savedText;
+                if (session.activePath !== path) return;
+                session.savedText = updated;
+                session.lastReviewedText = updated;
+                session.isDirty = session.currentText !== session.savedText;
                 updateSaveUi();
                 void refreshActiveFileMetadata(path);
               });
@@ -9639,7 +9617,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if ('hibernate' in cached.handle) {
             lazyDiagramHandles.push(cached.handle as LazyDiagramMountHandle);
           }
-          diagramHandles.push(cached.handle);
+          session.diagramHandles.push(cached.handle);
           cached.card = cached.handle.getCard();
           cached.path = block.diagramPath;
           cached.makeKey = makeKey;
@@ -9652,7 +9630,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             adapter.readTextFile
           ) {
             void adapter
-              .readTextFile(block.diagramPath, activePath)
+              .readTextFile(block.diagramPath, session.activePath)
               .then((text) => updateDiagramEntryContent(cached, text))
               .catch(() => {
                 // Keep parked diagram if file cannot be read
@@ -9663,7 +9641,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const handle = mountLazyDiagramCard(wrapper, block.diagram, initialContent, callbacks, {
             eager: isEagerDiagram,
           });
-          diagramHandles.push(handle);
+          session.diagramHandles.push(handle);
           lazyDiagramHandles.push(handle);
           const entry: RenderedDiagramEntry = {
             key: cacheKey,
@@ -9682,7 +9660,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             adapter.readTextFile
           ) {
             void adapter
-              .readTextFile(block.diagramPath, activePath)
+              .readTextFile(block.diagramPath, session.activePath)
               .then((text) => updateDiagramEntryContent(entry, text))
               .catch(() => {
                 // Keep metadata fallback card if file cannot be read
@@ -9694,8 +9672,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const diffBar = document.createElement('div');
           diffBar.className = 'sb-diff-header';
           diffBar.setAttribute('data-diff-entry', activeDiff.id);
-          const badgeText = compareSession?.isCommitCompare ? 'Changed in this version' : 'Updated externally';
-          const acts = compareSession?.isCommitCompare
+          const badgeText = session.compareSession?.isCommitCompare ? 'Changed in this version' : 'Updated externally';
+          const acts = session.compareSession?.isCommitCompare
             ? ''
             : `<div class="sb-diff-actions">${diffActionButtonsHtml('change', 'data-diff-act', '', '', compareDiffUiMode())}</div>`;
           diffBar.innerHTML = `<span class="sb-diff-badge">${badgeText}</span>${acts}`;
@@ -9711,8 +9689,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
           const saveGherkinCode = (nextGherkin: string) => {
             const fence = `\`\`\`${block.lang ?? 'gherkin'}\n${nextGherkin}\n\`\`\``;
-            const nextText = spliceBlockLines(currentText, block.startLine, block.endLine, fence);
-            if (nextText !== currentText) {
+            const nextText = spliceBlockLines(session.currentText, block.startLine, block.endLine, fence);
+            if (nextText !== session.currentText) {
               applyDocumentMutation(nextText);
               recomputeDiffs();
               updateSaveUi();
@@ -9726,7 +9704,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const loadSeq = activeLoadSeq;
             const { openTableSpotlightDialog } = tableSpotlightMod ?? (await loadTableSpotlight());
             if (loadSeq !== activeLoadSeq) return;
-            if (activeEditor) activeEditor.handle.commit();
+            if (session.activeEditor) session.activeEditor.handle.commit();
             if (activeSpotlight?.handle.isOpen()) activeSpotlight.handle.close();
 
             const handle = openTableSpotlightDialog(document, {
@@ -9748,13 +9726,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                     return false;
                   }
                 }
-                if (activeEditor && handle.dialog.contains(activeEditor.el)) {
-                  if (activeEditorDirty) activeEditor.handle.commit();
+                if (session.activeEditor && handle.dialog.contains(session.activeEditor.el)) {
+                  if (session.activeEditorDirty) session.activeEditor.handle.commit();
                   else {
-                    const ed = activeEditor;
-                    activeEditor = null;
-                    editingBlockId = null;
-                    activeEditorDirty = false;
+                    const ed = session.activeEditor;
+                    session.activeEditor = null;
+                    session.editingBlockId = null;
+                    session.activeEditorDirty = false;
                     setEditingToolbar(false);
                     ed.handle.cancel();
                   }
@@ -9801,7 +9779,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               tableHost.addEventListener('click', (ev) => {
                 const target = ev.target as HTMLElement;
                 if (
-                  activeEditor?.el === tableHost ||
+                  session.activeEditor?.el === tableHost ||
                   window.getSelection()?.toString().trim() ||
                   target.closest('a, img.spec-inline-img, button')
                 ) {
@@ -9815,9 +9793,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 const clickLoadSeq = activeLoadSeq;
                 void (async () => {
                   const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
-                  if (clickLoadSeq !== activeLoadSeq || !tableHost.isConnected || activeEditor?.el === tableHost) return;
-                  editingBlockId = curBlock.id;
-                  activeEditorDirty = false;
+                  if (clickLoadSeq !== activeLoadSeq || !tableHost.isConnected || session.activeEditor?.el === tableHost) return;
+                  session.editingBlockId = curBlock.id;
+                  session.activeEditorDirty = false;
                   setEditingToolbar(true);
                   const edHandle = mountTableEditor(
                     tableHost,
@@ -9825,13 +9803,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                     {
                       toolbarHost: handle.bodyEl,
                       onDirtyChange: (dirty) => {
-                        activeEditorDirty = dirty;
+                        session.activeEditorDirty = dirty;
                         updateSaveUi();
                       },
                       onSave: (md) => {
-                        activeEditorDirty = false;
-                        editingBlockId = null;
-                        activeEditor = null;
+                        session.activeEditorDirty = false;
+                        session.editingBlockId = null;
+                        session.activeEditor = null;
                         setEditingToolbar(false);
                         const savedTable = parseSpecBlocks(md)[0]?.table;
                         if (savedTable) {
@@ -9845,9 +9823,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                         }
                       },
                       onCancel: () => {
-                        editingBlockId = null;
-                        activeEditor = null;
-                        activeEditorDirty = false;
+                        session.editingBlockId = null;
+                        session.activeEditor = null;
+                        session.activeEditorDirty = false;
                         setEditingToolbar(false);
                         mountNestedView(curTable);
                       },
@@ -9856,7 +9834,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                     },
                     initialCell
                   );
-                  activeEditor = { el: tableHost, handle: edHandle };
+                  session.activeEditor = { el: tableHost, handle: edHandle };
                 })();
               });
               handle.bodyEl.appendChild(tableHost);
@@ -9925,7 +9903,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 target.closest('.sb-gherkin-actions') ||
                 target.closest('.sb-left-tab') ||
                 target.closest('a[data-spec-link="true"]') ||
-                activeEditor?.el === wrapper ||
+                session.activeEditor?.el === wrapper ||
                 window.getSelection()?.toString().trim()
               ) {
                 return;
@@ -9939,9 +9917,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               const clickLoadSeq = activeLoadSeq;
               void (async () => {
                 const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
-                if (clickLoadSeq !== activeLoadSeq || !wrapper.isConnected || activeEditor?.el === wrapper) return;
-                editingBlockId = block.id;
-                activeEditorDirty = false;
+                if (clickLoadSeq !== activeLoadSeq || !wrapper.isConnected || session.activeEditor?.el === wrapper) return;
+                session.editingBlockId = block.id;
+                session.activeEditorDirty = false;
                 setEditingToolbar(true);
                 const handle = mountTableEditor(
                   wrapper,
@@ -9949,13 +9927,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                   {
                     toolbarHost: editHostEl,
                     onDirtyChange: (dirty) => {
-                      activeEditorDirty = dirty;
+                      session.activeEditorDirty = dirty;
                       updateSaveUi();
                     },
                     onSave: (md) => {
-                      activeEditorDirty = false;
-                      editingBlockId = null;
-                      activeEditor = null;
+                      session.activeEditorDirty = false;
+                      session.editingBlockId = null;
+                      session.activeEditor = null;
                       setEditingToolbar(false);
                       const updatedTable = parseSpecBlocks(md)[0]?.table;
                       if (updatedTable) {
@@ -9965,9 +9943,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                       }
                     },
                     onCancel: () => {
-                      editingBlockId = null;
-                      activeEditor = null;
-                      activeEditorDirty = false;
+                      session.editingBlockId = null;
+                      session.activeEditor = null;
+                      session.activeEditorDirty = false;
                       setEditingToolbar(false);
                       updateSaveUi();
                       renderDocument();
@@ -9977,7 +9955,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                   },
                   initialCell
                 );
-                activeEditor = { el: wrapper, handle };
+                session.activeEditor = { el: wrapper, handle };
                 updateSaveUi();
               })();
             });
@@ -10034,10 +10012,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               editBtn.innerHTML = iconSvg('edit', 13);
               editBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                if (reviewMode || wrapper.classList.contains('sb-diff-block') || activeEditor?.el === wrapper) return;
+                if (session.reviewMode || wrapper.classList.contains('sb-diff-block') || session.activeEditor?.el === wrapper) return;
                 const liveIdx = Number(wrapper.dataset.blockIdx ?? '-1');
-                if (liveIdx < 0 || !renderedBlocks[liveIdx]) return;
-                openBlockEditor(wrapper, renderedBlocks, liveIdx);
+                if (liveIdx < 0 || !session.renderedBlocks[liveIdx]) return;
+                openBlockEditor(wrapper, session.renderedBlocks, liveIdx);
               });
               bar.appendChild(editBtn);
             }
@@ -10088,8 +10066,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               // Its two clicks toggled twice, so the accordion is back as it was.
               const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
               const liveBlock =
-                (idxAttr >= 0 && renderedBlocks[idxAttr]?.id === block.id ? renderedBlocks[idxAttr] : null) ??
-                renderedBlocks.find((b) => b.id === block.id) ??
+                (idxAttr >= 0 && session.renderedBlocks[idxAttr]?.id === block.id ? session.renderedBlocks[idxAttr] : null) ??
+                session.renderedBlocks.find((b) => b.id === block.id) ??
                 block;
               editDetailsSummary(toggle, liveBlock);
             });
@@ -10140,7 +10118,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     pushRemoved(removedAtEnd);
 
-    const visualLines = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath).map((v) => v.line) : [];
+    const visualLines = isMarkdownFile(session.activePath) ? findSpecVisuals(session.currentText, session.activePath).map((v) => v.line) : [];
     outlineDots.setHeadings(markVisuals(outlineHeadings, visualLines));
     reconcileContainerChildren(docEl, oldChildren, nextChildren, () => {
       for (const move of pendingDiagramMoves) {
@@ -10187,7 +10165,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       window.scrollTo(0, 0);
     }
-    lastRenderedPath = activePath;
+    lastRenderedPath = session.activePath;
     if (needsMermaidWarmup || neededUltimateKinds.size > 0) {
       const warmupPayload = {
         mermaid: needsMermaidWarmup,
@@ -10306,8 +10284,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       let fmEnd = jiraFrontmatter.block.endLine;
       textarea.addEventListener('input', () => {
         const nextMd = `---\n${textarea.value}\n---`;
-        const nextText = spliceBlockLines(currentText, fmStart, fmEnd, nextMd);
-        if (nextText !== currentText) {
+        const nextText = spliceBlockLines(session.currentText, fmStart, fmEnd, nextMd);
+        if (nextText !== session.currentText) {
           fmEnd = fmStart + nextMd.split('\n').length - 1;
           applyDocumentMutation(nextText);
           recomputeDiffs();
@@ -10320,12 +10298,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const renderGrid = () => {
       body.innerHTML = '';
-      const fmDocPath = activePath;
+      const fmDocPath = session.activePath;
       body.appendChild(
         createFrontmatterTable({
           entries: parseYamlFrontmatter(jiraFrontmatter.block?.value ?? '').entries,
-          getText: () => currentText,
-          linkFor: (key, text) => resolveFrontmatterLink(key, text, activePath, knownFiles),
+          getText: () => session.currentText,
+          linkFor: (key, text) => resolveFrontmatterLink(key, text, session.activePath, session.knownFiles),
           apply: (next) => {
             const targetCell = pendingFmCell;
             pendingFmCell = null;
@@ -10370,7 +10348,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             for (const candidate of candidates) {
               try {
                 await getFileInfo(candidate);
-                if (activePath !== fmDocPath || !anchor.isConnected) return;
+                if (session.activePath !== fmDocPath || !anchor.isConnected) return;
                 anchor.setAttribute('href', relativeFilePath(currentDir, candidate) + fragment);
                 warnEl.remove();
                 return;
@@ -10425,15 +10403,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null
   ) {
     hostEl.innerHTML = '';
-    if (activePath === HISTORY_VIEW_PATH) {
+    if (session.activePath === HISTORY_VIEW_PATH) {
       renderAccessHistoryView();
       return;
     }
-    if (activePath === SEARCH_VIEW_PATH) {
+    if (session.activePath === SEARCH_VIEW_PATH) {
       renderSearchView();
       return;
     }
-    if (activePath === BOARD_VIEW_PATH) {
+    if (session.activePath === BOARD_VIEW_PATH) {
       renderBoardView();
       return;
     }
@@ -10444,7 +10422,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     destroySearchPage();
 
-    if (!activePath) {
+    if (!session.activePath) {
       hostEl.hidden = true;
       return;
     }
@@ -10469,12 +10447,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * unsaved edits: those are the user's own, and may still be discarded.
    */
   function scheduleReviewedCopySave() {
-    if (!isOutsideChangeHighlightsEnabled() || !adapter.saveReviewedCopy || !activePath || reviewedCopyPath !== activePath || !hasReviewedCopy || isDirty) return;
-    if (persistedReviewed.get(activePath) === lastReviewedText) {
-      if (pendingReviewedSave?.path === activePath) pendingReviewedSave = null;
+    if (!isOutsideChangeHighlightsEnabled() || !adapter.saveReviewedCopy || !session.activePath || reviewedCopyPath !== session.activePath || !hasReviewedCopy || session.isDirty) return;
+    if (persistedReviewed.get(session.activePath) === session.lastReviewedText) {
+      if (pendingReviewedSave?.path === session.activePath) pendingReviewedSave = null;
       return;
     }
-    pendingReviewedSave = { path: activePath, text: lastReviewedText };
+    pendingReviewedSave = { path: session.activePath, text: session.lastReviewedText };
     if (reviewedSaveTimer) clearTimeout(reviewedSaveTimer);
     reviewedSaveTimer = setTimeout(flushReviewedCopySave, 400);
   }
@@ -10493,7 +10471,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** One History list per open file, kept across re-renders of the right panel. */
   async function ensureHistoryPanelForActiveFile(shouldLoad = false): Promise<HistoryPanel | null> {
-    const path = activePath;
+    const path = session.activePath;
     if (!path || !adapter.git) return null;
     if (historyPanel && historyPanelPath === path) {
       if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
@@ -10503,7 +10481,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return historyPanel;
     }
     const mod = historyPanelMod ?? (await loadHistoryPanel());
-    if (path !== activePath || !adapter.git) return null;
+    if (path !== session.activePath || !adapter.git) return null;
     if (historyPanel && historyPanelPath === path) {
       if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
         historyPanelHostEl.appendChild(historyPanel.el);
@@ -10521,7 +10499,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onNotRepo: () => {
         notRepoPath = path;
-        if (path === activePath) historyPanel?.el.closest('details')?.setAttribute('hidden', '');
+        if (path === session.activePath) historyPanel?.el.closest('details')?.setAttribute('hidden', '');
       },
     });
     if (historyPanelHostEl && historyPanelHostEl.isConnected) {
@@ -10543,7 +10521,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const body = document.createElement('div');
     body.className = 'sb-file-meta-body sb-history-body';
     historyPanelHostEl = body;
-    if (historyPanel && historyPanelPath === activePath) {
+    if (historyPanel && historyPanelPath === session.activePath) {
       body.appendChild(historyPanel.el);
     }
     details.append(summary, body);
@@ -10556,15 +10534,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Close the open block editor before the document is re-rendered as a diff. */
   function settleActiveEditor() {
-    if (!activeEditor) return;
-    if (activeEditorDirty) {
-      activeEditor.handle.commit();
+    if (!session.activeEditor) return;
+    if (session.activeEditorDirty) {
+      session.activeEditor.handle.commit();
       return;
     }
-    const editorToCancel = activeEditor;
-    activeEditor = null;
-    editingBlockId = null;
-    activeEditorDirty = false;
+    const editorToCancel = session.activeEditor;
+    session.activeEditor = null;
+    session.editingBlockId = null;
+    session.activeEditorDirty = false;
     setEditingToolbar(false);
     editorToCancel.handle.cancel();
   }
@@ -10574,8 +10552,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     meta?: { prevCommit: GitCommitInfo | null; isSinceHead: boolean }
   ) {
     const git = adapter.git;
-    if (!git || !activePath) return;
-    const path = activePath;
+    if (!git || !session.activePath) return;
+    const path = session.activePath;
     const seq = ++compareSeq;
     const isSinceHead = Boolean(meta?.isSinceHead);
     const isCommitCompare = !isSinceHead;
@@ -10584,11 +10562,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const partScope = activeSelectionHistory;
 
     const spliceSectionSlice = (sliceText: string): string => {
-      const lines = currentText.replace(/\r\n/g, '\n').split('\n');
+      const lines = session.currentText.replace(/\r\n/g, '\n').split('\n');
       const before = lines.slice(0, Math.max(0, partScope!.startLine - 1));
       const after = lines.slice(Math.max(0, partScope!.endLine));
       const sliceLines = sliceText === '' ? [] : sliceText.split('\n');
-      return [...before, ...sliceLines, ...after].join(currentText.includes('\r\n') ? '\r\n' : '\n');
+      return [...before, ...sliceLines, ...after].join(session.currentText.includes('\r\n') ? '\r\n' : '\n');
     };
 
     let baseText: string;
@@ -10630,18 +10608,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         }
       } catch (err) {
-        if (seq !== compareSeq || path !== activePath) return;
-        historyPanel?.setSelected(compareSession?.hash ?? null);
+        if (seq !== compareSeq || path !== session.activePath) return;
+        historyPanel?.setSelected(session.compareSession?.hash ?? null);
         flashStatus(`Couldn't open that version${err instanceof Error ? `: ${err.message}` : ''}`);
         return;
       }
     }
-    if (seq !== compareSeq || path !== activePath) return;
+    if (seq !== compareSeq || path !== session.activePath) return;
     const { describeCommit } = historyPanelMod ?? (await loadHistoryPanel());
-    if (seq !== compareSeq || path !== activePath) return;
+    if (seq !== compareSeq || path !== session.activePath) return;
     settleActiveEditor();
     clearFlashTimer();
-    compareSession = {
+    session.compareSession = {
       hash: commit.hash,
       shortHash: commit.shortHash,
       label: describeCommit(commit, Date.now()),
@@ -10653,10 +10631,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
     jumpPill.setMode(isCommitCompare ? 'history' : 'compare');
     jumpPill.setCompareInfo({
-      shortHash: compareSession.shortHash,
-      label: compareSession.label,
-      scopeLabel: compareSession.scopeLabel,
-      authorUncertainty: compareSession.authorUncertainty,
+      shortHash: session.compareSession.shortHash,
+      label: session.compareSession.label,
+      scopeLabel: session.compareSession.scopeLabel,
+      authorUncertainty: session.compareSession.authorUncertainty,
     });
     jumpPill.setLeftOffset(bottomLeftOffset());
     changes?.setSuspended(true);
@@ -10668,8 +10646,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Drop compare state without re-rendering (the caller renders). */
   function endCompareState() {
     ++compareSeq;
-    if (!compareSession) return;
-    compareSession = null;
+    if (!session.compareSession) return;
+    session.compareSession = null;
     historyPanel?.setSelected(null);
     jumpPill.setCompareInfo(null);
     jumpPill.setMode('review');
@@ -10677,7 +10655,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function exitCompare() {
-    if (!compareSession) {
+    if (!session.compareSession) {
       ++compareSeq;
       historyPanel?.setSelected(null);
       return;
@@ -10690,8 +10668,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** "Accept" (review) or "Hide" (compare) one changed block. */
   function acceptDiffEntry(entryId: string) {
-    if (compareSession) compareSession.baseText = acceptBlockDiff(compareSession.baseText, currentText, entryId);
-    else lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, entryId);
+    if (session.compareSession) session.compareSession.baseText = acceptBlockDiff(session.compareSession.baseText, session.currentText, entryId);
+    else session.lastReviewedText = acceptBlockDiff(session.lastReviewedText, session.currentText, entryId);
   }
 
   /** "Restore" in compare mode: an ordinary unsaved edit (the user saves it). */
@@ -10704,22 +10682,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function restoreWholeOldVersion() {
-    if (!compareSession) return;
-    const session = compareSession;
+    if (!session.compareSession) return;
+    const compared = session.compareSession;
     const choice = await showConfirmDialog(rootEl, {
-      title: session.scopeLabel ? 'Restore this part?' : 'Restore the whole old version?',
-      message: session.scopeLabel
-        ? `Only this part will be restored to "${session.label}". Nothing is saved until you press Save.`
-        : `Every difference from "${session.label}" will be undone in this file. Nothing is saved until you press Save.`,
+      title: compared.scopeLabel ? 'Restore this part?' : 'Restore the whole old version?',
+      message: compared.scopeLabel
+        ? `Only this part will be restored to "${compared.label}". Nothing is saved until you press Save.`
+        : `Every difference from "${compared.label}" will be undone in this file. Nothing is saved until you press Save.`,
       buttons: [
         { id: 'cancel', label: 'Cancel' },
         { id: 'restore', label: 'Restore all', primary: true },
       ],
     });
-    if (choice !== 'restore' || compareSession !== session) return;
-    const targetRestoreText = session.isCommitCompare ? (session.targetText ?? session.baseText) : session.baseText;
+    if (choice !== 'restore' || session.compareSession !== compared) return;
+    const targetRestoreText = compared.isCommitCompare ? (compared.targetText ?? compared.baseText) : compared.baseText;
     restoreFromOldVersion(targetRestoreText);
-    if (session.isCommitCompare) {
+    if (compared.isCommitCompare) {
       exitCompare();
     }
   }
@@ -10729,7 +10707,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
     historyPanelHostEl = null;
-    hasRightPanelContent = Boolean(activePath);
+    hasRightPanelContent = Boolean(session.activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
       return;
@@ -10794,11 +10772,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     infoCard.className = 'sb-info-card';
     outlineHost.appendChild(infoCard);
 
-    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
+    const metaForActive = activeFileMetaPath === session.activePath ? activeFileMeta : null;
     const fileMetaSection = createFileMetadataSection(document, {
       entries: buildFileMetadataEntries({
-        relativePath: activePath,
-        text: currentText,
+        relativePath: session.activePath,
+        text: session.currentText,
         fileMeta: metaForActive,
         loadState: activeFileMetaState,
       }),
@@ -10830,14 +10808,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function markBrokenLinks() {
-    if (!activePath) return;
+    if (!session.activePath) return;
     const gen = ++brokenLinkCheckGen;
-    const docPath = activePath;
+    const docPath = session.activePath;
     const pendingByPathPart = new Map<string, Array<{ anchor: HTMLAnchorElement; missing: string }>>();
 
     docEl.querySelectorAll<HTMLAnchorElement>('a[data-spec-link="true"]').forEach((anchor) => {
       const rawHref = anchor.getAttribute('href') ?? '';
-      const missing = findBrokenLocalLinkTarget(rawHref, docPath, knownPaths, knownLazyDirs);
+      const missing = findBrokenLocalLinkTarget(rawHref, docPath, session.knownPaths, session.knownLazyDirs);
       if (!missing) {
         setBrokenLinkState(anchor, null);
         return;
@@ -10871,14 +10849,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void getFileInfo(pathPart, docPath).then(
         () => {
           verifiedLocalLinkExists.set(cacheKey, true);
-          if (gen !== brokenLinkCheckGen || activePath !== docPath) return;
+          if (gen !== brokenLinkCheckGen || session.activePath !== docPath) return;
           for (const { anchor } of items) {
             if (anchor.isConnected) setBrokenLinkState(anchor, null);
           }
         },
         () => {
           verifiedLocalLinkExists.set(cacheKey, false);
-          if (gen !== brokenLinkCheckGen || activePath !== docPath) return;
+          if (gen !== brokenLinkCheckGen || session.activePath !== docPath) return;
           for (const { anchor, missing } of items) {
             if (anchor.isConnected) setBrokenLinkState(anchor, missing);
           }
@@ -10888,7 +10866,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function enhanceInlineImages(container: ParentNode = docEl, basePath?: string) {
-    const resolvedBasePath = basePath || activePath;
+    const resolvedBasePath = basePath || session.activePath;
     container.querySelectorAll('img.spec-inline-img').forEach((node) => {
       const img = node as HTMLImageElement;
       if (img.dataset.sbImgEnhanced === '1') return;
@@ -11030,16 +11008,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function performQuote(fallbackBlock: SpecBlock | null) {
-    if (!activePath) return;
+    if (!session.activePath) return;
     const cap = captureSelectionQuote();
     if (cap) {
-      const payload = formatQuoteForChat(activePath, cap.startLine, cap.endLine, cap.snippet, cap.tableHeaderMd);
-      void adapter.copyToClipboard(payload, `${activePath}:L${cap.startLine}-L${cap.endLine}`);
+      const payload = formatQuoteForChat(session.activePath, cap.startLine, cap.endLine, cap.snippet, cap.tableHeaderMd);
+      void adapter.copyToClipboard(payload, `${session.activePath}:L${cap.startLine}-L${cap.endLine}`);
       return;
     }
     if (fallbackBlock) {
-      const payload = formatQuoteForChat(activePath, fallbackBlock.startLine, fallbackBlock.endLine, fallbackBlock.raw);
-      void adapter.copyToClipboard(payload, `${activePath}:L${fallbackBlock.startLine}-L${fallbackBlock.endLine}`);
+      const payload = formatQuoteForChat(session.activePath, fallbackBlock.startLine, fallbackBlock.endLine, fallbackBlock.raw);
+      void adapter.copyToClipboard(payload, `${session.activePath}:L${fallbackBlock.startLine}-L${fallbackBlock.endLine}`);
     }
   }
 
@@ -11060,7 +11038,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function sendReviewNotesToChat(preserveFocus: boolean) {
-    if (!canSendToChat || !adapter.sendToChat) return;
+    if (!session.canSendToChat || !adapter.sendToChat) return;
     const text = formatReviewNotesForChat(reviewNotes);
     if (!text) return;
     void adapter
@@ -11078,8 +11056,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }),
     });
     const counts = countReviewNotesByPath(reviewNotes);
-    fileBrowser.setReviewState({ active: reviewMode, counts });
-    adapter.reviewStateChanged?.({ active: reviewMode, counts: Object.fromEntries(counts) });
+    fileBrowser.setReviewState({ active: session.reviewMode, counts });
+    adapter.reviewStateChanged?.({ active: session.reviewMode, counts: Object.fromEntries(counts) });
     scheduleViewStateSave();
   }
 
@@ -11099,12 +11077,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function setReviewMode(on: boolean, restored?: { notes: ReviewNote[]; snipSeq: number }) {
-    if (on === reviewMode) return;
+    if (on === session.reviewMode) return;
     if (on) {
       exitCompare();
-      if (activeEditor) closeOrCommitActiveEditor();
+      if (session.activeEditor) closeOrCommitActiveEditor();
     }
-    reviewMode = on;
+    session.reviewMode = on;
     reviewComposer?.close();
     reviewComposer = null;
     setPendingReviewRange(null);
@@ -11118,8 +11096,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     reviewBtnEl.title = on
       ? 'Exit citing and clear notes'
       : 'Cite to AI: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
-    activeHtmlPage?.setReviewMode(on);
-    activePreviewHandle?.setReviewMode?.(on);
+    session.activeHtmlPage?.setReviewMode(on);
+    session.activePreviewHandle?.setReviewMode?.(on);
     if (on) {
       hideSelectionBar();
       // Snips from the previous review were kept until now so the agent could still read them.
@@ -11180,7 +11158,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           return;
         }
         void beforeAdd(note.id, note).then((finalNote) => {
-          if (reviewMode) commitReviewNotes(addReviewNote(reviewNotes, finalNote));
+          if (session.reviewMode) commitReviewNotes(addReviewNote(reviewNotes, finalNote));
         });
       },
       onCancel: () => {
@@ -11196,19 +11174,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docEl.querySelectorAll('.sb-review-noted').forEach((n) => n.classList.remove('sb-review-noted'));
     const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
     highlights?.delete('sb-review-noted');
-    if (activeHtmlPage) {
-      const marks: HtmlReviewMark[] = reviewMode
+    if (session.activeHtmlPage) {
+      const marks: HtmlReviewMark[] = session.reviewMode
         ? reviewNotes
-            .filter((n) => n.path === activePath && n.kind !== 'file')
+            .filter((n) => n.path === session.activePath && n.kind !== 'file')
             .map((n) => ({ kind: n.kind as HtmlReviewMark['kind'], startLine: n.startLine, endLine: n.endLine, text: n.snippet }))
         : [];
-      activeHtmlPage.setReviewMarks(marks);
+      session.activeHtmlPage.setReviewMarks(marks);
       return;
     }
-    if (!reviewMode || !activePath) return;
-    const notes = reviewNotes.filter((n) => n.path === activePath && n.kind !== 'file');
+    if (!session.reviewMode || !session.activePath) return;
+    const notes = reviewNotes.filter((n) => n.path === session.activePath && n.kind !== 'file');
     if (notes.length === 0) return;
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = parseSpecBlocks(session.currentText);
     const blockEls = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-start-line]'));
     const overlapping = (n: ReviewNote) =>
       blockEls.filter((el) => {
@@ -11305,14 +11283,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function addReviewNoteFromSelection(): boolean {
-    if (!activePath) return false;
+    if (!session.activePath) return false;
     const cap = captureSelectionQuote();
     if (!cap) return false;
     const sel = window.getSelection();
     const pendingRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : undefined;
     openReviewComposerFor(
       {
-        path: activePath,
+        path: session.activePath,
         kind: cap.tableHeaderMd ? 'table' : 'text',
         startLine: cap.startLine,
         endLine: cap.endLine,
@@ -11328,7 +11306,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Click without a selection: a table body row or list item becomes its own note, anything else a whole-block note. */
   function addReviewNoteFromClick(target: HTMLElement): boolean {
-    if (!activePath) return false;
+    if (!session.activePath) return false;
     const blockEl = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
     if (!blockEl) return false;
     const rowEl = target.closest('tbody tr[data-line]');
@@ -11339,7 +11317,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const r = rowEl.getBoundingClientRect();
       openReviewComposerFor(
         {
-          path: activePath,
+          path: session.activePath,
           kind: 'table',
           startLine: line,
           endLine: line,
@@ -11351,8 +11329,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return true;
     }
     const block =
-      parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId) ??
-      (blockEl.dataset.blockIdx !== undefined ? renderedBlocks[Number(blockEl.dataset.blockIdx)] : undefined);
+      parseSpecBlocks(session.currentText).find((b) => b.id === blockEl.dataset.blockId) ??
+      (blockEl.dataset.blockIdx !== undefined ? session.renderedBlocks[Number(blockEl.dataset.blockIdx)] : undefined);
     if (!block) {
       const startLine = Number(blockEl.dataset.startLine);
       const endLine = Number(blockEl.dataset.endLine ?? startLine);
@@ -11360,7 +11338,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!Number.isFinite(startLine) || !snippet) return false;
       const r = blockEl.getBoundingClientRect();
       openReviewComposerFor(
-        { path: activePath, kind: 'block', startLine, endLine: Number.isFinite(endLine) ? endLine : startLine, snippet },
+        { path: session.activePath, kind: 'block', startLine, endLine: Number.isFinite(endLine) ? endLine : startLine, snippet },
         { top: r.top, left: r.left, bottom: r.bottom, right: r.right }
       );
       return true;
@@ -11372,7 +11350,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (hit) {
         const lr = liEl.getBoundingClientRect();
         openReviewComposerFor(
-          { path: activePath, kind: 'block', startLine: hit.startLine, endLine: hit.endLine, snippet: hit.snippet },
+          { path: session.activePath, kind: 'block', startLine: hit.startLine, endLine: hit.endLine, snippet: hit.snippet },
           { top: lr.top, left: lr.left, bottom: lr.bottom, right: lr.right }
         );
         return true;
@@ -11380,7 +11358,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const r = blockEl.getBoundingClientRect();
     openReviewComposerFor(
-      { path: activePath, kind: 'block', startLine: block.startLine, endLine: block.endLine, snippet: block.raw },
+      { path: session.activePath, kind: 'block', startLine: block.startLine, endLine: block.endLine, snippet: block.raw },
       { top: r.top, left: r.left, bottom: r.bottom, right: r.right }
     );
     return true;
@@ -11414,12 +11392,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Raw (markdown) source of an inline image, kept before its src is swapped for a resolved URL. */
   async function readSnipImageBytes(target: SnipTarget): Promise<Uint8Array | undefined> {
-    if (target.kind !== 'img' || !adapter.readBinary || !activePath) return undefined;
+    if (target.kind !== 'img' || !adapter.readBinary || !session.activePath) return undefined;
     const raw = target.el.dataset.rawSrc ?? '';
-    const rel = raw && !/^(https?:|data:|blob:)/i.test(raw) ? raw : target.el.closest('.sb-image-preview') ? activePath : '';
+    const rel = raw && !/^(https?:|data:|blob:)/i.test(raw) ? raw : target.el.closest('.sb-image-preview') ? session.activePath : '';
     if (!rel) return undefined;
     try {
-      return rel === activePath ? await adapter.readBinary(activePath) : await adapter.readBinary(rel, activePath);
+      return rel === session.activePath ? await adapter.readBinary(session.activePath) : await adapter.readBinary(rel, session.activePath);
     } catch {
       return undefined;
     }
@@ -11427,10 +11405,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Review mode press on an image or diagram: drag a box to snip it, or click for a whole-embed note. */
   function beginReviewSnip(target: SnipTarget, e: MouseEvent) {
-    if (!activePath) return;
-    const sourcePath = activePath;
+    if (!session.activePath) return;
+    const sourcePath = session.activePath;
     const blockEl = target.el.closest('.sb-block[data-block-id]') as HTMLElement | null;
-    const block = blockEl ? parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId) : undefined;
+    const block = blockEl ? parseSpecBlocks(session.currentText).find((b) => b.id === blockEl.dataset.blockId) : undefined;
     const isDiagram = target.kind !== 'img';
     const label = isDiagram
       ? (target.el.closest('.sb-diagram-card')?.querySelector('.sb-diagram-title')?.textContent?.trim() ||
@@ -11443,7 +11421,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       startPoint: { clientX: e.clientX, clientY: e.clientY },
       onClick: () => {
         reviewSnipSelection = null;
-        if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
+        if (target.kind === 'iframe') session.activeHtmlPage?.setSnipMode(false);
         // Table cells hold small inline previews: a plain click opens the lightbox (drag still snips).
         if (target.kind === 'img' && target.el.closest('td, th')) return target.el.click();
         const wholeEmbedNote = () => {
@@ -11456,14 +11434,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         // A click on one diagram item (shape, line, note) cites just that item when the diagram can say which.
         const diagramHandle =
           target.kind === 'iframe'
-            ? diagramHandles.find((h) => h.getIframe() === target.el)
+            ? session.diagramHandles.find((h) => h.getIframe() === target.el)
             : target.kind === 'svg'
-              ? diagramHandles.find((h) => h.getCard().contains(target.el))
+              ? session.diagramHandles.find((h) => h.getCard().contains(target.el))
               : undefined;
         if (!diagramHandle || (!diagramHandle.isHosted() && target.kind !== 'svg')) return wholeEmbedNote();
         const { clientX, clientY } = e;
         void diagramHandle.pickItemAt(clientX, clientY).then((item) => {
-          if (!reviewMode || activePath !== sourcePath) return;
+          if (!session.reviewMode || session.activePath !== sourcePath) return;
           if (!item) return wholeEmbedNote();
           openReviewComposerFor(
             {
@@ -11479,11 +11457,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onCancel: () => {
         reviewSnipSelection = null;
-        if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
+        if (target.kind === 'iframe') session.activeHtmlPage?.setSnipMode(false);
       },
       onSelect: ({ region, viewportRect }) => {
         reviewSnipSelection = null;
-        if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
+        if (target.kind === 'iframe') session.activeHtmlPage?.setSnipMode(false);
         void (async () => {
           let captured: { blob: Blob; region: { x: number; y: number; width: number; height: number } };
           try {
@@ -11492,7 +11470,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             saveStatusEl.textContent = `Snip failed: ${err instanceof Error ? err.message : String(err)}`;
             return;
           }
-          if (!reviewMode) return;
+          if (!session.reviewMode) return;
           const draft: Omit<ReviewNote, 'id' | 'comment'> = {
             path: sourcePath,
             kind: 'snip',
@@ -11556,19 +11534,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const ok = window.confirm('Reload page and discard unsaved changes?');
       if (!ok) return;
     }
-    if (activeEditor) {
-      activeEditor.handle.cancel?.();
-      activeEditor = null;
-      editingBlockId = null;
-      activeEditorDirty = false;
+    if (session.activeEditor) {
+      session.activeEditor.handle.cancel?.();
+      session.activeEditor = null;
+      session.editingBlockId = null;
+      session.activeEditorDirty = false;
       setEditingToolbar(false);
     }
-    isDirty = false;
+    session.isDirty = false;
     updateSaveUi();
-    if (activePath) {
-      diagramPark.evict(activePath);
+    if (session.activePath) {
+      diagramPark.evict(session.activePath);
       destroyAllDiagrams();
-      await Promise.all([refreshFiles(), loadFile(activePath, undefined, { recordHistory: false })]);
+      await Promise.all([refreshFiles(), loadFile(session.activePath, undefined, { recordHistory: false })]);
       flashStatus('Reloaded');
     } else {
       await refreshFiles();
@@ -11577,11 +11555,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function saveCurrent() {
-    if (!isDirty && !activeEditorDirty && dirtyDiagramHandles().length > 0) {
+    if (!session.isDirty && !session.activeEditorDirty && dirtyDiagramHandles().length > 0) {
       void saveDirtyDiagrams();
       return;
     }
-    if (!isDirty && !activeEditorDirty && activePath && !isMarkdownFile(activePath) && diagramHandles.length > 0) {
+    if (!session.isDirty && !session.activeEditorDirty && session.activePath && !isMarkdownFile(session.activePath) && session.diagramHandles.length > 0) {
       return;
     }
     void saveToDisk();
@@ -11590,8 +11568,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   saveBtnEl.addEventListener('click', saveCurrent);
   function hasUnsavedEdits(): boolean {
     return shouldPromptBeforeUnload({
-      isDirty,
-      activeEditorDirty,
+      isDirty: session.isDirty,
+      activeEditorDirty: session.activeEditorDirty,
       hasDirtyDiagrams: dirtyDiagramHandles().length > 0,
     });
   }
@@ -11630,14 +11608,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   container.querySelector('#sb-open-default-viewer-btn')?.addEventListener('click', () => {
     setSettingsOpen(false);
-    if (activePath && adapter.openSourceFile) {
-      void adapter.openSourceFile(activePath, activePath);
+    if (session.activePath && adapter.openSourceFile) {
+      void adapter.openSourceFile(session.activePath, session.activePath);
     }
   });
   container.querySelector('#sb-open-native-app-btn')?.addEventListener('click', () => {
     setSettingsOpen(false);
-    if (activePath && adapter.openExternal) {
-      void adapter.openExternal(activePath, activePath);
+    if (session.activePath && adapter.openExternal) {
+      void adapter.openExternal(session.activePath, session.activePath);
     }
   });
   accessHistoryBtnEl.addEventListener('click', () => {
@@ -11680,19 +11658,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function handleExportHtml() {
-    if (!activePath || !isMarkdownFile(activePath)) {
+    if (!session.activePath || !isMarkdownFile(session.activePath)) {
       flashStatus('Open a Markdown file to export HTML.');
       return;
     }
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
     flashStatus('Building HTML export…');
     try {
       const { collectLoadedDocumentCss, exportMarkdownToHtml } = await import('../export/htmlExporter.ts');
-      const docPath = activePath;
+      const docPath = session.activePath;
       const exported = await exportMarkdownToHtml({
-        markdown: currentText,
+        markdown: session.currentText,
         sourcePath: docPath,
         loadedCss: collectLoadedDocumentCss(document),
         readLinkedFile: async (relPath) => {
@@ -11729,12 +11707,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function handleImportHtmlContent(htmlContent: string, fileName?: string): Promise<void> {
-    if (!activePath || !isMarkdownFile(activePath)) {
+    if (!session.activePath || !isMarkdownFile(session.activePath)) {
       flashStatus('Open a Markdown file before importing HTML comments.');
       return;
     }
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
 
     const {
@@ -11756,9 +11734,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const payload = extracted.payload;
-    const match = checkImportSourceMatch(payload, activePath, currentText);
+    const match = checkImportSourceMatch(payload, session.activePath, session.currentText);
     if (!match.isSameFile) {
-      const normKnown = knownFiles.map((f) => f.replace(/\\/g, '/').replace(/^\.\/+/, ''));
+      const normKnown = session.knownFiles.map((f) => f.replace(/\\/g, '/').replace(/^\.\/+/, ''));
       const sourceExists = Boolean(match.sourcePath && normKnown.includes(match.sourcePath));
       const buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[] = [];
       if (sourceExists) {
@@ -11783,15 +11761,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (choice === 'open-source' && sourceExists) {
         await loadFile(match.sourcePath);
-        if (activePath !== match.sourcePath) return; // the user chose to stay
+        if (session.activePath !== match.sourcePath) return; // the user chose to stay
         await handleImportHtmlContent(htmlContent, fileName);
         return;
       }
       if (choice !== 'import-here') return;
     }
 
-    const importPath = activePath;
-    const plan = planHtmlCommentImport(currentText, payload);
+    const importPath = session.activePath;
+    const plan = planHtmlCommentImport(session.currentText, payload);
     if (!plan.hasChanges) {
       flashStatus('No new or updated comments found in this HTML file.');
       return;
@@ -11829,7 +11807,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         : '';
 
     const importButtons: { id: string; label: string; primary?: boolean }[] = [];
-    if (canSendToChat && adapter.sendToChat) {
+    if (session.canSendToChat && adapter.sendToChat) {
       importButtons.push({ id: 'import-chat', label: 'Import & Add to Chat', primary: true });
       importButtons.push({ id: 'import-only', label: 'Import into Markdown' });
     } else {
@@ -11845,15 +11823,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!action) return;
 
     // The text may have changed while the dialog was open: plan again from what is there now.
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
-    const freshPlan = activePath === importPath ? rebuildHtmlCommentImport(plan, currentText, payload) : null;
+    const freshPlan = session.activePath === importPath ? rebuildHtmlCommentImport(plan, session.currentText, payload) : null;
     if (!freshPlan) {
       await showConfirmDialog(container, {
         title: 'Comments were not imported',
         message:
-          activePath === importPath
+          session.activePath === importPath
             ? 'This file changed while the import was waiting, and the comments no longer match it. Import the HTML file again.'
             : 'Another file was opened while the import was waiting. Open the file again and import the HTML file again.',
         buttons: [],
@@ -11861,15 +11839,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const applied = applyHtmlCommentImport(currentText, freshPlan);
+    const applied = applyHtmlCommentImport(session.currentText, freshPlan);
     mutateCommentsMarkdown(() => applied.markdown);
 
     if (action === 'import-chat' && adapter.sendToChat && applied.importedItemsForChat.length > 0) {
-      const chatText = formatImportedCommentsForChat(activePath, applied.importedItemsForChat);
+      const chatText = formatImportedCommentsForChat(session.activePath, applied.importedItemsForChat);
       try {
         await adapter.sendToChat({
           text: chatText,
-          filePaths: [activePath],
+          filePaths: [session.activePath],
           preserveFocus: false,
         });
         flashStatus(`Imported ${summaryParts.join(', ')} and sent to Chat.`);
@@ -11884,7 +11862,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function handlePickAndImportHtml() {
-    if (!activePath || !isMarkdownFile(activePath)) {
+    if (!session.activePath || !isMarkdownFile(session.activePath)) {
       flashStatus('Open a Markdown file before importing HTML comments.');
       return;
     }
@@ -11948,8 +11926,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
     if (drawerPinned) {
       drawerPinned = false;
-      settings = { ...settings, drawerPinned: false };
-      void adapter.saveSettings(settings);
+      session.settings = { ...session.settings, drawerPinned: false };
+      void adapter.saveSettings(session.settings);
       applyDrawerLayout();
     }
     void toggleDrawer(false);
@@ -11957,8 +11935,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   drawerPinBtnEl?.addEventListener('click', () => {
     drawerPinned = !drawerPinned;
-    settings = { ...settings, drawerPinned };
-    void adapter.saveSettings(settings);
+    session.settings = { ...session.settings, drawerPinned };
+    void adapter.saveSettings(session.settings);
     applyDrawerLayout();
   });
   function openDrawerOnHover() {
@@ -12017,8 +11995,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerEl.classList.remove('is-resizing');
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
-      settings = { ...settings, drawerWidth };
-      void adapter.saveSettings(settings);
+      session.settings = { ...session.settings, drawerWidth };
+      void adapter.saveSettings(session.settings);
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
@@ -12059,8 +12037,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelEl.classList.remove('is-resizing');
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
-      settings = { ...settings, rightPanelWidth };
-      void adapter.saveSettings(settings);
+      session.settings = { ...session.settings, rightPanelWidth };
+      void adapter.saveSettings(session.settings);
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
@@ -12069,9 +12047,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   settingsPopEl.querySelectorAll('[data-width-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       contentWidth = (btn as HTMLElement).dataset.widthOpt === 'full' ? 'full' : 'centered';
-      settings = { ...settings, contentWidth };
+      session.settings = { ...session.settings, contentWidth };
       applyContentWidthLayout();
-      void adapter.saveSettings(settings);
+      void adapter.saveSettings(session.settings);
       setSettingsOpen(false);
     });
   });
@@ -12082,27 +12060,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   openSourceBtnEl.addEventListener('click', () => {
-    if (activePath) void adapter.openSourceFile?.(activePath, activePath);
+    if (session.activePath) void adapter.openSourceFile?.(session.activePath, session.activePath);
   });
 
   rawDocBtnEl.addEventListener('click', async () => {
-    if (!activePath || isSpecialView(activePath)) return;
-    if (!isMarkdownFile(activePath)) {
+    if (!session.activePath || isSpecialView(session.activePath)) return;
+    if (!isMarkdownFile(session.activePath)) {
       // Switching a diagram page to raw text (or back) rebuilds it, so ask about its edits first.
-      const path = activePath;
-      if (!(await confirmLeaveDirtyDiagrams()) || activePath !== path) return;
+      const path = session.activePath;
+      if (!(await confirmLeaveDirtyDiagrams()) || session.activePath !== path) return;
     }
-    if (activeEditor) {
-      activeEditor.handle.commit();
+    if (session.activeEditor) {
+      session.activeEditor.handle.commit();
     }
-    isRawDocMode = !isRawDocMode;
-    rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
+    session.isRawDocMode = !session.isRawDocMode;
+    rawDocBtnEl.setAttribute('aria-pressed', String(session.isRawDocMode));
     setSettingsOpen(false);
     actionBar.close();
-    if (isMarkdownFile(activePath)) {
+    if (isMarkdownFile(session.activePath)) {
       renderDocument();
     } else {
-      renderNonMarkdownFile(activePath);
+      renderNonMarkdownFile(session.activePath);
     }
   });
 
@@ -12110,7 +12088,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // instead of opening editors; links and section collapse still work.
   const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, .sb-wireframe-actions, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-diagram-fullscreen-btn, .sb-diagram-floating-toolbar, .sb-diagram-shield.is-space-panning, .sb-diagram-shield.is-dragging, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
   const isReviewIntercept = (e: Event) =>
-    reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
+    session.reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
     'mousedown',
     (e) => {
@@ -12127,7 +12105,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   );
   docEl.addEventListener('mouseover', (e) => {
     if (reviewComposer) return; // keep the piece being noted highlighted while the note box is open
-    if (!reviewMode || e.buttons !== 0 || reviewSnipSelection) return clearReviewHover();
+    if (!session.reviewMode || e.buttons !== 0 || reviewSnipSelection) return clearReviewHover();
     const t = e.target as Element | null;
     if (!t || t.closest(REVIEW_PASSTHROUGH)) return clearReviewHover();
     setReviewHover(findReviewHoverTarget(t));
@@ -12155,14 +12133,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     true
   );
-  reviewBtnEl.addEventListener('click', () => setReviewMode(!reviewMode));
+  reviewBtnEl.addEventListener('click', () => setReviewMode(!session.reviewMode));
   // The host opened a file the spec browser cannot quote from: tell the reviewer in the tray.
   adapter.onReviewNotice?.((relPath) => {
-    if (reviewMode) reviewTray?.showNotice(formatReviewNotice(relPath));
+    if (session.reviewMode) reviewTray?.showNotice(formatReviewNotice(relPath));
   });
   // Whole-file/folder note asked for from the VS Code sidebar: anchor near the left edge at the row's vertical position.
   adapter.onAddFileNoteRequest?.((path, anchor) => {
-    if (!reviewMode || !path) return;
+    if (!session.reviewMode || !path) return;
     const top = anchor ? Math.max(48, Math.round(anchor.top)) : Math.round(window.innerHeight / 3);
     const bottom = anchor ? Math.max(top, Math.round(anchor.bottom)) : top;
     const left = anchor ? 8 : Math.max(8, Math.round(window.innerWidth / 2 - 160));
@@ -12174,7 +12152,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   docEl.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
     const headingCopyBtn = target?.closest('.sb-heading-copy-btn') as HTMLButtonElement | null;
-    if (headingCopyBtn && docEl.contains(headingCopyBtn) && activePath) {
+    if (headingCopyBtn && docEl.contains(headingCopyBtn) && session.activePath) {
       e.preventDefault();
       e.stopPropagation();
       const row = headingCopyBtn.closest('.sb-heading-row');
@@ -12188,8 +12166,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const slug = slugifyHeading(headingText) || headingCopyBtn.getAttribute('data-heading-slug') || '';
       if (slug) {
         const label = headingText || slug;
-        const mdLink = `[${label}](${encodeURI(activePath)}#${slug})`;
-        void adapter.copyToClipboard(mdLink, `${activePath}#${slug}`);
+        const mdLink = `[${label}](${encodeURI(session.activePath)}#${slug})`;
+        void adapter.copyToClipboard(mdLink, `${session.activePath}#${slug}`);
         headingCopyBtn.classList.add('is-copied');
         flashStatus('Copied link to section');
         window.setTimeout(() => headingCopyBtn.classList.remove('is-copied'), 1500);
@@ -12197,8 +12175,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (
-      activePath &&
-      !isSpecialView(activePath) &&
+      session.activePath &&
+      !isSpecialView(session.activePath) &&
       target &&
       !target.closest('.sb-home')
     ) {
@@ -12246,7 +12224,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (anchor.closest('.sb-editing') && !insideTable) return;
     if (insideTable && window.getSelection()?.toString().trim()) return;
     void linkController.handleLinkClick(anchor, e);
-    if (activeEditor && !activeEditor.el.contains(anchor)) {
+    if (session.activeEditor && !session.activeEditor.el.contains(anchor)) {
       closeOrCommitActiveEditor();
     }
   });
@@ -12270,7 +12248,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const entries: Array<{ el: HTMLElement; idx: number; rect: DOMRect }> = [];
     for (const el of candidateEls) {
       const idx = Number(el.dataset.blockIdx ?? '-1');
-      const block = renderedBlocks[idx];
+      const block = session.renderedBlocks[idx];
       if (!block || !isInlineCursorEditableBlock(block)) continue;
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
@@ -12287,7 +12265,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (insertDraft) discardInsertDraft();
     void openBlockEditor(
       picked.el,
-      renderedBlocks,
+      session.renderedBlocks,
       picked.idx,
       undefined,
       undefined,
@@ -12304,10 +12282,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target ||
       !target.isConnected ||
       !docEl.classList.contains('sb-doc-markdown') ||
-      !activePath ||
-      reviewMode ||
-      isRawDocMode ||
-      compareSession ||
+      !session.activePath ||
+      session.reviewMode ||
+      session.isRawDocMode ||
+      session.compareSession ||
       target.closest(
         '.sb-block, .sb-doc-top-accordions, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-home, .sb-floating-bar, .sb-move-menu, .sb-right-panel, button, a, input, textarea, select, summary'
       ) ||
@@ -12374,12 +12352,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     sel.removeAllRanges();
     sel.addRange(range);
     let editableEl = await ensureSelectionEditableEl();
-    if (!editableEl && activeEditor) {
+    if (!editableEl && session.activeEditor) {
       const cellEditable = anchor.closest('.sb-cell-editable') as HTMLElement | null;
-      if (cellEditable && activeEditor.el.contains(cellEditable)) {
+      if (cellEditable && session.activeEditor.el.contains(cellEditable)) {
         cellEditable.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
         editableEl =
-          (activeEditor.el.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
+          (session.activeEditor.el.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
           (cellEditable.getAttribute('contenteditable') === 'true' ? cellEditable : null);
       }
     }
@@ -12414,9 +12392,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const canShowHistory = Boolean(
       adapter.capabilities.gitHistory &&
         adapter.git?.getSelectionLog &&
-        activePath &&
-        activePath.toLowerCase().endsWith('.md') &&
-        notRepoPath !== activePath
+        session.activePath &&
+        session.activePath.toLowerCase().endsWith('.md') &&
+        notRepoPath !== session.activePath
     );
     const activeFormats = mode === 'selection' ? detectSelectionFormats(commonEl) : undefined;
     const inTableCell = Boolean(commonEl?.closest('td, th, .sb-cell-editable'));
@@ -12505,7 +12483,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!commonEl) return null;
 
     let editableEl = commonEl.closest('[contenteditable="true"]') as HTMLElement | null;
-    if (!editableEl && !activeEditor) {
+    if (!editableEl && !session.activeEditor) {
       let blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const blockId = blockEl?.dataset.blockId;
       const selectedStr = sel.toString();
@@ -12521,7 +12499,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             if (!blockEl) return null;
           }
         }
-        const blocks = parseSpecBlocks(currentText);
+        const blocks = parseSpecBlocks(session.currentText);
         const idx = blocks.findIndex((b) => b.id === blockId);
         const block = idx >= 0 ? blocks[idx] : null;
         if (
@@ -12576,20 +12554,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function closeActiveEditorInPlaceIfClean(): boolean {
-    if (!activeEditor || activeEditorDirty || !activeEditor.handle.detach) return false;
-    activeEditor.handle.detach();
-    editingBlockId = null;
-    activeEditor = null;
-    activeEditorDirty = false;
+    if (!session.activeEditor || session.activeEditorDirty || !session.activeEditor.handle.detach) return false;
+    session.activeEditor.handle.detach();
+    session.editingBlockId = null;
+    session.activeEditor = null;
+    session.activeEditorDirty = false;
     setEditingToolbar(false);
     updateSaveUi();
     return true;
   }
 
   function closeOrCommitActiveEditor(): void {
-    if (!activeEditor) return;
+    if (!session.activeEditor) return;
     if (!closeActiveEditorInPlaceIfClean()) {
-      activeEditor.handle.commit();
+      session.activeEditor.handle.commit();
     }
   }
 
@@ -12632,7 +12610,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blocks: SpecBlock[];
     slices: SelectedBlockSlice[];
   } | null {
-    if (isRawDocMode || !activePath) return null;
+    if (session.isRawDocMode || !session.activePath) return null;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !sel.toString().trim()) return null;
     const range = sel.getRangeAt(0);
@@ -12645,7 +12623,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ) {
       return null;
     }
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = parseSpecBlocks(session.currentText);
     const slices = getSelectedBlockSlices(docEl, blocks, range);
     if (slices.length === 0) return null;
     if (slices.some((s) => s.blockEl.classList.contains('sb-diff-block'))) return null;
@@ -12653,8 +12631,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function extendSelectionFromActiveEditor(dir: 'prev' | 'next'): boolean {
-    if (!activeEditor) return false;
-    const oldBlockEl = activeEditor.el;
+    if (!session.activeEditor) return false;
+    const oldBlockEl = session.activeEditor.el;
     const oldStartLine = Number(oldBlockEl.dataset.startLine || '0');
     const oldBlockId = oldBlockEl.dataset.blockId ?? '';
     const editable = oldBlockEl.querySelector('.sb-seamless-editable') as HTMLElement | null;
@@ -12665,7 +12643,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     closeOrCommitActiveEditor();
 
-    const refreshedBlocks = parseSpecBlocks(currentText);
+    const refreshedBlocks = parseSpecBlocks(session.currentText);
     const refreshedBlock =
       refreshedBlocks.find((b) => b.startLine === oldStartLine) ??
       refreshedBlocks.find((b) => b.id === oldBlockId);
@@ -12714,7 +12692,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       'end'
     );
     const result = replaceCrossBlockSelection(
-      currentText,
+      session.currentText,
       blocks,
       startBoundary,
       endBoundary,
@@ -12730,7 +12708,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
 
     if (result.openCaret) {
-      const refreshedBlocks = parseSpecBlocks(currentText);
+      const refreshedBlocks = parseSpecBlocks(session.currentText);
       let targetIdx = refreshedBlocks.findIndex((b) => b.startLine === result.openCaret!.blockStartLine);
       if (targetIdx < 0) {
         targetIdx = refreshedBlocks.findIndex(
@@ -12792,15 +12770,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     closeOrCommitActiveEditor();
 
-    const nextText = spliceMultipleBlocks(currentText, edits);
-    if (nextText === currentText) return false;
+    const nextText = spliceMultipleBlocks(session.currentText, edits);
+    if (nextText === session.currentText) return false;
 
     applyDocumentMutation(nextText);
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
 
-    const refreshedBlocks = parseSpecBlocks(currentText);
+    const refreshedBlocks = parseSpecBlocks(session.currentText);
     const newFirstBlock = refreshedBlocks.find((b) => b.startLine === firstStartLine);
     const newLastBlock = refreshedBlocks.find((b) => b.startLine === lastStartLine);
     const newFirstEl = newFirstBlock
@@ -12874,7 +12852,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function deleteAnchorBlock(): void {
     if (!actionBarAnchor.blockId) return;
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = parseSpecBlocks(session.currentText);
     const idx = blocks.findIndex((b) => b.id === actionBarAnchor.blockId);
     const block = idx >= 0 ? blocks[idx] : null;
     if (!block) return;
@@ -12903,11 +12881,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function applyCrossBlockConvert(kind: ConvertSyntaxKind): boolean {
-    if (!activePath) return false;
+    if (!session.activePath) return false;
     const info = getActiveDocSelection();
     if (!info || info.slices.length < 2) return false;
     const { sel, range, slices } = info;
-    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+    const eol = session.currentText.includes('\r\n') ? '\r\n' : '\n';
     const items: MultiBlockConvertItem[] = slices.map((slice) => ({
       block: slice.block,
       blockIdx: slice.blockIdx,
@@ -12919,8 +12897,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (edits.length === 0) return false;
 
     closeOrCommitActiveEditor();
-    const nextText = spliceMultipleBlocks(currentText, edits);
-    if (nextText === currentText) return false;
+    const nextText = spliceMultipleBlocks(session.currentText, edits);
+    if (nextText === session.currentText) return false;
 
     sel.removeAllRanges();
     applyDocumentMutation(nextText);
@@ -12992,7 +12970,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       );
     },
     onQuoteToChat: () => {
-      const blocks = parseSpecBlocks(currentText);
+      const blocks = parseSpecBlocks(session.currentText);
       const targetBlock = actionBarAnchor.blockId
         ? blocks.find((b) => b.id === actionBarAnchor.blockId) ?? null
         : pendingQuoteBlock;
@@ -13000,8 +12978,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     onShowHistory: () => {
       const getSelectionLog = adapter.git?.getSelectionLog;
-      if (!activePath || !getSelectionLog) return;
-      const blocks = parseSpecBlocks(currentText);
+      if (!session.activePath || !getSelectionLog) return;
+      const blocks = parseSpecBlocks(session.currentText);
       const blockIdx = actionBarAnchor.blockId
         ? blocks.findIndex((b) => b.id === actionBarAnchor.blockId)
         : -1;
@@ -13022,14 +13000,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         label = `Part history · Line ${startLine}`;
       }
       activeSelectionHistory = { startLine, endLine, label };
-      const path = activePath;
+      const path = session.activePath;
       if (!isRightPanelOpen()) setRightPanelOpen(true);
       panelHistoryOpen = true;
       setRightPanelTab('outline');
       void (async () => {
         const mod = historyPanelMod ?? (await loadHistoryPanel());
         const panel = await ensureHistoryPanelForActiveFile(false);
-        if (!panel || path !== activePath) return;
+        if (!panel || path !== session.activePath) return;
         panel.loadSelection(
           (skip) => getSelectionLog(path, { startLine, endLine, skip, limit: mod.HISTORY_PAGE_SIZE }),
           {
@@ -13046,9 +13024,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       actionBar.close();
     },
     onBookmark: () => {
-      if (!activePath) return;
+      if (!session.activePath) return;
       const selText = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() ?? '';
-      const blocks = parseSpecBlocks(currentText);
+      const blocks = parseSpecBlocks(session.currentText);
       const blockIdx = actionBarAnchor.blockId
         ? blocks.findIndex((b) => b.id === actionBarAnchor.blockId)
         : -1;
@@ -13071,14 +13049,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         anchor = { textHint: selText.slice(0, 80) };
         label = selText.slice(0, 60);
       }
-      const absPath = toAbsPath(workspaceRoot, activePath);
-      const existing = findBookmark(settings.bookmarks ?? [], absPath, anchor);
+      const absPath = toAbsPath(workspaceRoot, session.activePath);
+      const existing = findBookmark(session.settings.bookmarks ?? [], absPath, anchor);
       if (existing) {
         void adapter.copyToClipboard(clipboardText(existing), existing.label);
         flashStatus('Already bookmarked · copied path');
         return;
       }
-      const finalLabel = label || getFileBasename(activePath) || activePath;
+      const finalLabel = label || getFileBasename(session.activePath) || session.activePath;
       let created: Bookmark | null = null;
       updateBookmarkSettings((cur) => {
         const res = addBookmark(cur.bookmarks ?? [], {
@@ -13097,7 +13075,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     onEditBlock: () => {
       if (!actionBarAnchor.blockId) return;
-      const blocks = parseSpecBlocks(currentText);
+      const blocks = parseSpecBlocks(session.currentText);
       const idx = blocks.findIndex((b) => b.id === actionBarAnchor.blockId);
       const block = idx >= 0 ? blocks[idx] : null;
       const blockEl = docEl.querySelector(
@@ -13187,7 +13165,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateSelectionBar() {
-    if (isRawDocMode) {
+    if (session.isRawDocMode) {
       hideSelectionBar();
       return;
     }
@@ -13214,7 +13192,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = parseSpecBlocks(session.currentText);
     const blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
     const blockId = blockEl?.dataset.blockId;
     const block = blockId ? blocks.find((b) => b.id === blockId) : undefined;
@@ -13396,8 +13374,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   settingsPopEl.querySelectorAll('[data-fs]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const fs = (btn as HTMLElement).dataset.fs as UserSettings['fontSize'];
-      applySettings({ ...settings, fontSize: fs });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, fontSize: fs });
+      void adapter.saveSettings(session.settings);
       setSettingsOpen(false);
     });
   });
@@ -13406,8 +13384,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const raw = (btn as HTMLElement).dataset.fontOpt;
       const fontFamily: UserSettings['fontFamily'] =
         raw === 'geist' || raw === 'vscode' ? raw : 'inter';
-      applySettings({ ...settings, fontFamily });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, fontFamily });
+      void adapter.saveSettings(session.settings);
       setSettingsOpen(false);
     });
   });
@@ -13416,24 +13394,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const raw = (btn as HTMLElement).dataset.codeFontOpt;
       const codeFontFamily: UserSettings['codeFontFamily'] =
         raw === 'jetbrains' || raw === 'vscode' ? raw : 'open-mono';
-      applySettings({ ...settings, codeFontFamily });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, codeFontFamily });
+      void adapter.saveSettings(session.settings);
       setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const theme = (btn as HTMLElement).dataset.themeOpt as UserSettings['theme'];
-      applySettings({ ...settings, theme });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, theme });
+      void adapter.saveSettings(session.settings);
       renderDocument();
       setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      applySettings({ ...settings, autoHideBreadcrumbs: (btn as HTMLElement).dataset.crumbOpt === 'auto' });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, autoHideBreadcrumbs: (btn as HTMLElement).dataset.crumbOpt === 'auto' });
+      void adapter.saveSettings(session.settings);
       setSettingsOpen(false);
     });
   });
@@ -13444,17 +13422,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         setSettingsOpen(false);
         return;
       }
-      applySettings({ ...settings, outsideChangeHighlights: enabled });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, outsideChangeHighlights: enabled });
+      void adapter.saveSettings(session.settings);
       if (enabled) {
         changesStartRequested = true;
         scheduleChangesStart();
-        if (activePath && isMarkdownFile(activePath)) {
-          const path = activePath;
+        if (session.activePath && isMarkdownFile(session.activePath)) {
+          const path = session.activePath;
           void loadReviewedCopy(path).then((reviewed) => {
-            if (activePath !== path || !isOutsideChangeHighlightsEnabled()) return;
+            if (session.activePath !== path || !isOutsideChangeHighlightsEnabled()) return;
             hasReviewedCopy = reviewed !== null;
-            lastReviewedText = reviewed ?? currentText;
+            session.lastReviewedText = reviewed ?? session.currentText;
             recomputeDiffs();
             renderDocument();
           });
@@ -13462,8 +13440,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else {
         clearFlashTimer();
         hasReviewedCopy = false;
-        lastReviewedText = currentText;
-        if (!compareSession) {
+        session.lastReviewedText = session.currentText;
+        if (!session.compareSession) {
           recomputeDiffs();
           renderDocument();
         }
@@ -13474,16 +13452,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const enabled = (btn as HTMLElement).dataset.pinnedBmFlag === 'on';
-      applySettings({ ...settings, pinnedBookmarks: enabled });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, pinnedBookmarks: enabled });
+      void adapter.saveSettings(session.settings);
       setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextDiffMode = (btn as HTMLElement).dataset.diffOpt as DiffDisplayMode;
-      applySettings({ ...settings, diffMode: nextDiffMode });
-      void adapter.saveSettings(settings);
+      applySettings({ ...session.settings, diffMode: nextDiffMode });
+      void adapter.saveSettings(session.settings);
       if (diffMode === 'flash' && diffEntries.length > 0) scheduleFlashClear();
       else clearFlashTimer();
       setSettingsOpen(false);
@@ -13523,7 +13501,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     'click',
     (e) => {
       const box = (e.target as HTMLElement | null)?.closest('input.spec-task-check') as HTMLInputElement | null;
-      if (!box || reviewMode || isRawDocMode) return;
+      if (!box || session.reviewMode || session.isRawDocMode) return;
       e.stopPropagation();
       const blockEl = box.closest('.sb-block[data-block-id]') as HTMLElement | null;
       if (!blockEl) return;
@@ -13535,8 +13513,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const startLine = Number(blockEl.dataset.startLine || '0');
       const rel = Number(box.dataset.taskLine || '0');
       if (!startLine || !rel) return;
-      const nextText = toggleTaskAtLine(currentText, startLine + rel - 1);
-      if (nextText === currentText) return;
+      const nextText = toggleTaskAtLine(session.currentText, startLine + rel - 1);
+      if (nextText === session.currentText) return;
       applyDocumentMutation(nextText);
       recomputeDiffs();
       updateSaveUi();
@@ -13581,14 +13559,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   docEl.addEventListener('contextmenu', (e) => {
-    if (!activePath || isRawDocMode || reviewMode) return;
+    if (!session.activePath || session.isRawDocMode || session.reviewMode) return;
     const target = e.target as HTMLElement;
     // Raw text boxes and diagram frames keep the browser's own menu (copy / paste).
     if (target.closest('textarea, input, iframe, .sb-raw-textarea, .sb-code-edit-textarea')) return;
     const blockEl = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
     if (!blockEl || blockEl.classList.contains('sb-diff-block')) return;
     e.preventDefault();
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = parseSpecBlocks(session.currentText);
     const block = blocks.find((b) => b.id === blockEl.dataset.blockId);
     if (!block) return;
     pendingQuoteBlock = block;
@@ -13634,7 +13612,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     startLine: number,
     initialCell?: { row: number; col: number }
   ): void {
-    const refreshedBlocks = parseSpecBlocks(currentText);
+    const refreshedBlocks = parseSpecBlocks(session.currentText);
     const refreshedIdx = refreshedBlocks.findIndex((b) => b.startLine === startLine);
     const refreshedBlock = refreshedIdx >= 0 ? refreshedBlocks[refreshedIdx] : null;
     const refreshedEl = refreshedBlock
@@ -13718,19 +13696,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (
       e.button === 0 &&
       !e.shiftKey &&
-      activeEditor &&
-      activeEditor.el.contains(target) &&
-      activeEditor.el.dataset.blockType !== 'table' &&
+      session.activeEditor &&
+      session.activeEditor.el.contains(target) &&
+      session.activeEditor.el.dataset.blockType !== 'table' &&
       !target.closest(UI_CHROME_SELECTOR) &&
       !target.closest('button, input, textarea')
     ) {
-      const editable = activeEditor.el.querySelector('.sb-seamless-editable') as HTMLElement | null;
+      const editable = session.activeEditor.el.querySelector('.sb-seamless-editable') as HTMLElement | null;
       if (editable) {
         crossDragState = {
           kind: 'escape-editor',
-          blockEl: activeEditor.el,
-          blockId: activeEditor.el.dataset.blockId ?? '',
-          startLine: Number(activeEditor.el.dataset.startLine || '1'),
+          blockEl: session.activeEditor.el,
+          blockId: session.activeEditor.el.dataset.blockId ?? '',
+          startLine: Number(session.activeEditor.el.dataset.startLine || '1'),
           downX: e.clientX,
           downY: e.clientY,
           escaped: false,
@@ -13742,8 +13720,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (
-      activeEditor &&
-      !activeEditor.el.contains(target) &&
+      session.activeEditor &&
+      !session.activeEditor.el.contains(target) &&
       !editHostEl.contains(target) &&
       !target.closest('.sb-table-spotlight-toolbar') &&
       !target.closest('.sb-table-spotlight-close') &&
@@ -13777,9 +13755,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         !isInteractiveSkip &&
         docEl.contains(clickedBlock)
       ) {
-        const oldEditable = activeEditor.el.querySelector('.sb-seamless-editable') as HTMLElement | null;
-        const oldStartLine = Number(activeEditor.el.dataset.startLine || '1');
-        const oldBlockId = activeEditor.el.dataset.blockId ?? '';
+        const oldEditable = session.activeEditor.el.querySelector('.sb-seamless-editable') as HTMLElement | null;
+        const oldStartLine = Number(session.activeEditor.el.dataset.startLine || '1');
+        const oldBlockId = session.activeEditor.el.dataset.blockId ?? '';
         const sel = window.getSelection();
         const anchorCharOffset =
           oldEditable && sel && sel.rangeCount > 0 && oldEditable.contains(sel.anchorNode)
@@ -13789,7 +13767,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.preventDefault();
         closeOrCommitActiveEditor();
 
-        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedBlocks = parseSpecBlocks(session.currentText);
         const oldBlock =
           refreshedBlocks.find((b) => b.startLine === oldStartLine) ??
           refreshedBlocks.find((b) => b.id === oldBlockId);
@@ -13830,14 +13808,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
 
-      const oldEditedEndLine = Number(activeEditor.el.dataset.endLine || '0');
+      const oldEditedEndLine = Number(session.activeEditor.el.dataset.endLine || '0');
       const oldClickedStartLine = clickedBlock ? Number(clickedBlock.dataset.startLine || '0') : 0;
-      const beforeLineCount = currentText.split(/\r?\n/).length;
+      const beforeLineCount = session.currentText.split(/\r?\n/).length;
 
-      activeEditor.handle.commit();
+      session.activeEditor.handle.commit();
 
       if (nextBlockId && oldClickedStartLine > 0) {
-        const lineDelta = currentText.split(/\r?\n/).length - beforeLineCount;
+        const lineDelta = session.currentText.split(/\r?\n/).length - beforeLineCount;
         const targetStartLine =
           oldClickedStartLine > oldEditedEndLine
             ? oldClickedStartLine + lineDelta
@@ -13894,7 +13872,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const oldBlockId = crossDragState.blockId;
         closeOrCommitActiveEditor();
 
-        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedBlocks = parseSpecBlocks(session.currentText);
         const refreshedBlock =
           refreshedBlocks.find((b) => b.startLine === oldStartLine) ??
           refreshedBlocks.find((b) => b.id === oldBlockId);
@@ -13975,14 +13953,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   document.addEventListener('copy', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
-    if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode) return;
+    if (!docEl.classList.contains('sb-doc-markdown') || session.isRawDocMode) return;
     let md = '';
     if (docAllSelected) {
-      md = currentText;
+      md = session.currentText;
     } else {
       const info = getActiveDocSelection();
       if (!info) return;
-      md = extractSelectionMarkdown(currentText, info.slices, info.range, {
+      md = extractSelectionMarkdown(session.currentText, info.slices, info.range, {
         allBlocks: info.blocks,
         includeHidden: true,
       });
@@ -13991,22 +13969,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     e.preventDefault();
     if (e.clipboardData) {
       e.clipboardData.setData('text/plain', md);
-    } else if (activePath) {
-      void adapter.copyToClipboard(md, activePath);
+    } else if (session.activePath) {
+      void adapter.copyToClipboard(md, session.activePath);
     }
   });
 
   document.addEventListener('cut', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
-    if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode || compareSession) return;
+    if (!docEl.classList.contains('sb-doc-markdown') || session.isRawDocMode || session.compareSession) return;
     if (docAllSelected) {
-      if (!currentText) return;
+      if (!session.currentText) return;
       e.preventDefault();
       if (e.clipboardData) {
-        e.clipboardData.setData('text/plain', currentText);
-      } else if (activePath) {
-        void adapter.copyToClipboard(currentText, activePath);
+        e.clipboardData.setData('text/plain', session.currentText);
+      } else if (session.activePath) {
+        void adapter.copyToClipboard(session.currentText, session.activePath);
       }
       docAllSelected = false;
       closeOrCommitActiveEditor();
@@ -14021,7 +13999,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const info = getActiveDocSelection();
     if (!info) return;
     if (info.slices.length === 1 && !isRichTextBlockType(info.slices[0].block.type)) return;
-    const selectedMd = extractSelectionMarkdown(currentText, info.slices, info.range, {
+    const selectedMd = extractSelectionMarkdown(session.currentText, info.slices, info.range, {
       allBlocks: info.blocks,
       includeHidden: true,
     });
@@ -14029,8 +14007,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     e.preventDefault();
     if (e.clipboardData) {
       e.clipboardData.setData('text/plain', selectedMd);
-    } else if (activePath) {
-      void adapter.copyToClipboard(selectedMd, activePath);
+    } else if (session.activePath) {
+      void adapter.copyToClipboard(selectedMd, session.activePath);
     }
     applyCrossBlockReplace('');
   });
@@ -14038,13 +14016,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   document.addEventListener('paste', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
-    if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode || compareSession || !activePath) return;
+    if (!docEl.classList.contains('sb-doc-markdown') || session.isRawDocMode || session.compareSession || !session.activePath) return;
 
     const info = getActiveDocSelection();
     const canReplaceSelection = Boolean(
       info && (info.slices.length > 1 || isRichTextBlockType(info.slices[0].block.type))
     );
-    const isEmptyDoc = !currentText.trim();
+    const isEmptyDoc = !session.currentText.trim();
     if (!docAllSelected && !canReplaceSelection && !isEmptyDoc) return;
 
     const plainTextOnly = Date.now() <= docPlainTextPasteUntil;
@@ -14152,7 +14130,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const inEditor = Boolean(
         target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor, [role="dialog"], .sb-popover, .sb-move-menu')
       );
-      if (!inEditor && docEl.classList.contains('sb-doc-markdown') && !isRawDocMode && !compareSession) {
+      if (!inEditor && docEl.classList.contains('sb-doc-markdown') && !session.isRawDocMode && !session.compareSession) {
         const sel = window.getSelection();
         if (sel) {
           e.preventDefault();
@@ -14212,11 +14190,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       e.preventDefault();
       // With a selection: quick quote (or a note in review mode). Without one: start review mode.
       // Only the Exit button (or the toolbar Review button) leaves review mode.
-      if (reviewMode) {
+      if (session.reviewMode) {
         addReviewNoteFromSelection();
       } else if (window.getSelection()?.toString().trim()) {
         performQuote(null);
-      } else if (activePath) {
+      } else if (session.activePath) {
         setReviewMode(true);
       }
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {
@@ -14225,7 +14203,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target?.closest('input, textarea, [contenteditable="true"]')
       );
       const canFallbackHistory = Boolean(
-        activeEditor && !activeEditorDirty && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
+        session.activeEditor && !session.activeEditorDirty && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
       );
       if (!isEditingText || canFallbackHistory) {
         e.preventDefault();
@@ -14241,7 +14219,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const isEditingText = Boolean(
         target?.closest('input, textarea, [contenteditable="true"]')
       );
-      const canFallbackRedo = Boolean(activeEditor && !activeEditorDirty && docHistory.canRedo());
+      const canFallbackRedo = Boolean(session.activeEditor && !session.activeEditorDirty && docHistory.canRedo());
       if (!isEditingText || canFallbackRedo) {
         e.preventDefault();
         e.stopPropagation();
@@ -14320,7 +14298,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         narrowPanelMq?.matches &&
         narrowPanelOpen &&
         !rightPanelEl.hidden &&
-        !activeEditor &&
+        !session.activeEditor &&
         !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')
       ) {
         setRightPanelOpen(false);
@@ -14329,7 +14307,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.stopPropagation();
         return;
       }
-      if (compareSession && !activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) {
+      if (session.compareSession && !session.activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) {
         exitCompare();
         e.preventDefault();
       }
@@ -14365,7 +14343,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
 
       if (e.key === 'Backspace' || e.key === 'Delete') {
-        if (docAllSelected && !compareSession && !reviewMode) {
+        if (docAllSelected && !session.compareSession && !session.reviewMode) {
           docAllSelected = false;
           closeOrCommitActiveEditor();
           hideSelectionBar();
@@ -14377,8 +14355,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           e.preventDefault();
           e.stopPropagation();
         } else if (
-          !compareSession &&
-          !reviewMode &&
+          !session.compareSession &&
+          !session.reviewMode &&
           info.slices.length === 1 &&
           info.slices[0].block.type === 'table'
         ) {
@@ -14422,13 +14400,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     headingSlug?: string | null,
     opts?: { compareHead?: boolean; compareBaseText?: string; compareLabel?: string }
   ) {
-    if (nextPath !== activePath) {
+    if (nextPath !== session.activePath) {
       await loadFile(nextPath, headingSlug ?? null);
     } else {
-      if (!isDirty) {
+      if (!session.isDirty) {
         try {
           const fresh = await adapter.readFile(nextPath);
-          if (activePath === nextPath && !isDirty && fresh !== currentText) {
+          if (session.activePath === nextPath && !session.isDirty && fresh !== session.currentText) {
             applyDiskVersion(fresh);
           }
         } catch {
@@ -14439,13 +14417,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         scrollToHeadingSlug(headingSlug);
       }
     }
-    if (activePath !== nextPath) return;
+    if (session.activePath !== nextPath) return;
     if (typeof opts?.compareBaseText === 'string') {
       const label = opts.compareLabel || 'Before AI edit';
       ++compareSeq;
       settleActiveEditor();
       clearFlashTimer();
-      compareSession = {
+      session.compareSession = {
         hash: 'chat-snapshot',
         shortHash: 'AI edit',
         label,
@@ -14455,8 +14433,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       };
       jumpPill.setMode('compare');
       jumpPill.setCompareInfo({
-        shortHash: compareSession.shortHash,
-        label: compareSession.label,
+        shortHash: session.compareSession.shortHash,
+        label: session.compareSession.label,
       });
       jumpPill.setLeftOffset(bottomLeftOffset());
       changes?.setSuspended(true);
@@ -14481,14 +14459,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } catch {
         // Fall back to empty baseline when the file has no committed version yet.
       }
-      if (activePath !== nextPath) return;
+      if (session.activePath !== nextPath) return;
       await enterCompare(headCommit, { prevCommit: null, isSinceHead: true });
     }
   }
 
   /** The open file was renamed or moved: unsaved text goes along instead of being saved to the old path. */
   function followMovedFile(nextPath: string, headingSlug?: string | null) {
-    if (activeEditor) activeEditor.handle.commit();
+    if (session.activeEditor) session.activeEditor.handle.commit();
     flushPendingLiveSync();
     const state = captureViewState();
     if (state.dirty) {
@@ -14499,7 +14477,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   adapter.onSwitchFile?.((nextPath, headingSlug, opts) => {
-    if (nextPath && opts?.movedFrom && opts.movedFrom === activePath) {
+    if (nextPath && opts?.movedFrom && opts.movedFrom === session.activePath) {
       followMovedFile(nextPath, headingSlug);
       return;
     }
@@ -14507,7 +14485,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void openFileWithCompareHead(nextPath, headingSlug, opts);
       return;
     }
-    if (nextPath && nextPath !== activePath) {
+    if (nextPath && nextPath !== session.activePath) {
       void loadFile(nextPath, headingSlug);
     } else if (headingSlug) {
       scrollToHeadingSlug(headingSlug);
@@ -14516,15 +14494,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   adapter.onThemeChanged?.((theme) => {
     ideTheme = theme;
-    applySettings({ ...settings, ideTheme: theme });
-    if (isMermaidFile(activePath)) {
+    applySettings({ ...session.settings, ideTheme: theme });
+    if (isMermaidFile(session.activePath)) {
       const effectiveTheme = resolveEffectiveTheme();
-      diagramHandles.forEach((h) => {
+      session.diagramHandles.forEach((h) => {
         const iframe = h.getIframe();
         if (iframe?.contentWindow) {
           iframe.contentWindow.postMessage({ type: 'set-theme', theme: effectiveTheme }, '*');
         } else {
-          h.updateContent(currentText);
+          h.updateContent(session.currentText);
         }
       });
       return;
@@ -14554,7 +14532,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void fileBrowser.reload();
   });
   adapter.onExpandedDirsChanged?.((dirs) => {
-    settings = { ...settings, expandedDirs: dirs };
+    session.settings = { ...session.settings, expandedDirs: dirs };
     if (fileBrowser.setExpandedDirs(dirs)) {
       fileBrowser.render();
     }
@@ -14568,55 +14546,55 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   adapter.onSettingsChanged?.((next) => {
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
-    settings = {
-      ...settings,
-      fontSize: next.fontSize ?? settings.fontSize,
-      fontFamily: next.fontFamily ?? settings.fontFamily,
-      codeFontFamily: next.codeFontFamily ?? settings.codeFontFamily,
-      theme: next.theme ?? settings.theme,
-      diffMode: next.diffMode ?? settings.diffMode,
-      outsideChangeHighlights: next.outsideChangeHighlights ?? settings.outsideChangeHighlights,
-      pinnedBookmarks: next.pinnedBookmarks ?? settings.pinnedBookmarks,
-      bookmarks: next.bookmarks ?? settings.bookmarks,
-      bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
-      recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
-      recentFiles: next.recentFiles ?? settings.recentFiles,
-      searchScope: next.searchScope ?? settings.searchScope,
-      bookmarksOpen: next.bookmarksOpen ?? settings.bookmarksOpen,
-      bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
-      collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
-      rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
-      rightPanelWidth: next.rightPanelWidth ?? settings.rightPanelWidth,
-      rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
-      specsOpen: next.specsOpen ?? settings.specsOpen,
-      specsHeight: next.specsHeight ?? settings.specsHeight,
-      specFolders: next.specFolders ?? settings.specFolders,
-      specStatuses: next.specStatuses ?? settings.specStatuses,
-      specSort: next.specSort ?? settings.specSort,
-      specView: next.specView ?? settings.specView,
-      specScope: next.specScope ?? settings.specScope,
+    session.settings = {
+      ...session.settings,
+      fontSize: next.fontSize ?? session.settings.fontSize,
+      fontFamily: next.fontFamily ?? session.settings.fontFamily,
+      codeFontFamily: next.codeFontFamily ?? session.settings.codeFontFamily,
+      theme: next.theme ?? session.settings.theme,
+      diffMode: next.diffMode ?? session.settings.diffMode,
+      outsideChangeHighlights: next.outsideChangeHighlights ?? session.settings.outsideChangeHighlights,
+      pinnedBookmarks: next.pinnedBookmarks ?? session.settings.pinnedBookmarks,
+      bookmarks: next.bookmarks ?? session.settings.bookmarks,
+      bookmarkFolders: next.bookmarkFolders ?? session.settings.bookmarkFolders,
+      recentBookmarks: next.recentBookmarks ?? session.settings.recentBookmarks,
+      recentFiles: next.recentFiles ?? session.settings.recentFiles,
+      searchScope: next.searchScope ?? session.settings.searchScope,
+      bookmarksOpen: next.bookmarksOpen ?? session.settings.bookmarksOpen,
+      bookmarksHeight: next.bookmarksHeight ?? session.settings.bookmarksHeight,
+      collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? session.settings.collapsedBookmarkFolders,
+      rightPanelCollapsed: next.rightPanelCollapsed ?? session.settings.rightPanelCollapsed,
+      rightPanelWidth: next.rightPanelWidth ?? session.settings.rightPanelWidth,
+      rightPanelTab: next.rightPanelTab ?? session.settings.rightPanelTab,
+      specsOpen: next.specsOpen ?? session.settings.specsOpen,
+      specsHeight: next.specsHeight ?? session.settings.specsHeight,
+      specFolders: next.specFolders ?? session.settings.specFolders,
+      specStatuses: next.specStatuses ?? session.settings.specStatuses,
+      specSort: next.specSort ?? session.settings.specSort,
+      specView: next.specView ?? session.settings.specView,
+      specScope: next.specScope ?? session.settings.specScope,
     };
-    fileBrowser.setSpecState?.(settings);
-    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    fileBrowser.setSpecState?.(session.settings);
+    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
     scheduleStickyUpdate();
     void refreshSpecs();
-    applyRootTheme(rootEl, settings, ideTheme);
+    applyRootTheme(rootEl, session.settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === session.settings.fontSize))
     );
     settingsPopEl.querySelectorAll('[data-font-opt]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (settings.fontFamily ?? 'inter')))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (session.settings.fontFamily ?? 'inter')))
     );
     settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((b) =>
       b.setAttribute(
         'aria-pressed',
-        String((b as HTMLElement).dataset.codeFontOpt === (settings.codeFontFamily ?? 'open-mono'))
+        String((b as HTMLElement).dataset.codeFontOpt === (session.settings.codeFontFamily ?? 'open-mono'))
       )
     );
     settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (session.settings.theme ?? 'auto')))
     );
-    diffMode = settings.diffMode ?? 'sticky';
+    diffMode = session.settings.diffMode ?? 'sticky';
     const nextDiffEnabled = isOutsideChangeHighlightsEnabled();
     settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((b) =>
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.diffFlag === 'on') === nextDiffEnabled))
@@ -14626,7 +14604,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
     );
-    const nextPinnedBmEnabled = Boolean(settings.pinnedBookmarks);
+    const nextPinnedBmEnabled = Boolean(session.settings.pinnedBookmarks);
     settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((b) =>
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.pinnedBmFlag === 'on') === nextPinnedBmEnabled))
     );
@@ -14634,43 +14612,43 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (prevDiffEnabled && !nextDiffEnabled) {
       clearFlashTimer();
       hasReviewedCopy = false;
-      lastReviewedText = currentText;
-      if (!compareSession) {
+      session.lastReviewedText = session.currentText;
+      if (!session.compareSession) {
         recomputeDiffs();
         renderDocument();
       }
     } else if (!prevDiffEnabled && nextDiffEnabled) {
       changesStartRequested = true;
       scheduleChangesStart();
-      if (activePath && isMarkdownFile(activePath)) {
-        const path = activePath;
+      if (session.activePath && isMarkdownFile(session.activePath)) {
+        const path = session.activePath;
         void loadReviewedCopy(path).then((reviewed) => {
-          if (activePath !== path || !isOutsideChangeHighlightsEnabled()) return;
+          if (session.activePath !== path || !isOutsideChangeHighlightsEnabled()) return;
           hasReviewedCopy = reviewed !== null;
-          lastReviewedText = reviewed ?? currentText;
+          session.lastReviewedText = reviewed ?? session.currentText;
           recomputeDiffs();
           renderDocument();
         });
       }
     }
     fileBrowser.setBookmarksState({
-      open: settings.bookmarksOpen,
-      height: settings.bookmarksHeight,
-      collapsedFolderIds: settings.collapsedBookmarkFolders,
+      open: session.settings.bookmarksOpen,
+      height: session.settings.bookmarksHeight,
+      collapsedFolderIds: session.settings.collapsedBookmarkFolders,
     });
     fileBrowser.setPinnedBookmarksMode?.(nextPinnedBmEnabled);
     refreshBookmarksUi();
     // Another tab opened or closed the side panel: this one follows.
-    if (typeof settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = settings.rightPanelCollapsed;
-    if (typeof settings.rightPanelWidth === 'number' && Number.isFinite(settings.rightPanelWidth)) rightPanelWidth = settings.rightPanelWidth;
-    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') rightPanelTab = settings.rightPanelTab;
+    if (typeof session.settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = session.settings.rightPanelCollapsed;
+    if (typeof session.settings.rightPanelWidth === 'number' && Number.isFinite(session.settings.rightPanelWidth)) rightPanelWidth = session.settings.rightPanelWidth;
+    if (session.settings.rightPanelTab === 'outline' || session.settings.rightPanelTab === 'comments') rightPanelTab = session.settings.rightPanelTab;
     applyRightPanelLayout();
   });
 
   changes = createChangesController(adapter, rootEl, {
     activeFile: () =>
-      activePath && reviewedCopyPath === activePath
-        ? { path: activePath, reviewed: hasReviewedCopy ? lastReviewedText : null, current: currentText }
+      session.activePath && reviewedCopyPath === session.activePath
+        ? { path: session.activePath, reviewed: hasReviewedCopy ? session.lastReviewedText : null, current: session.currentText }
         : null,
     openFile: (path) => loadFile(path),
     jumpTo: (entryId) => {
@@ -14679,8 +14657,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       scrollDiffTargetIntoView(target);
     },
     acceptInPage: (entryId) => {
-      lastReviewedText = entryId ? acceptBlockDiff(lastReviewedText, currentText, entryId) : currentText;
-      if (!entryId || lastReviewedText === currentText) hasReviewedCopy = true;
+      session.lastReviewedText = entryId ? acceptBlockDiff(session.lastReviewedText, session.currentText, entryId) : session.currentText;
+      if (!entryId || session.lastReviewedText === session.currentText) hasReviewedCopy = true;
       recomputeDiffs();
       renderDocument();
     },
@@ -14744,9 +14722,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     headingCache.clear();
     if (hostFileList && document.visibilityState === 'hidden') {
       workspaceTree = [];
-      knownFiles = [];
+      session.knownFiles = [];
       knownFolders = [];
-      knownPaths = new Set(['']);
+      session.knownPaths = new Set(['']);
       lazyDirCache.clear();
       treeStale = true;
     }
@@ -14788,8 +14766,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   window.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
   adapter.onTrimMemory?.(hibernateCleanDiagrams);
   adapter.onUnloadRequest?.(() => {
-    const isFile = Boolean(activePath) && activePath !== BOARD_VIEW_PATH;
-    if (!isFile || !viewStateReady || hasUnsavedEdits() || activeEditor || reviewMode || compareSession) return false;
+    const isFile = Boolean(session.activePath) && session.activePath !== BOARD_VIEW_PATH;
+    if (!isFile || !viewStateReady || hasUnsavedEdits() || session.activeEditor || session.reviewMode || session.compareSession) return false;
     flushReviewedCopySave();
     void flushUndoHistorySave();
     flushViewState();
@@ -14840,13 +14818,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // The reviewed copy of the open file changed (accepted in another tab, or links updated after a
   // move): compare against it. The file is re-read with it, so a link update never shows as a change.
   adapter.onReviewedCopyChanged?.((relPath) => {
-    if (!isOutsideChangeHighlightsEnabled() || relPath !== activePath || reviewedCopyPath !== activePath) return;
+    if (!isOutsideChangeHighlightsEnabled() || relPath !== session.activePath || reviewedCopyPath !== session.activePath) return;
     void Promise.all([loadReviewedCopy(relPath), adapter.readFile(relPath)]).then(([reviewed, disk]) => {
-      if (relPath !== activePath || reviewed === null || isDirty || editingBlockId || activeEditorDirty) return;
+      if (relPath !== session.activePath || reviewed === null || session.isDirty || session.editingBlockId || session.activeEditorDirty) return;
       hasReviewedCopy = true;
-      if (reviewed === lastReviewedText && disk === currentText) return;
-      lastReviewedText = reviewed;
-      if (disk !== currentText) applyDiskVersion(disk);
+      if (reviewed === session.lastReviewedText && disk === session.currentText) return;
+      session.lastReviewedText = reviewed;
+      if (disk !== session.currentText) applyDiskVersion(disk);
       else {
         recomputeDiffs();
         renderDocument();
@@ -14855,27 +14833,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   function handleExternalChange(evt: ExternalChangeEvent) {
-    if (evt.path !== activePath) return;
-    if (isBinaryOrReferencePreview(activePath)) {
-      void loadFile(activePath, undefined, { recordHistory: false });
+    if (evt.path !== session.activePath) return;
+    if (isBinaryOrReferencePreview(session.activePath)) {
+      void loadFile(session.activePath, undefined, { recordHistory: false });
       return;
     }
-    if (isPlainTextFile(activePath)) {
-      if (!isDirty && evt.content !== savedText) {
+    if (isPlainTextFile(session.activePath)) {
+      if (!session.isDirty && evt.content !== session.savedText) {
         applyDiskVersion(evt.content);
-        void refreshCodeBaseline(activePath);
+        void refreshCodeBaseline(session.activePath);
         return;
       }
       // Never reload over unsaved edits: ask first. Disk text we already have (e.g. our own save) needs no question.
-      const known = evt.content === savedText || evt.content === currentText;
+      const known = evt.content === session.savedText || evt.content === session.currentText;
       pendingExternal = known ? null : evt.content;
       renderNotices();
       return;
     }
-    if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {
-      if (evt.content === savedText) return; // echo of our own save
-      if (getFileExtension(activePath) === '.html' && isUltimateDiagramHtml(evt.content) === Boolean(activeHtmlPage)) {
-        void loadFile(activePath, undefined, { recordHistory: false }); // page became a diagram or back
+    if (isMermaidFile(session.activePath) || getFileExtension(session.activePath) === '.html') {
+      if (evt.content === session.savedText) return; // echo of our own save
+      if (getFileExtension(session.activePath) === '.html' && isUltimateDiagramHtml(evt.content) === Boolean(session.activeHtmlPage)) {
+        void loadFile(session.activePath, undefined, { recordHistory: false }); // page became a diagram or back
         return;
       }
       if (dirtyDiagramHandles().length > 0) {
@@ -14887,12 +14865,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     // A clean open block editor (clicked while reading) has no unsaved edits; let applyDiskVersion close and reload it.
-    if (!isDirty && !activeEditorDirty) {
+    if (!session.isDirty && !session.activeEditorDirty) {
       applyDiskVersion(evt.content, evt.htmlDiagrams);
       return;
     }
     // Same text as our buffer (e.g. the echo of our own save): nothing to protect.
-    if (evt.content === currentText || evt.content === savedText) {
+    if (evt.content === session.currentText || evt.content === session.savedText) {
       pendingExternal = null;
       renderNotices();
       return;
@@ -14906,14 +14884,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let resyncSeq = 0;
   /** Re-reads the open file on tab focus or after startup in case a watcher event was missed. */
   async function resyncActiveFileFromDisk() {
-    const path = activePath;
+    const path = session.activePath;
     if (!path || isSpecialView(path) || isBinaryOrReferencePreview(path)) return;
     const seq = ++resyncSeq;
     const loadSeq = activeLoadSeq;
     try {
       const disk = await adapter.readFile(path);
-      if (seq !== resyncSeq || loadSeq !== activeLoadSeq || path !== activePath) return;
-      if (disk === savedText) return;
+      if (seq !== resyncSeq || loadSeq !== activeLoadSeq || path !== session.activePath) return;
+      if (disk === session.savedText) return;
       let nextDiagrams: Record<string, string> | undefined;
       if (isMarkdownFile(path)) {
         const diagramPaths = parseSpecBlocks(disk)
@@ -14921,7 +14899,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           .map((b) => b.diagramPath as string);
         if (diagramPaths.length > 0) {
           nextDiagrams = await adapter.readHtmlDiagrams(path, diagramPaths).catch(() => undefined);
-          if (seq !== resyncSeq || loadSeq !== activeLoadSeq || path !== activePath) return;
+          if (seq !== resyncSeq || loadSeq !== activeLoadSeq || path !== session.activePath) return;
         }
       }
       handleExternalChange({
@@ -14968,23 +14946,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // ── Tab state (see viewState.ts) ──────────────────────────────────────────
 
   function captureViewState(): ViewState {
-    const anchor = activePath && !isRawDocMode
+    const anchor = session.activePath && !session.isRawDocMode
       ? captureScrollAnchor(collectVisibleBlockRects(docEl), window.innerHeight)
       : null;
-    const reviewInSync = lastReviewedText === currentText;
+    const reviewInSync = session.lastReviewedText === session.currentText;
     return buildViewState({
-      path: activePath,
+      path: session.activePath,
       heading: pendingHeadingSlug,
-      isDirty,
-      currentText,
-      savedText,
+      isDirty: session.isDirty,
+      currentText: session.currentText,
+      savedText: session.savedText,
       reviewInSync,
-      reviewedText: reviewInSync ? undefined : lastReviewedText,
-      review: { active: reviewMode, notes: reviewNotes, snipSeq: reviewSnipSeq },
+      reviewedText: reviewInSync ? undefined : session.lastReviewedText,
+      review: { active: session.reviewMode, notes: reviewNotes, snipSeq: reviewSnipSeq },
       scroll: anchor ? { blockId: anchor.id, offset: anchor.offsetTop, y: window.scrollY } : null,
       collapsed: collapsedHeadings,
       details: toggledDetails,
-      raw: isRawDocMode,
+      raw: session.isRawDocMode,
     });
   }
 
@@ -15019,7 +14997,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function flushViewState() {
     if (!adapter.saveViewState || !viewStateReady) return;
     if (viewStateTimer) clearTimeout(viewStateTimer);
-    if (activeEditor && activeEditorDirty) activeEditor.handle.commit();
+    if (session.activeEditor && session.activeEditorDirty) session.activeEditor.handle.commit();
     writeViewState();
   }
 
@@ -15030,7 +15008,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     loadSeq: number
   ) {
     const apply = () => {
-      if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+      if (loadSeq !== activeLoadSeq || session.activePath !== relPath) return;
       const el = docEl.querySelector<HTMLElement>(`.sb-block[data-block-id="${CSS.escape(saved.blockId)}"]`);
       if (!el || el.classList.contains('sb-section-hidden')) {
         window.scrollTo(0, saved.y);
@@ -15045,11 +15023,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   adapter.onAccessHistoryChanged?.((next) => {
     accessHistory = next;
-    if (!activePath && activeHomePage) {
+    if (!session.activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
-    if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
-      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    if (session.activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths: session.knownPaths });
     }
   });
 
@@ -15075,7 +15053,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       initialReviewedCopy = boot.initialReviewedCopy;
       // This tab took the place of one that showed the board: Back returns to it.
       if (boot.backBoard) navHistory.push(BOARD_VIEW_PATH, boot.backBoard);
-      canSendToChat = Boolean(adapter.sendToChat && boot.canSendToChat);
+      session.canSendToChat = Boolean(adapter.sendToChat && boot.canSendToChat);
     } else {
       [loadedSettings, root, loadedHistory] = await Promise.all([
         adapter.getSettings(),
@@ -15127,7 +15105,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             : undefined,
       });
     }
-    if (saved?.review && !reviewMode) setReviewMode(true, saved.review);
+    if (saved?.review && !session.reviewMode) setReviewMode(true, saved.review);
     changes?.layout();
     changesStartRequested = true;
     scheduleChangesStart();
