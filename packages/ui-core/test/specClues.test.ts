@@ -202,3 +202,16 @@ test('finding clues in 5,000 files takes little time', () => {
   console.log(`findClues over 5,000 files: ${ms.toFixed(1)} ms`);
   assert.ok(ms < 500, `${ms} ms`);
 });
+
+test('story folders are listed as their common folder in Change levels', () => {
+  const { items, weak, parsed } = detect({
+    'work/published/US-1-a/US-1-a.md': '---\nid: US-1\nstatus: Done\n---\n# A\n',
+    'work/published/US-2-b/US-2-b.md': '---\nid: US-2\nstatus: Done\n---\n# B\n',
+  });
+  assert.equal(items.length, 2);
+  const rows = levelRows(parsed, weak, items, {}, '', true);
+  assert.deepEqual(rows.map((row) => [row.folder, row.files]), [['work/published', 2]]);
+  // The level that the row gives reaches both stories.
+  const texts = Object.fromEntries(parsed.map((file) => [file.path, file.text]));
+  assert.deepEqual(detect(texts, { levels: { 'work/published': 'feature' } }).items.map((item) => item.level), ['feature', 'feature']);
+});

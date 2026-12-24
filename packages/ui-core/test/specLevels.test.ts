@@ -17,8 +17,11 @@ class Node {
   type = '';
   placeholder = '';
   hidden = false;
+  disabled = false;
+  title = '';
+  innerHTML = '';
   tabIndex = 0;
-  style = { position: '' };
+  style = { position: '', paddingLeft: '' };
   tag: string;
   ownerDocument: Doc;
   constructor(tag: string, ownerDocument: Doc) {
@@ -165,4 +168,25 @@ test('a set-up with nothing chosen cannot be saved', async () => {
   w.pick(0, 'epic');
   w.ok.fire('click');
   assert.deepEqual(await w.answer, { choices: { notes: 'epic' }, found: 1 });
+});
+
+test('folders are a tree: short names, joined empty steps, arrows, and a filter that keeps the way', async () => {
+  const w = await open([row('specs/epics', { guess: 'epic' }), row('specs/stories/draft'), row('specs/stories/done')], 'change');
+  const items = () => w.host.all().filter((node) => /^sb-levels-(row|group)$/.test(node.className));
+  const names = () => items().filter((node) => !node.hidden).map((node) => node.all().find((one) => one.className === 'sb-levels-folder')!.textContent);
+  assert.deepEqual(names(), ['specs', 'epics', 'stories', 'done', 'draft']);
+  const arrow = items()[2].all().find((node) => node.className === 'sb-levels-arrow')!;
+  arrow.fire('click');
+  assert.deepEqual(names(), ['specs', 'epics', 'stories']);
+  assert.equal(arrow.getAttribute('aria-expanded'), 'false');
+  w.cancel.fire('click');
+
+  const many = await open([...Array.from({ length: 20 }, (_, i) => row(`docs/n${i}`, { guess: null })), row('a/b/c/story')], 'setup');
+  const filter = many.host.all().find((node) => node.className === 'sb-levels-filter')!;
+  const shown = () => many.host.all().filter((node) => /^sb-levels-(row|group)$/.test(node.className) && !node.hidden);
+  assert.equal(shown().length, 2, 'only the likely folder and the closed one');
+  filter.value = 'n19';
+  filter.fire('input');
+  assert.equal(shown().length, 2, 'the match below its parent');
+  many.cancel.fire('click');
 });

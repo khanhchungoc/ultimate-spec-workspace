@@ -1,6 +1,7 @@
 /** The window that asks which folders hold initiatives, epics, features or stories. */
 import { levelTally, type LevelChoice, type LevelChoices, type LevelRow } from '../specClues.ts';
 import type { SpecItem } from '../specBoard.ts';
+import { iconSvg } from './icons.ts';
 
 /**
  * `ask` is for folders with weak clues. `setup` is for folders without any. `change` shows the saved choices,
@@ -35,6 +36,47 @@ const WAIT = 200;
 /** More folders than this get a name filter. */
 const FILTER_FROM = 16;
 
+interface Folder {
+  path: string;
+  /** The part of the path below the folder above. Folders with nothing to ask and one subfolder are joined with it. */
+  name: string;
+  depth: number;
+  row: LevelRow | null;
+  above: Folder | null;
+  below: Folder[];
+}
+
+/** The rows with the folders above them, in the order of a file tree. The top-level files come last. */
+function folderTree(rows: readonly LevelRow[]): Folder[] {
+  const make = (path: string, row: LevelRow | null): Folder => ({ path, name: '', depth: 0, row, above: null, below: [] });
+  const root = make('', null);
+  const byPath = new Map<string, Folder>([['', root]]);
+  const at = (path: string): Folder => {
+    let folder = byPath.get(path);
+    if (!folder) {
+      byPath.set(path, (folder = make(path, null)));
+      at(path.slice(0, Math.max(0, path.lastIndexOf('/')))).below.push(folder);
+    }
+    return folder;
+  };
+  for (const row of rows) if (row.folder) at(row.folder).row = row;
+  const out: Folder[] = [];
+  const add = (folder: Folder, above: Folder | null): void => {
+    while (!folder.row && folder.below.length === 1) folder = folder.below[0];
+    folder.above = above;
+    folder.depth = above ? above.depth + 1 : 0;
+    folder.name = above ? folder.path.slice(above.path.length + 1) : folder.path;
+    out.push(folder);
+    addAll(folder, folder);
+  };
+  const addAll = (folder: Folder, above: Folder | null): void =>
+    folder.below.sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true })).forEach((one) => add(one, above));
+  addAll(root, null);
+  const top = rows.find((row) => !row.folder);
+  if (top) out.push({ ...make('', top), name: TOP });
+  return out;
+}
+
 let dialogCount = 0;
 let closeCurrent: (() => void) | null = null;
 
@@ -68,14 +110,36 @@ export function showSpecLevels(container: HTMLElement, req: SpecLevelsRequest): 
   const message = make('p', 'sb-dialog-message', req.rows.length ? 'What does each folder hold?' : 'There are no folders to set up.');
   const list = make('ul', 'sb-levels-list');
 
-  const selects = req.rows.map((row, i) => {
-    const item = make('li', 'sb-levels-row');
+  const folders = folderTree(req.rows);
+  /** Open folders. A long list starts with only the way to the folders that hold specs. */
+  const open = new Set<Folder>();
+  for (const folder of folders) {
+    if (req.rows.length >= FILTER_FROM && !folder.row?.guess && !folder.row?.saved) continue;
+    for (let up = folder.above; up; up = up.above) open.add(up);
+  }
+  const entries = folders.map((folder, i) => {
+    const { row, name, path } = folder;
+    const item = make('li', row ? 'sb-levels-row' : 'sb-levels-group');
+    item.style.paddingLeft = `calc(${folder.depth} * var(--space-16))`;
+    const arrow = folder.below.length > 0 ? make('button', 'sb-levels-arrow') : null;
+    if (arrow) {
+      arrow.type = 'button';
+      arrow.setAttribute('aria-label', `Folders in ${path}`);
+      arrow.addEventListener('click', () => {
+        if (!open.delete(folder)) open.add(folder);
+        showRows();
+      });
+    }
     const about = make('div', 'sb-levels-about');
     about.id = `${uid}-row-${i}`;
     about.append(
-      make('div', 'sb-levels-folder', row.folder || TOP),
-      make('div', 'sb-dialog-hint', `${row.files} ${row.files === 1 ? 'file' : 'files'}: ${row.examples.join(', ')}`)
+      make('div', 'sb-levels-folder', name),
+      ...(row ? [make('div', 'sb-dialog-hint', `${row.files} ${row.files === 1 ? 'file' : 'files'}${row.examples.length ? `: ${row.examples.join(', ')}` : ''}`)] : [])
     );
+    about.title = [path, ...(row?.examples ?? [])].filter(Boolean).join('\n');
+    item.append(arrow ?? make('span', 'sb-levels-arrow'), about);
+    list.appendChild(item);
+    if (!row) return { folder, item, arrow, select: null };
     const select = make('select', 'sb-levels-select');
     select.setAttribute('aria-label', `Level for ${row.folder || TOP}`);
     select.setAttribute('aria-describedby', about.id);
@@ -94,21 +158,38 @@ export function showSpecLevels(container: HTMLElement, req: SpecLevelsRequest): 
       select.appendChild(option);
     }
     select.value = change ? (row.saved ?? 'auto') : (row.saved ?? row.guess ?? (unknown ? 'auto' : 'story'));
-    item.append(about, select);
-    list.appendChild(item);
-    return { folder: row.folder, item, select };
+    item.append(select);
+    return { folder, item, arrow, select };
   });
+  const selects = entries.flatMap(({ folder, select }) => (select ? [{ folder: folder.path, select }] : []));
 
   const filter = req.rows.length >= FILTER_FROM ? make('input', 'sb-levels-filter') : null;
   if (filter) {
     filter.type = 'search';
     filter.placeholder = 'Filter folders';
     filter.setAttribute('aria-label', 'Filter folders');
-    filter.addEventListener('input', () => {
-      const text = filter.value.trim().toLowerCase();
-      for (const row of selects) row.item.hidden = !(row.folder || TOP).toLowerCase().includes(text);
-    });
+    filter.addEventListener('input', () => showRows());
   }
+
+  /** The filter shows each match with the folders above it. Without it, closed folders hide what is below. */
+  function showRows(): void {
+    const text = filter?.value.trim().toLowerCase() ?? '';
+    const found = new Set<Folder>();
+    for (const folder of text ? folders : []) {
+      if (!folder.row || !(folder.path || TOP).toLowerCase().includes(text)) continue;
+      for (let up: Folder | null = folder; up; up = up.above) found.add(up);
+    }
+    const isShown = ({ above }: Folder): boolean => !above || (open.has(above) && isShown(above));
+    for (const { folder, item, arrow } of entries) {
+      item.hidden = text ? !found.has(folder) : !isShown(folder);
+      if (!arrow) continue;
+      const isOpen = text ? folder.below.some((one) => found.has(one)) : open.has(folder);
+      arrow.disabled = text !== '';
+      arrow.setAttribute('aria-expanded', String(isOpen));
+      arrow.innerHTML = iconSvg(isOpen ? 'chevron-down' : 'chevron-right', 14);
+    }
+  }
+  showRows();
 
   const status = make('p', 'sb-levels-count');
   status.id = `${uid}-count`;
@@ -206,14 +287,14 @@ export function showSpecLevels(container: HTMLElement, req: SpecLevelsRequest): 
       if (e.key === 'Escape') {
         e.preventDefault();
         cancel();
-      } else if (e.key === 'Enter' && e.target !== cancelBtn) {
+      } else if (e.key === 'Enter' && e.target !== cancelBtn && !entries.some(({ arrow }) => arrow && arrow === e.target)) {
         e.preventDefault();
         if (e.target !== filter) void submit();
       } else if (e.key === 'Tab') {
         e.preventDefault();
         const stops: HTMLElement[] = [
           ...(filter ? [filter] : []),
-          ...selects.flatMap((row) => (row.item.hidden ? [] : [row.select])),
+          ...entries.flatMap(({ item, arrow, select }) => (item.hidden ? [] : [arrow?.disabled ? null : arrow, select].filter((el) => el !== null))),
           cancelBtn,
           okBtn,
         ];

@@ -69,6 +69,7 @@ export function attachPaneResize(
   bar.addEventListener('pointercancel', (e) => stop(e.pointerId));
   bar.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (opts.enabled?.() === false) return;
     const avail = opts.available();
     if (avail <= 0) return;
     e.preventDefault();
