@@ -11,6 +11,7 @@ import './styles/changes-list.css';
 import './styles/diff-overview.css';
 import './styles/html-preview.css';
 import './styles/bookmarks-nav.css';
+import './styles/story-map.css';
 import './styles/access-history.css';
 import './styles/search-page.css';
 import './styles/board-page.css';

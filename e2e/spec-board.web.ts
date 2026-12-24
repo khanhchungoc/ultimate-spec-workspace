@@ -72,7 +72,7 @@ test.describe('@web spec board', () => {
     await expect(rows).toHaveCount(42);
     await page.getByLabel('Sort by').selectOption('title');
     await expect(rows.nth(1)).toContainText('Cancel a booking');
-    await page.getByRole('searchbox', { name: 'Search ID or title' }).fill('US-26');
+    await page.getByRole('searchbox', { name: 'Search epics and stories' }).fill('US-26');
     await expect(rows).toHaveCount(2);
     await rows.nth(1).locator('.sb-bp-name').click();
     await expect(page.locator('#sb-doc')).toContainText('Body of story 26.');
@@ -81,27 +81,29 @@ test.describe('@web spec board', () => {
     await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('a click on empty space opens a parent row, the filter keeps matching epics, and the newest file comes first', async ({ page }) => {
+  test('a click on empty space opens a parent row, the search keeps matching epics, and the newest file comes first', async ({ page }) => {
     await openFolder(page, SPECS);
     await allSpecs(page).click();
     const heads = page.locator('.sb-bp-row-head');
     const arrow = page.getByRole('button', { name: 'Stories in Reports and exports' });
     await expect(arrow).toHaveAttribute('aria-expanded', 'true');
     const head = heads.filter({ hasText: 'Reports and exports' });
+    // The hand shows on the arrow itself, not only around it.
+    await expect(arrow.locator('svg')).toHaveCSS('cursor', 'pointer');
     const middle = async () => ({ x: (await head.boundingBox())!.width * 0.6, y: 20 });
     await head.click({ position: await middle() });
     await expect(arrow).toHaveAttribute('aria-expanded', 'false');
     await head.click({ position: await middle() });
     await expect(arrow).toHaveAttribute('aria-expanded', 'true');
 
-    const filter = page.getByRole('searchbox', { name: 'Filter by epic or feature' });
+    const filter = page.getByRole('searchbox', { name: 'Search epics and stories' });
     await filter.fill('office rep');
     await expect(heads).toHaveCount(1);
     await expect(heads).toContainText('Reports and exports');
     await expect(filter).toBeFocused();
     await page.screenshot({ path: test.info().outputPath('board-filter.png') });
     await filter.fill('nothing');
-    await page.getByRole('button', { name: 'Clear filter' }).click();
+    await page.getByRole('button', { name: 'Clear search' }).click();
     await expect(heads).toHaveCount(2);
     await expect(filter).toBeFocused();
 
@@ -156,15 +158,11 @@ test.describe('@web spec board', () => {
     const row = page.locator('.sb-bp-row', { hasText: 'Reports and exports' });
     await row.getByRole('button', { name: /^12 items/ }).click();
     const own = row.locator('> .sb-bp-files .sb-bp-file');
-    await expect(own).toHaveCount(5);
-    await row.getByRole('button', { name: /^Show all 12/ }).click();
     await expect(own).toHaveCount(12);
-    await row.getByRole('button', { name: /^Show fewer/ }).click();
-    await expect(own).toHaveCount(5);
     await page.getByRole('button', { name: 'List', exact: true }).click();
     await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
-    // Two files of the story. Five of the epic, and the button for the rest.
-    await expect(page.locator('.sb-bp-file-row')).toHaveCount(8);
+    // Two files of the story, and all twelve of the epic.
+    await expect(page.locator('.sb-bp-file-row')).toHaveCount(14);
     // A file starts below the ID of its story.
     const left = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
     expect(Math.abs((await left('.sb-bp-file-row .sb-bp-file')) - (await left('tr:has(+ .sb-bp-file-row) .sb-bp-id')))).toBeLessThan(2);
@@ -351,6 +349,24 @@ test.describe('@web spec board', () => {
     await name.click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Copy Path' }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('user-stories/us-1.us.md');
+
+    // On hover, a card and the title show a button that copies the path. A press does not open the file.
+    const text = () => page.evaluate(() => navigator.clipboard.readText());
+    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
+    const copy = card.locator('.sb-bp-copy');
+    await page.locator('.sb-bp h1').hover();
+    await expect(copy).toHaveCSS('opacity', '0');
+    await card.hover();
+    await expect(copy).toHaveCSS('opacity', '1');
+    await copy.click();
+    await expect(copy).toHaveClass(/is-copied/);
+    expect(await text()).toBe('user-stories/us-2.us.md');
+    await page.locator('.sb-bp h1').hover();
+    await page.locator('.sb-bp h1 .sb-bp-copy').click();
+    expect(await text()).toBe('epics/room-booking/room-booking.epic.md');
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await page.getByRole('button', { name: 'List', exact: true }).click();
 
     // The path bar has its own room, and leads to the boards above the story.
     await name.click();
@@ -543,7 +559,8 @@ test.describe('@web spec board', () => {
     await openFolder(page, { 'README.md': '# Read me\n', 'work/notes/one.md': '# One\n', 'work/notes/two.md': '# Two\n' });
     const specs = page.locator('.sb-fb-specs');
     await expect(specs).toContainText('No specs found');
-    await expect(page.locator('.sb-home-board')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Search folders, files, bookmarks, or text' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open board' })).toHaveCount(0);
     expect((await specs.boundingBox())!.height).toBeLessThan(120);
     await specs.getByRole('button', { name: 'Set up specs…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Set up specs' });
@@ -650,9 +667,42 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-fb-specs-folder')).toHaveText('epics');
   });
 
+  test('story map on Home: the latest change first, arrow keys, and a story or an epic to open', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await openFolder(page, SPECS);
+    await expect(page.locator('.sb-home h1')).toHaveText(FOLDER);
+    const map = page.getByRole('region', { name: 'Story map' });
+    await expect(map.locator('.sb-home-sheet')).toHaveCount(40);
+    // US-40 was written last.
+    await expect(map.locator('.sb-home-map-title')).toHaveText(['Reports and exports for office managers', 'Room booking']);
+
+    const first = map.locator('.sb-home-sheet').first();
+    await first.focus();
+    await expect(page.locator('.sb-home-tip')).toContainText('Done');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sb-home-tip')).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    const label = await page.evaluate(() => document.activeElement!.getAttribute('aria-label')!);
+    await expect(map.getByRole('group', { name: 'Stories of Room booking' }).locator('.sb-home-sheet').first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#sb-doc h1').first()).toContainText('Story');
+    expect(label).toMatch(/Done/);
+
+    await page.keyboard.press('Alt+ArrowLeft');
+    await map.getByRole('button', { name: /^Room booking/ }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    expect(errors).toEqual([]);
+  });
+
   test('sidebar, board, search, and Back', async ({ page }) => {
     await openFolder(page, SPECS);
-    await expect(page.locator('.sb-home-board')).toBeVisible();
+    const homeBoard = page.getByRole('button', { name: 'Open board' });
+    await expect(page.locator('.sb-home')).toContainText('2 epics, 40 stories');
+    await homeBoard.click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(homeBoard).toBeVisible();
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
     // Only the Specs section has level icons; the file list keeps its normal icons.
     await expect(page.locator('.sb-tree-item:not([data-spec-key]) [data-spec-tone]')).toHaveCount(0);
@@ -699,7 +749,7 @@ test.describe('@web spec board', () => {
     await page.locator('.sb-bp-crumb', { hasText: 'All specs' }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(page.locator('[data-bp-col="none"]').first()).toBeVisible();
-    await page.getByRole('searchbox', { name: 'Search ID or title' }).fill('US-26');
+    await page.getByRole('searchbox', { name: 'Search epics and stories' }).fill('US-26');
     await expect(page.locator('.sb-bp-card')).toHaveCount(1);
     await page.locator('.sb-bp-ref').click();
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');

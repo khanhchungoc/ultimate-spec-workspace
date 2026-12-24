@@ -297,6 +297,8 @@ export interface FileActivityEvent {
 export interface BootstrapData {
   settings: UserSettings;
   workspaceRoot: string;
+  /** Name of the project, for the title of Home. Default: the last part of `workspaceRoot`. */
+  workspaceName?: string;
   accessHistory: AccessHistoryEntry[];
   theme: 'light' | 'dark';
   activePath: string;

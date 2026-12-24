@@ -35,7 +35,7 @@ Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một d
 1. **Cài đặt** tiện ích từ Visual Studio Marketplace.
 2. **Mở thư mục** chứa các đặc tả của bạn.
 3. **Nhấn biểu tượng Ultimate Spec Explorer** trên thanh ngoài cùng bên trái. Các tệp của bạn hiện trong danh sách bên cạnh.
-4. **Chọn một đặc tả**, hoặc bắt đầu từ trang **Home**: các mục đánh dấu, tệp gần đây và ô tìm kiếm.
+4. **Chọn một đặc tả**, hoặc bắt đầu từ trang **Home**: ô tìm kiếm, bản đồ các epic và story, đặc tả vừa thay đổi, tệp gần đây và các mục đánh dấu.
 
 Tệp Markdown tự động mở tại đây. Để xem văn bản thô, chọn **⋯ → View raw**.
 
@@ -73,7 +73,7 @@ Khi bạn di chuyển hoặc đổi tên một đặc tả, các liên kết đ�
 
 ![Mở một epic từ mục Specs dưới dạng bảng, chuyển sang dạng danh sách và mở một story từ thẻ của nó](docs/media/readme/04-board.gif)
 
-Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs** bên dưới danh sách tệp sẽ hiển thị chúng dưới dạng cây. Trỏ vào một epic để xem bao nhiêu story của nó đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Nếu một epic, feature hoặc story có thư mục riêng, các tệp khác trong đó hiển thị cùng với nó, và khi nhấn vào, tệp mở ra phía trên bảng. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ. Lọc theo epic hoặc feature để tập trung vào một phần, hoặc sắp xếp theo **Last updated** để xem các thay đổi mới nhất trước.
+Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs** bên dưới danh sách tệp sẽ hiển thị chúng dưới dạng cây. Trỏ vào một epic để xem bao nhiêu story của nó đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Nếu một epic, feature hoặc story có thư mục riêng, các tệp khác trong đó hiển thị cùng với nó, và khi nhấn vào, tệp mở ra phía trên bảng. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ. Tìm theo tên epic, feature hoặc story để tập trung vào một phần, hoặc sắp xếp theo **Last updated** để xem các thay đổi mới nhất trước.
 
 Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổi chúng. [Dùng thử với đặc tả mẫu](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 

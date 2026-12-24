@@ -247,7 +247,7 @@ const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
 export type SpecTimes = ReadonlyMap<string, number>;
 
 /** The newest change of an item or of anything below it. 0 if no time is known. */
-function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): number {
+export function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): number {
   const own = (item.path && times.get(item.path)) || 0;
   const below = model.nodes.get(item.key)?.children ?? [];
   return below.reduce((newest, child) => Math.max(newest, child.item ? newestTime(model, child.item, times) : 0), own);
@@ -301,6 +301,49 @@ export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, time
   return rows;
 }
 
+/** `other` has no column: no status at all, which some workflows never write, or a word that the app does not know. */
+export type StoryState = BoardColumn | 'other';
+export const STORY_STATES: readonly StoryState[] = ['closed', 'progress', 'open', 'other'];
+export const storyState = (model: SpecModel, story: SpecItem): StoryState =>
+  columnOf(story.status, model.statuses) ?? 'other';
+
+export interface StoryMapRow {
+  /** Null for a group. */
+  item: SpecItem | null;
+  title: string;
+  /** Title of the item above, such as the initiative of an epic. */
+  above: string;
+  stories: readonly SpecItem[];
+}
+
+/**
+ * The rows of the story map on Home, newest change first. Epics are the rows at any depth, so a row means the
+ * same in every project. Without epics: features, then initiatives. Without those (`level` is null): the states.
+ */
+export function mapRows(model: SpecModel, times: SpecTimes): { level: SpecLevel | null; rows: StoryMapRow[] } {
+  const items = [...model.items.values()];
+  const all = model.all.stories;
+  const level = (['epic', 'feature', 'initiative'] as const).find((one) => items.some((item) => item.level === one)) ?? null;
+  if (!level) {
+    const states = (['progress', 'open', 'other', 'closed'] as const)
+      .map((state) => ({ state, stories: all.filter((story) => storyState(model, story) === state) }))
+      .filter(({ stories }) => stories.length > 0);
+    const titles = { progress: 'In progress', open: 'Open', other: 'Other', closed: 'Closed' };
+    const only = states.length === 1 && states[0].state === 'other';
+    return { level, rows: states.map(({ state, stories }) => ({ item: null, title: only ? 'All stories' : titles[state], above: '', stories })) };
+  }
+  // An item below another one of its level is part of that row.
+  const top = items.filter((item) => item.level === level && !ancestorsOf(model, item.key).some((node) => node.item?.level === level));
+  const rows = sortSpecs(model, top, 'updated', times).map((item): StoryMapRow => {
+    const node = model.nodes.get(item.key)!;
+    return { item, title: item.title, above: model.items.get(node.parent ?? '')?.title ?? '', stories: node.stories };
+  });
+  const inside = new Set(rows.flatMap((row) => row.stories));
+  const loose = all.filter((story) => !inside.has(story));
+  if (loose.length > 0) rows.push({ item: null, title: `No ${level}`, above: '', stories: loose });
+  return { level, rows };
+}
+
 /**
  * Specs of `before` whose file is gone, with the folders above them that are gone too, so they keep their place.
  * A file that was moved is not deleted: a new file has its name, or its ID and title.
@@ -317,48 +360,29 @@ export function findDeletedSpecs(before: readonly SpecItem[], now: readonly Spec
   return before.filter((item) => gone.has(item) || (!item.path && above.has(item.key) && !keys.has(item.key)));
 }
 
-/** Every word of the query is in the ID or the title. */
-export function matchesSpec(item: Pick<SpecItem, 'id' | 'title'>, query: string): boolean {
-  const text = `${item.id} ${item.title}`.toLowerCase();
-  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
-}
-
-const isParent = (node: SpecNode): boolean => node.item !== null && node.item.level !== 'story';
-
-/** True if there are initiatives, epics or features below the node. */
-export const hasParents = (node: SpecNode): boolean => node.children.some((child) => isParent(child) || hasParents(child));
-
-export interface ParentMatch {
-  /** Keys of the nodes that stay: each match with everything below it, and the way to it. */
-  shown: ReadonlySet<string>;
-  /** Keys of the nodes that stay only because something below them matches. */
-  way: ReadonlySet<string>;
-}
-
 /**
- * Finds the initiatives, epics and features below a node with every word of the query in the ID or title.
- * Null means no filter: the query is empty, there are no parents, or the node itself is inside a match.
+ * Keys of the items below a node that a search keeps. Each word must be in the ID or title of the item or of something above it.
+ * An item that matches stays with everything below it, and with the way to it. Null means that there is no search.
  */
-export function matchParents(model: SpecModel, node: SpecNode, query: string): ParentMatch | null {
-  if (!query.trim() || !hasParents(node)) return null;
-  const matches = (one: SpecNode): boolean => isParent(one) && matchesSpec(one.item!, query);
-  if ([node, ...ancestorsOf(model, node.key)].some(matches)) return null;
+export function searchSpecs(node: SpecNode, query: string): ReadonlySet<string> | null {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
   const shown = new Set<string>();
-  const way = new Set<string>();
   const addAll = (one: SpecNode): void => {
     shown.add(one.key);
     one.children.forEach(addAll);
   };
-  const walk = (one: SpecNode): boolean => {
-    if (matches(one)) {
+  const walk = (one: SpecNode, above: string): boolean => {
+    const text = one.item ? `${above} ${one.item.id} ${one.item.title}`.toLowerCase() : above;
+    if (words.every((word) => text.includes(word))) {
       addAll(one);
       return true;
     }
-    if (one.children.filter(walk).length === 0) return false;
+    if (one.children.filter((child) => walk(child, text)).length === 0) return false;
     shown.add(one.key);
-    way.add(one.key);
     return true;
   };
-  node.children.forEach(walk);
-  return { shown, way };
+  // The node itself does not count: its title would match everything on its own board.
+  node.children.forEach((child) => walk(child, ''));
+  return shown;
 }

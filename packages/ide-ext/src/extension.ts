@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { workspaceName } from './workspaceName';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
@@ -1727,6 +1728,13 @@ function bindSpecBrowserWebview(
           reply(true, {
             settings,
             workspaceRoot,
+            workspaceName: workspaceName({
+              // An unsaved workspace has a made-up name.
+              workspaceFile: vscode.workspace.workspaceFile?.scheme === 'untitled' ? undefined : vscode.workspace.workspaceFile?.path,
+              folders: workspaceRootPaths(fallbackRootDir),
+              home: os.homedir(),
+              exists: fs.existsSync,
+            }),
             accessHistory,
             theme,
             activePath: shownBoard ? BOARD_VIEW_PATH : activePath,

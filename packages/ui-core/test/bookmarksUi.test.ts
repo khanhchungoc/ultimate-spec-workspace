@@ -117,7 +117,7 @@ test('renderHomePageHtml renders header, search box, tree, and recent files (no 
   assert.match(html, /data-home-search/);
   assert.doesNotMatch(html, /Recent Bookmarks/);
   assert.match(html, /sb-home-tree-bookmark is-missing"[^>]*title="Not in this workspace"/);
-  assert.match(html, /Recent Files/);
+  assert.match(html, /Recent files/);
   assert.match(html, /data-rel-path="docs\/a\.md"/);
   assert.doesNotMatch(html, /docs\/deleted\.md/);
 });
