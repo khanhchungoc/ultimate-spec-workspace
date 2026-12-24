@@ -354,6 +354,22 @@ test.describe('@web web host', () => {
     expect(broken).toBe(0);
     await expect(pages.nth(1).getByAltText('Picture without a preview')).toHaveCount(1);
 
+    // Find reaches the pages: words split by Word, text boxes, and text on another page.
+    await page.keyboard.press('Control+f');
+    const find = page.locator('.sb-find-input');
+    const count = page.locator('.sb-find-count');
+    await find.fill('password');
+    await expect(count).toHaveText('1 of 1');
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/docx-find.png` });
+    await find.fill('boxed note');
+    await expect(count).toHaveText('1 of 1');
+    await find.fill('SRS');
+    await expect(count).toHaveText('1 of 3');
+    await find.fill('links');
+    await expect(count).toHaveText('1 of 1');
+    await expect(pages.nth(2).locator('p', { hasText: 'Links' })).toBeInViewport();
+    await find.press('Escape');
+
     // The file cannot run a script.
     await expect(pages.nth(2).locator('a', { hasText: 'good' })).toHaveAttribute('href', 'https://example.com/');
     await expect(pages.nth(2).locator('a', { hasText: 'bad' })).not.toHaveAttribute('href');

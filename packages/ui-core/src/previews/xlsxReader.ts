@@ -378,6 +378,16 @@ function parseDateStyleIndices(stylesXml: string): Set<number> {
   return dateStyles;
 }
 
+/**
+ * Files store the full binary value (`7.0000000000000007E-2`); Excel shows 15 significant digits (`0.07`).
+ * Plain integers are kept as written.
+ */
+function formatRawNumber(raw: string): string {
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(raw) || !/[.eE]/.test(raw)) return raw;
+  const num = Number(raw);
+  return Number.isFinite(num) ? String(Number(num.toPrecision(15))) : raw;
+}
+
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
@@ -548,7 +558,7 @@ export async function parseXlsxWorkbook(
               const num = Number(rawVal);
               value = Number.isFinite(num) ? formatExcelSerialDate(num, date1904) : rawVal;
             } else {
-              value = rawVal;
+              value = formatRawNumber(rawVal);
             }
           }
         }

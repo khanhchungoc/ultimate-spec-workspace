@@ -94,11 +94,17 @@ export async function buildDocx(): Promise<string> {
     `<v:group style="width:200pt;height:50pt" coordsize="1000,1000">${shape(0)}${shape(600)}</v:group>` +
     '</w:pict></mc:Fallback></mc:AlternateContent>';
   const embedded = '<w:object><v:shape style="width:100pt;height:50pt"><v:imagedata r:id="emf"/></v:shape></w:object>';
+  const textBox =
+    '<w:pict><v:shape style="width:200pt;height:40pt"><v:textbox><w:txbxContent>' +
+    `${paragraph(run(text('Boxed note')))}</w:txbxContent></v:textbox></v:shape></w:pict>`;
   const link = (id: string) => `<w:hyperlink r:id="${id}">${run(text(id))}</w:hyperlink>`;
   zip.file(
     'word/document.xml',
     `<w:document ${NS}><w:body>` +
       paragraph(run(text('First page'))) +
+      // Word often splits a word into runs.
+      paragraph(run(text('Pass')) + run(text('word rules'))) +
+      paragraph(run(textBox)) +
       paragraph(run('<w:br w:type="page"/>')) +
       paragraph(run('<w:lastRenderedPageBreak/>' + text('Pictures'))) +
       paragraph(picture('png') + picture('emf') + picture('tiff')) +

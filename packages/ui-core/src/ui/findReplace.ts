@@ -10,6 +10,7 @@
  *
  * Raw view: the textarea text is the source, so every match can be replaced.
  */
+import type { WorkbookView } from '../previews/previewTypes.ts';
 import { iconSvg } from './icons.ts';
 
 export interface FindOptions {
@@ -120,6 +121,8 @@ export interface FindHost {
   rawTextarea(): HTMLTextAreaElement | null;
   /** CodeMirror-backed raw Markdown editor when active. */
   rawCodeView?: () => RawCodeViewTarget | null;
+  /** The open workbook. It searches all sheets itself, because the page only holds part of one. */
+  workbook?: () => WorkbookView | null;
   /** True when the open file's Markdown source can be rewritten. */
   canReplace(): boolean;
   /** Finishes any open block editor and returns the current Markdown source. */
@@ -142,7 +145,9 @@ interface DomMatch {
 }
 
 const SKIP_TEXT =
-  'button, svg, script, style, textarea, input, select, [aria-hidden="true"], .sb-block-gutter, .sb-floating-bar, .sb-actionbar, .spec-alert-label';
+  'button, svg, script, style, textarea, input, select, [aria-hidden="true"], .sb-block-gutter, .sb-floating-bar, .sb-actionbar, .spec-alert-label, .sb-sheet-row-num, .sb-sheet-row-num-head, .sb-sheet-toolbar, .sb-sheet-bar';
+/** In a shadow root, such as the pages of a Word file. Text boxes are inside an SVG there. */
+const SKIP_SHADOW_TEXT = 'script, style, [aria-hidden="true"]';
 const BLOCK_SEL = '.sb-block[data-start-line][data-end-line]';
 const TEXT_BOX = 'td, th, li, p, h1, h2, h3, h4, h5, h6, pre, dt, dd';
 const HL_ALL = 'sb-find';
@@ -157,6 +162,15 @@ function highlightApi(): { registry: HighlightRegistry; Ctor: HighlightCtor } | 
   return css?.highlights && Ctor ? { registry: css.highlights, Ctor } : null;
 }
 
+/** The text nodes in reading order. A tree walker does not enter shadow roots, so each one gets its own. */
+function* textNodes(root: Node): Generator<Text> {
+  const walker = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === Node.TEXT_NODE) yield n as Text;
+    else if ((n as Element).shadowRoot) yield* textNodes((n as Element).shadowRoot!);
+  }
+}
+
 function collectDomMatches(root: HTMLElement, query: string, opts: FindOptions): DomMatch[] {
   const re = buildFindRegex(query, opts);
   if (!re) return [];
@@ -165,15 +179,15 @@ function collectDomMatches(root: HTMLElement, query: string, opts: FindOptions):
   const isVisible = (el: Element): boolean => {
     let v = visible.get(el);
     if (v === undefined) {
-      v = !el.closest(SKIP_TEXT) && (el as HTMLElement).checkVisibility?.() !== false;
+      const skip = el.getRootNode() === root.getRootNode() ? SKIP_TEXT : SKIP_SHADOW_TEXT;
+      v = !el.closest(skip) && (el as HTMLElement).checkVisibility?.() !== false;
       visible.set(el, v);
     }
     return v;
   };
   // Runs of text nodes that share a block, searched as one string so matches can cross formatting.
   const runs: { box: Element | null; blockEl: HTMLElement | null; nodes: Text[] }[] = [];
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+  for (const n of textNodes(root)) {
     const parent = n.parentElement;
     if (!parent || !n.data || !isVisible(parent)) continue;
     const blockEl = parent.closest(BLOCK_SEL) as HTMLElement | null;
@@ -257,6 +271,8 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
   const opts: FindOptions = { caseSensitive: false, wholeWord: false };
   let domMatches: DomMatch[] = [];
   let rawMatches: TextMatch[] = [];
+  /** Matches in an open workbook; null for every other file. */
+  let workbookMatches: { count: number; start: number } | null = null;
   let current = 0;
   let observer: MutationObserver | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -282,7 +298,7 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     };
   };
 
-  const total = () => (activeRawText() ? rawMatches.length : domMatches.length);
+  const total = () => workbookMatches?.count ?? (activeRawText() ? rawMatches.length : domMatches.length);
 
   function setNote(text: string) {
     noteEl.textContent = text;
@@ -298,7 +314,9 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
       return;
     }
     api.registry.set(HL_ALL, new api.Ctor(...domMatches.map((m) => m.range)));
-    api.registry.set(HL_CURRENT, new api.Ctor(domMatches[current].range));
+    // A workbook marks the current cell itself.
+    if (workbookMatches) api.registry.delete(HL_CURRENT);
+    else api.registry.set(HL_CURRENT, new api.Ctor(domMatches[current].range));
   }
 
   function updateUi() {
@@ -316,6 +334,7 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
   function refresh() {
     const query = findInput.value;
     const raw = activeRawText();
+    workbookMatches = (!raw && host.workbook?.()?.find(buildFindRegex(query, opts))) || null;
     if (raw) {
       domMatches = [];
       rawMatches = findTextMatches(raw.text, query, opts);
@@ -329,6 +348,10 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
   }
 
   function reveal() {
+    if (workbookMatches) {
+      host.workbook?.()?.revealMatch(current);
+      return;
+    }
     const raw = activeRawText();
     if (raw) {
       const m = rawMatches[current];
@@ -497,6 +520,7 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     if (refreshTimer) clearTimeout(refreshTimer);
     domMatches = [];
     rawMatches = [];
+    workbookMatches = null;
     paint();
     setNote('');
   }
@@ -505,6 +529,10 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     current = 0;
     setNote('');
     refresh();
+    if (workbookMatches) {
+      current = workbookMatches.start;
+      updateUi();
+    }
     reveal();
   });
   toggleReplaceBtn.addEventListener('click', () => setReplaceVisible(replaceRow.hidden));
