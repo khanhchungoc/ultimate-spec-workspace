@@ -18,7 +18,7 @@
 
 /* Header */
 /* The path and the title are one line. The parents are smaller, so the title stands out. */
-.sb-bp-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); margin: var(--space-4) 0; font-size: var(--text-2xl); }
+.sb-bp-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); margin: var(--space-4) 0 var(--space-8); font-size: var(--text-2xl); }
 .sb-bp-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); font-size: var(--text-xl); color: var(--sb-muted); }
 .sb-bp-path li { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
 .sb-bp .sb-bp-crumb { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
@@ -29,28 +29,31 @@
 .sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: inherit; font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
 .sb-bp-level { display: inline-flex; }
 .sb-bp-h1 > .sb-bp-id { color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-regular); }
-.sb-bp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); margin-bottom: var(--space-12); font-size: var(--text-md); color: var(--sb-muted); }
+.sb-bp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-16); margin-bottom: var(--space-16); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-bar { display: flex; gap: var(--space-2); width: 140px; height: 8px; border-radius: var(--radius-sm); overflow: hidden; }
 .sb-bp-bar i { flex-basis: 0; background: currentColor; }
 /* Open is lighter in bars than its icon. */
 .sb-bp-bar i.sb-bp-open { background: color-mix(in srgb, var(--sb-spec-open) 40%, var(--sb-bg)); }
 
-/* What the item is about: three lines of summary, then a line with the metadata and the links. */
-.sb-bp-about { display: grid; gap: var(--space-8); margin-bottom: var(--space-16); padding: var(--space-10) var(--space-12); border: 1px solid var(--sb-border); border-radius: var(--radius-md); background: var(--sb-surface); color: var(--sb-surface-fg); font-size: var(--text-md); line-height: 1.5; }
+/* What the item is about: three lines of summary, then a line with the metadata and the links. The whole box opens the full spec. */
+/* The box shows only on hover. It is wider than the page text, so its own text lines up with the title. */
+.sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: 1.6; cursor: pointer; }
+.sb-bp-about:not(.is-bare):hover { border-color: var(--sb-border); background: var(--sb-surface); color: var(--sb-surface-fg); }
+.sb-bp-about > .sb-bp-files { cursor: default; }
 .sb-bp-summary { max-width: 90ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
-.sb-bp .sb-bp-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-16); margin: 0; font-size: var(--text-sm); }
+.sb-bp .sb-bp-facts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-20); margin: 0; font-size: var(--text-sm); }
 .sb-bp-facts > div { display: flex; gap: var(--space-6); min-width: 0; }
 .sb-bp-facts dt { flex: none; color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp .sb-bp-facts dd { min-width: 0; max-width: 32ch; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-bp-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-16); }
-.sb-bp-links { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-left: auto; }
+.sb-bp-links { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: 0 calc(-1 * var(--space-6)) 0 auto; }
 /* Only the links: no box. */
 .sb-bp-about.is-bare .sb-bp-links { margin-left: calc(-1 * var(--space-6)); }
-.sb-bp-about.is-bare { padding: 0; border: 0; background: none; }
+.sb-bp-about.is-bare { margin: 0 0 var(--space-16); padding: 0; border: 0; cursor: default; }
 
 /* Search and sort */
 .sb-bp-tools .sb-seg-btn { height: 28px; padding: 0 var(--space-10); font-size: var(--text-sm); }
-.sb-bp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin-bottom: var(--space-12); }
+.sb-bp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin-bottom: var(--space-16); }
 .sb-bp-actions { display: inline-flex; margin-left: calc(-1 * var(--space-4)); }
 .sb-bp-actions:empty { display: none; }
 .sb-bp-find { position: relative; display: flex; align-items: center; flex: 0 1 320px; color: var(--sb-muted); }
@@ -111,7 +114,7 @@
 .sb-bp-card > .sb-bp-change { position: absolute; top: var(--space-10); right: var(--space-6); z-index: 1; }
 /* A deleted story stays for a moment, then fades out. */
 .sb-bp-card[data-kind="deleted"] { transition: opacity 0.4s; }
-.sb-bp-card[data-kind="deleted"] :is(.sb-bp-cover, .sb-bp-meta, .sb-bp-extras, .sb-bp-problems) { opacity: 0.6; cursor: default; }
+.sb-bp-card[data-kind="deleted"] :is(.sb-bp-cover, .sb-bp-meta, .sb-bp-problems) { opacity: 0.6; cursor: default; }
 .sb-bp-card[data-kind="deleted"] > .sb-bp-cover,
 .sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
@@ -135,15 +138,12 @@
 .sb-bp :is(.sb-bp-visuals, .sb-bp-read):hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-bp-visuals > .sb-tree-change { margin: 0; padding: 0; }
 .sb-bp-meta,
-.sb-bp-extras,
-.sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
+.sb-bp-problems { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
-/* No box at rest, so the icon lines up with the text of the card. */
-.sb-bp-extras { margin-left: calc(-1 * var(--space-6)); }
-.sb-bp-meta,
-.sb-bp-extras,
-.sb-bp-problems { flex-wrap: wrap; }
-.sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
+/* It fills its line: the visuals at the left, the folder items at the right, so the card is not heavy on one side. No box at rest, so both line up with the card. */
+.sb-bp-extras { display: flex; flex: 1 1 auto; flex-wrap: wrap; margin: 0 calc(-1 * var(--space-6)); }
+.sb-bp-extras > .sb-bp-files-toggle { margin-left: auto; }
+.sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4) var(--space-8); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
 .sb-bp-high { color: var(--sb-spec-high); }
 .sb-bp-medium { color: var(--sb-spec-medium); }

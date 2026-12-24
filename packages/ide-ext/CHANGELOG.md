@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Spec board: the status below the title is now a colored pill, as in the metadata of a file.
+- Spec board: a click anywhere on the summary of an initiative, epic or feature now opens the full spec. The box around it shows only on hover. The top of the board has more space, and the metadata has colons, such as "Author: Ann".
+- Spec board: the folder items of a card are now at the right end, and the visuals are to the left of them. They share a line with "Blocked by" or the ID if there is room.
 - Spec board: a card without a status is now in the **Open** column. Before, it was in **Uncategorized**.
 - Spec board: an initiative, epic or feature without stories now shows as a card in the column of its own status. Before, the board did not show it. The items below it and the files in its folder open inside the card.
 - Spec board: one search box now finds epics, features and stories. It replaces the separate filter box. You can mix words, such as a word from the epic and a word from the story.
