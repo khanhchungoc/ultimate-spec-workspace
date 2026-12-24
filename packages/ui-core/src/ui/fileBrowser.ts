@@ -444,7 +444,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Where the file list starts, or ends if it is folded into its title row. */
   const listTop = (): number =>
-    filesBarEl.hidden ? treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top : filesBarEl.offsetHeight || 0;
+    (filesBarEl.hidden ? treeWrapEl.getBoundingClientRect().top : filesBarEl.getBoundingClientRect().bottom) - el.getBoundingClientRect().top;
 
   /** Height below the filter row that the list and the panes under it share. */
   function roomBelowFiles(): number {
@@ -964,6 +964,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   allBtnEl.addEventListener('click', () => {
+    specSection?.setFull(false);
     changesSwitchSeq++;
     if (!changesOnly) return;
     changesOnly = false;
@@ -984,6 +985,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   changesBtnEl.addEventListener('click', () => {
+    specSection?.setFull(false);
     if (changesOnly) return;
     const seq = ++changesSwitchSeq;
     const needsSetupPrompt =
