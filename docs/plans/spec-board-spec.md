@@ -43,27 +43,27 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - The default height is half of the free space. The user can drag it over the whole file list. The header, the filter, and Bookmarks stay visible. A saved full height stays full when the window gets taller.
 - The section always shows, and it is open by default. If the user folds it, it stays folded, also after a restart and when the first specs appear. An old saved sidebar mode gives an open section.
 - **Files** is the file list. Files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
-- **The section** shows initiatives, epics, features, and stories, each below its parent. Items with children show a count of closed stories, such as "2/5".
-- **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the shortest ending that is unique in that level. For example, `ep-00-lib-002` becomes `002`. If two epics end in `002`, all epics show one more part, such as `lib-002`. Duplicate full IDs do not count. The full ID is in the hover hint, the page title, the Overview tab, and the List tab.
+- **The section** shows initiatives, epics, features, and stories, each below its parent. The hover hint of an item with children shows its closed stories, such as "2 of 5 closed". Each row has one line, whatever the user selected for the file names. A long name ends in "…".
+- **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the last part. For example, `ep-00-lib-002` becomes `002`, also if another epic ends in `002`. The full ID is in the hover hint and below the page title. Sort and search use the full ID.
 - **No specs found:** The section is only as high as its content. It shows **No specs found** and **Set up specs…**. A workspace without Markdown files has no button.
 - **Open as Specs:** The folder menu shows it for a folder with specs. It narrows the section and the board to that folder. **Show All Specs** removes the choice. A folder with weak clues only has **Open as Specs…**. A folder with Markdown files and no clues has **Set Up as Specs…**. A folder without Markdown files has no entry. A folder that is not read yet has **Look for Specs**.
 - **Loading:** The section shows a spinner on the first load. The old list stays during updates. An error has a **Try again** button.
 - **Main area:** The **All specs** row opens the board of all specs. Folding the section changes only the sidebar.
 - **Split view:** An open split hides while the section is open and has specs. It comes back when the section folds. The folder menu has no **Open in Split View** during that time.
 - **Bookmarks:** A folder can have a normal bookmark and a bookmark that opens it as specs. The second one has its own icon and the word **Specs**.
-- **Click:** An initiative, epic, or feature opens its board. A story opens its file. The arrow only opens or closes the branch.
-- **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, a count, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
+- **Click:** An initiative, epic, or feature opens its board. A story opens its file. A story inside a file opens the file at its heading. In VS Code, it opens in the tab of the board, if there is one, so Back returns to the board. If the file is open in another tab, VS Code goes to that tab. The arrow only opens or closes the branch.
+- **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
 - **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
 - **No folder view:** The section always shows the whole tree of the picked folder. It has no step into a folder and no path line.
 - **Right-click menu:** Only the options that make sense for an item: **Open in New Tab**, **Open With…**, **Copy Path**, **Bookmark**, and **Reveal** in VS Code. There is no new file, rename, delete, cut, paste, or drag. The **All specs** entry and the groups have no menu.
-- **More menu:** The sidebar menu keeps the refresh, name display, and workspace folder options.
+- **More menu:** The sidebar menu keeps the refresh, name display, and workspace folder options. The name display changes only the files.
 - **Keyboard:** The Right and Left arrow keys open and close a branch. Enter does the same as a click.
 - **Fixed entries:** **All specs** is first. **No parent found** is last and appears only if a story needs it.
 - **Selection:** Open the parents of the selected item, so that the selection is always visible.
 
 ### Main area
 
-- It shows the path to the selected item, its title, status, and progress. A click on the title opens the file. **All specs** and the groups have no file, so their titles are plain text.
+- It shows the path to the selected item, its title, status, and progress. The title has the color of a heading. A click on it opens the file, and a small icon next to it shows that. **All specs** and the groups have no file, so their titles are plain text.
 - Each level has the tabs **Overview**, **Board**, and **List**. The content of each tab has the same design at each level.
 - If the user selects another item, the same tab stays open. The first tab is **Overview**.
 - **First open:** Select the last item that the user viewed. If there is none, select **All specs**.
@@ -80,6 +80,17 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
+- **List columns:** The state icon of a story is in the Status column. Rows have room for an arrow only if a row can open. If no row has progress or dependencies, the Progress column goes away and the names get its room.
+- **Names in the List tab:** A click on an initiative, epic, or feature opens its board. A click on a story opens its file.
+
+### Tabs and the way back
+
+- A click on a card, a row, or a title opens in the same tab. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
+- A right-click on a card or a row shows **Open in New Tab** and **Copy Path**. The path starts at the workspace folder.
+- **Path bar:** A bar above each open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. It also shows while the Specs section is folded. If a file only has items inside it, the last entry is the file name, and the entries before it are the items above all of them. A file that is not a spec, or that is outside the picked folder, has no bar.
+- **Outline:** Dots at the left edge of an open Markdown file show its headings (H1 to H4). Point at them to see the list, and click a heading to go there. The sidebar and **File info** have no Outline.
+- **Mouse side buttons:** The back and forward buttons of a mouse do the same as Back and Forward in the toolbar.
+- **Browser button in VS Code:** The button at the top right of an editor opens the file in a new tab. If a spec tab already shows the file, VS Code goes to that tab.
 
 ### Large repos
 
@@ -116,7 +127,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - If another story in the same epic has the same ID, a small copy icon is next to the ID. The hint names the other folder.
 - If the file is new or changed, the card has the same mark as the file list in its corner, and a border in the same color. The mark blinks while the file is still being written. In a Git repo, the mark stays until the commit. Outside Git, it goes when the user opens the file. Rows and the List view show the same mark for the file of the item, and a dot if something below it changed. The **Changes** view of the file list shows deleted files.
 - A deleted story stays on the board for five seconds, crossed out in red, and then fades out. It is in the counts until then. A click does nothing. A moved file is not deleted: it has the same file name, or the same ID and title, in another place.
-- **Visuals:** A picture icon with a count shows that the spec has wireframes, diagrams, or images. A click opens all of them in the preview sheet, each below its name. They are ASCII wireframes and Mermaid blocks in the text, and links to local HTML pages, diagram files, and images. The name is the link text, or the heading above a drawing in the text. If a linked file changed, the icon has its change mark. The web version does not see changes in linked files, because it checks only Markdown files. The List view and the page title of an item show the same icon. An open spec lists the same visuals at the top.
+- **Visuals:** A picture icon with a count shows that the spec has wireframes, diagrams, or images. A click opens all of them in the preview sheet, each below its name. They are ASCII wireframes and Mermaid blocks in the text, and links to local HTML pages, diagram files, and images. The name is the link text, or the heading above a drawing in the text. If a linked file changed, the icon has its change mark. The web version does not see changes in linked files, because it checks only Markdown files. The List view and the page title of an item show the same icon. In an open file, the outline list shows a small diagram icon next to each heading that has a visual in its section.
 - A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
 
 ### Dependencies
@@ -130,7 +141,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Any | Closed | Nothing |
 | Closed | Any | Nothing |
 
-- "Blocked by" is only a red stop sign and the IDs, such as "003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline. If the card is not visible, its board row gets the outline.
+- "Blocked by" is only a red stop sign and the IDs, such as "003". If two items of the level end the same, the ID has one more part here, such as "lib-003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline. If the card is not visible, its board row gets the outline.
 - Each ID in "Blocked by" and "Depends on" is a link that opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
 - The link and the card are separate controls. Do not put one button inside another.
 - Read dependencies only from a clear field: `depends-on` or `blocked-by`, at the top level or under `metadata`.

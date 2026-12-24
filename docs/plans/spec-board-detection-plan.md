@@ -19,7 +19,7 @@ Status: phases 1 to 5 are built. Phase 6 (YAML, TOML, and JSON status files) is 
 | Specs section | A permanent section at the bottom of the sidebar replaces the **Files / Specs** switch. The user can fold and resize it. It always shows, also in a repo without specs, and it starts open. If the user folds it, it stays folded. |
 | Default content | All specs in the repo. A picked folder narrows it. One click returns to all specs. |
 | Board | The board in the main area follows the picked folder. Children in other folders that link to its items still appear. |
-| Outline | It moves from the sidebar to the right panel, at the top of **File info**. In narrow windows, the short outline at the top of the document stays. |
+| Outline | It leaves the sidebar. Dots at the left edge of the open file replace it. |
 | Folder split | It is not available while the Specs section is open and has specs. An empty Specs section does not block it. |
 | Folder menu | **Open as Specs** appears if the folder has clear specs or weak clues. A folder with Markdown files but no clues shows **Set Up as Specs…**. A folder without Markdown files shows no option. |
 | Unsure detection | Clear specs open directly. With weak clues only, the app asks which subfolders are epics, features, or stories. |
@@ -286,9 +286,8 @@ The scenarios of this phase give the expected result, and the speed limits of ph
 
 ### Outline
 
-- Move `outlinePane.ts` from the file list to the top of **File info** in the right panel. Keep its fold and height settings.
-- Check that the current heading still follows the scroll position.
-- **CAUTION:** The outline moved to the sidebar on purpose in [deep-tree-and-outline-plan.md](deep-tree-and-outline-plan.md). This plan reverses that choice. Check the result in a narrow VS Code pane before release.
+- The file list has no Outline section. Dots at the left edge of the open file show the headings. See **Outline** in [spec-board-spec.md](spec-board-spec.md).
+- This replaces the first version of this plan, which put the Outline at the top of **File info**.
 
 ### Open as Specs
 
@@ -345,7 +344,7 @@ When detection ends, the app saves a summary for each folder: clear, weak, or no
 | Section, split rule, loading state | `ui/fileBrowser.ts`, `ui/specTree.ts` |
 | Folder menu and loading row | `ui/fileManage.ts` |
 | Folder summary, clear or weak | `specBoard.ts`, `specSource.ts` |
-| Outline | `ui/outlinePane.ts`, `ui/app.ts` |
+| Outline | `ui/outlineDots.ts`, `ui/app.ts` |
 | Level window | New file `ui/specLevels.ts` |
 | Bookmark | `bookmarks.ts`, `ui/bookmarksPane.ts`, `ui/app.ts` |
 | Saved settings | `adapter.ts`, `ide-ext/src/workspaceBookmarks.ts`, `web/src/webAdapter.ts` |
@@ -398,7 +397,7 @@ One small table describes the frameworks. No framework gets its own code.
 |---|---|
 | New rules create false cards | Two clues are necessary for weak names. Each rule has a test where it must not match. |
 | Users lose cards that they see today | Compare the demo workspace and a real repo before and after phase 2. Name the `features/` change in the release notes. |
-| Users miss the Outline | The short outline in the document stays. Check narrow panes. |
+| Users miss the Outline | The dots are always at the left edge of the file. Check narrow panes. |
 | More rules make detection slower | Run the speed test in each phase. |
 | An ignored spec folder with an unusual name is not found automatically | The user can right-click it and select **Look for Specs** (phase 4). |
 | VS Code runs detection two times: in the sidebar and in the page | Not solved in this plan. Phase 1 makes each run shorter. |

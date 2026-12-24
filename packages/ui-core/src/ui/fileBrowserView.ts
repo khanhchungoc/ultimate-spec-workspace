@@ -27,7 +27,7 @@ import {
   type Bookmark,
   type BookmarkResolution,
 } from '../bookmarks.ts';
-import { createFileBrowser, type FileBrowserController, type FileMenuAction } from './fileBrowser.ts';
+import { createFileBrowser, type FileBrowserController, type FileOpenOptions, type FileMenuAction } from './fileBrowser.ts';
 export type { FileMenuAction };
 import type { FileActivityKind } from './fileActivity.ts';
 import type { SpecFile } from '../specBoard.ts';
@@ -44,7 +44,7 @@ export interface FileBrowserViewHost {
   /** Show the board of an item in the spec browser. */
   openBoard?(scope: string): void;
   /** Open the file in the spec browser (optionally at a heading). */
-  open(relativePath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
+  open(relativePath: string, headingSlug: string | null, opts?: FileOpenOptions): void;
   openNativeDiff?(relativePath: string): Promise<void>;
   getGitStatus?(): Promise<GitWorkingChange[]>;
   getGitSetupState?(): Promise<GitSetupState>;

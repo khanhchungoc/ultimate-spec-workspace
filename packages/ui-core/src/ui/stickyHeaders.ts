@@ -72,22 +72,21 @@ export function computeStickyTableCellOffset(
 
 /** Height of the sticky top toolbar (matches `.sb-toolbar`). */
 export const STICKY_TOOLBAR_HEIGHT = 44;
-/** Height of the sticky heading breadcrumb bar (matches `--sb-breadcrumb-height`). */
+/** Height of the spec path bar (matches `--sb-breadcrumb-height`). */
 export const STICKY_BREADCRUMB_HEIGHT = 30;
 /**
  * Distance from the viewport top where a jumped-to heading lands: just below
  * toolbar + breadcrumb bar so it is fully visible. Applied as `scroll-padding-top`
  * on the page root (see `HEADING_JUMP_OFFSET` use in app.ts).
  */
-/** Jump offset when the heading breadcrumb bar is shown, or hidden by the host. */
+/** Jump offset with or without the spec path bar. */
 export function headingJumpOffset(showBreadcrumbBar: boolean): number {
   return STICKY_TOOLBAR_HEIGHT + (showBreadcrumbBar ? STICKY_BREADCRUMB_HEIGHT : 0) + 4;
 }
 /**
  * A heading becomes "current" once its top is above this line. It sits slightly
  * below the jump offset so a heading that was just jumped to counts as
- * current instead of leaving the previous section in the breadcrumbs. Single
- * source for both the breadcrumb bar and the outline scroll-spy.
+ * current instead of the section before it.
  */
 export function headingActiveThreshold(showBreadcrumbBar: boolean): number {
   return headingJumpOffset(showBreadcrumbBar) + 4;

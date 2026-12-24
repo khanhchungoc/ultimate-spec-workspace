@@ -5,6 +5,7 @@ import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
 import type { SpecModel, SpecNode, SpecSort, SpecView } from '../specView.ts';
+import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuItem } from './contextMenu.ts';
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
@@ -39,6 +40,10 @@ export interface BoardPageHost {
   openVisuals(key: string): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
+  /** Right-click, middle-click and Ctrl+click. Without it, they do nothing special. */
+  openFileInNewTab?(path: string, heading: string | null): void;
+  openScopeInNewTab?(scope: string): void;
+  copyPath?(path: string): void;
   onSortChange(sort: SpecSort): void;
   onViewChange(view: SpecView): void;
   onStateChange?(state: BoardPageState): void;
@@ -132,7 +137,7 @@ function headHtml(model: SpecModel, node: SpecNode, marks: BoardPageMarks): stri
   }
   const icon = item ? `<span class="sb-bp-level" data-spec-tone="${item.level}">${iconSvg(`spec-${item.level}`, 22)}${hidden(item.level)}</span>` : '';
   const title = item?.path
-    ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file">${escapeHtml(node.title)}</button>`
+    ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file"><span>${escapeHtml(node.title)}</span>${iconSvg('external', 16)}</button>`
     : `<span>${escapeHtml(node.title)}</span>`;
   const sub = [item?.id, item?.status].filter(Boolean).map((text) => `<span>${escapeHtml(text!)}</span>`).join('');
   return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(marks, item)}</h1><div class="sb-bp-sub">${sub}${progressHtml(model, node)}${visualsHtml(marks, item)}</div>`;
@@ -150,7 +155,7 @@ function stageHtml(stages: readonly DeliveryStage[]): string {
 
 function refHtml(model: SpecModel, key: string, blocks: boolean): string {
   const other = model.items.get(key)!;
-  const label = model.shortIds.get(key) || other.title;
+  const label = model.linkIds.get(key) || other.title;
   return `<button type="button" class="sb-bp-ref" data-bp-open="${escapeHtml(key)}" title="${escapeHtml(`${blocks ? 'Blocked by' : 'Open'} ${other.id} ${other.title}`)}">${escapeHtml(label)}</button>`;
 }
 
@@ -236,6 +241,9 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
   const searching = state.query.trim() !== '';
   const found = new Set(matching(scope, state.query));
   const expanded = new Set(state.expanded);
+  // Room for the arrow only if a row can open.
+  const spacer = branchKeys(scope).length > 0 ? TREE_SPACER_HTML : '';
+  let hasProgress = false;
   const row = (node: SpecNode, depth: number): string => {
     const { item } = node;
     const isStory = item?.level === 'story';
@@ -245,18 +253,23 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
     const open = branch && (searching || expanded.has(node.key));
     const twist = branch
       ? `<button type="button" class="sb-bp-twist" data-bp-toggle="${key}" aria-expanded="${open}" aria-label="Items in ${escapeHtml(node.title)}"${searching ? ' disabled' : ''}>${treeChevronHtml(open)}</button>`
-      : TREE_SPACER_HTML;
-    const name = item?.path
+      : spacer;
+    const name = !isStory
+      ? `<button type="button" class="sb-bp-name" data-bp-scope="${key}" title="Open the board of this item">${escapeHtml(node.title)}</button>`
+      : item.path
       ? `<button type="button" class="sb-bp-name" data-bp-open="${key}">${escapeHtml(node.title)}</button>`
       : `<span class="sb-bp-name">${escapeHtml(node.title)}</span>`;
     const priority = item && isStory ? priorityOf(item) : null;
     const stages = item && isStory ? activeStages(item, columnOf(item.status, model.statuses)) : null;
     const notes = item ? dependencyHtml(model, item, true) + conflictHtml(model, item) : '';
     const progress = isStory ? (stages ? stageHtml(stages) : '') : progressHtml(model, node) || '<span>No stories yet</span>';
+    if (progress || notes) hasProgress = true;
+    const icon = item ? specIconHtml(specItemIcon(item, model.statuses)) : '';
+    const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
-      `<td>${item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : ''}</td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
+      `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
       `<td class="sb-bp-wide">${priority ? `<span class="sb-bp-line"><span class="sb-bp-mark sb-bp-${priority}">${iconSvg(`priority-${priority}`, 14)}</span>${PRIORITY_NAMES[priority]}</span>` : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
       `</tr>` +
@@ -270,9 +283,11 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
   const actions = !searching && branchKeys(scope).length > 0
     ? `<span class="sb-bp-actions">${all('all', 'Expand all', 'expand-all')}${all('none', 'Collapse all', 'collapse-all')}</span>`
     : '';
+  const body = rows(scope, 0);
+  // Without progress, its column gives its room to the names.
   return (
-    `<table class="sb-bp-list"><thead><tr><th scope="col" abbr="Item">Item${actions}</th><th scope="col">Status</th>` +
-    `<th scope="col" class="sb-bp-wide">Priority</th><th scope="col" class="sb-bp-wide">Progress</th></tr></thead><tbody>${rows(scope, 0)}</tbody></table>`
+    `<table class="sb-bp-list${hasProgress ? '' : ' is-no-progress'}"><thead><tr><th scope="col" abbr="Item">Item${actions}</th><th scope="col">Status</th>` +
+    `<th scope="col" class="sb-bp-wide">Priority</th><th scope="col" class="sb-bp-wide">Progress</th></tr></thead><tbody>${body}</tbody></table>`
   );
 }
 
@@ -444,7 +459,52 @@ export function createBoardPage(
     changed();
   };
 
-  const onClick = (event: Event): void => {
+  /** The file or board that a press on this element opens. */
+  const targetOf = (event: Event): { el: HTMLElement; path: string | null; open: (() => void) | null } | null => {
+    // On a card, a press between the lines counts for the card.
+    const hit = event.target as Element;
+    const el = hit.closest<HTMLElement>('[data-bp-open],[data-bp-scope],button,input,select') ??
+      hit.closest('.sb-bp-card')?.querySelector<HTMLElement>('[data-bp-open]');
+    const key = el?.getAttribute('data-bp-open');
+    const scope = el?.getAttribute('data-bp-scope');
+    if (el && key) {
+      const item = current.model?.items.get(key);
+      const path = item?.path;
+      if (!path || current.changes?.get(path)?.kind === 'deleted') return null;
+      return { el, path, open: host.openFileInNewTab ? () => host.openFileInNewTab!(path, item.heading) : null };
+    }
+    if (!el || !scope) return null;
+    const item = current.model?.items.get(scope);
+    return { el, path: item ? item.path ?? item.key : null, open: host.openScopeInNewTab ? () => host.openScopeInNewTab!(scope) : null };
+  };
+  const onContextMenu = (event: MouseEvent): void => {
+    const target = targetOf(event);
+    if (!target) return;
+    const { el, path, open } = target;
+    const items: ContextMenuItem[] = [];
+    if (open) items.push({ label: 'Open in New Tab', icon: 'external', run: open });
+    if (path && host.copyPath) items.push({ label: 'Copy Path', icon: 'link', run: () => host.copyPath!(path) });
+    if (items.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // The lines of a card are not buttons, so the focus returns to the card's title.
+    const opener = el.closest('.sb-bp-card')?.querySelector<HTMLElement>('.sb-bp-cover') ?? el;
+    openContextMenu(container.ownerDocument, contextMenuPoint(event, opener), items, opener);
+  };
+  /** Without this, a middle press starts the scroll mode of the browser. */
+  const onMouseDown = (event: MouseEvent): void => {
+    if (event.button === 1 && targetOf(event)?.open) event.preventDefault();
+  };
+  const onAuxClick = (event: MouseEvent): void => {
+    const open = event.button === 1 ? targetOf(event)?.open : null;
+    if (!open) return;
+    event.preventDefault();
+    open();
+  };
+
+  const onClick = (event: MouseEvent): void => {
+    const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
+    if (newTab) return newTab();
     const el = (event.target as Element).closest('[data-bp-open],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
@@ -533,6 +593,9 @@ export function createBoardPage(
   };
 
   container.addEventListener('click', onClick);
+  container.addEventListener('auxclick', onAuxClick);
+  container.addEventListener('mousedown', onMouseDown);
+  container.addEventListener('contextmenu', onContextMenu);
   container.addEventListener('input', onInput);
   container.addEventListener('change', onChange);
   container.addEventListener('pointerover', onPoint);
@@ -574,6 +637,9 @@ export function createBoardPage(
     getState,
     destroy() {
       container.removeEventListener('click', onClick);
+      container.removeEventListener('auxclick', onAuxClick);
+      container.removeEventListener('mousedown', onMouseDown);
+      container.removeEventListener('contextmenu', onContextMenu);
       container.removeEventListener('input', onInput);
       container.removeEventListener('change', onChange);
       container.removeEventListener('pointerover', onPoint);

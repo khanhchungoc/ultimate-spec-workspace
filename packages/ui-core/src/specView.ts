@@ -41,8 +41,10 @@ export interface SpecModel {
   /** The whole board. Its children are the rows at the top of the Specs tree. */
   all: SpecNode;
   nodes: ReadonlyMap<string, SpecNode>;
-  /** Item key to the ID that rows and cards show. */
+  /** Item key to the ID that rows and cards show: only the last part of a long ID. */
   shortIds: ReadonlyMap<string, string>;
+  /** Item key to the ID that a link to the item shows. Longer than the short ID if another item of the level ends the same. */
+  linkIds: ReadonlyMap<string, string>;
   /** Item key to the other items of its level with the same ID in the same epic. Only items that have some. */
   duplicates: ReadonlyMap<string, readonly string[]>;
   /** Items inside a file that do not show the file's change mark: another item of the file shows it. */
@@ -55,6 +57,13 @@ const byId = (a: SpecItem, b: SpecItem): number =>
 
 /** Longer IDs than this are shortened. */
 const MAX_ID = 8;
+
+/** The last part of each ID of one level. IDs that are all short stay whole. */
+export function lastIdParts(ids: readonly string[]): Map<string, string> {
+  const distinct = [...new Set(ids.filter(Boolean))];
+  const whole = distinct.every((id) => id.length <= MAX_ID);
+  return new Map(distinct.map((id) => [id, whole ? id : id.split('-').filter(Boolean).at(-1) ?? id]));
+}
 
 /** The shortest ending (whole parts between hyphens) that is unique among the IDs of one level. */
 export function shortenIds(ids: readonly string[]): Map<string, string> {
@@ -74,6 +83,7 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   const items = new Map(sorted.map((item) => [item.key, item]));
   const nodes = new Map<string, SpecNode>();
   const shortIds = new Map<string, string>();
+  const linkIds = new Map<string, string>();
   const duplicates = new Map<string, string[]>();
 
   // The app does not know which part of a file changed, so only its top item says that it did.
@@ -100,13 +110,19 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
 
   for (const level of SPEC_LEVELS) {
     const same = sorted.filter((item) => item.level === level);
-    const short = shortenIds(same.map((item) => item.id));
+    const ids = same.map((item) => item.id);
+    const short = lastIdParts(ids);
+    const unique = shortenIds(ids);
+    const uses = new Map<string, number>();
+    for (const part of short.values()) uses.set(part, (uses.get(part) ?? 0) + 1);
     const byFullId = new Map<string, string[]>();
     const idInEpic = (item: SpecItem): string => JSON.stringify([epicOf(item), item.id]);
     for (const item of same) if (item.id) byFullId.set(idInEpic(item), [...(byFullId.get(idInEpic(item)) ?? []), item.key]);
     for (const item of same) {
       const { id, key } = item;
-      shortIds.set(key, short.get(id) ?? '');
+      const shortId = short.get(id) ?? '';
+      shortIds.set(key, shortId);
+      linkIds.set(key, (uses.get(shortId) ?? 0) > 1 ? unique.get(id)! : shortId);
       const others = byFullId.get(idInEpic(item))?.filter((other) => other !== key) ?? [];
       if (others.length > 0) duplicates.set(key, others);
     }
@@ -169,7 +185,29 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   group(NO_PARENT, 'No parent found', loose('story'), all);
 
   finish(all);
-  return { items, statuses, all, nodes, shortIds, duplicates, unmarked };
+  return { items, statuses, all, nodes, shortIds, linkIds, duplicates, unmarked };
+}
+
+/**
+ * The path above an open file: the items above it, then the file. Empty if the file has no specs.
+ * A file that only holds items inside it has the items above all of them, and its own name last.
+ * `scope` is the board to open, or null for an entry without a board.
+ */
+export function specFilePath(model: SpecModel, path: string): { scope: string | null; title: string }[] {
+  const inside = [...model.items.values()].filter((item) => item.path === path);
+  if (inside.length === 0) return [];
+  const own = inside.find((item) => item.heading === null);
+  const [first, ...others] = own ? [own] : inside;
+  const rest = others.map((item) => new Set(ancestorsOf(model, item.key).map((node) => node.key)));
+  const above = ancestorsOf(model, first.key).filter((node) => node.item?.path !== path && rest.every((keys) => keys.has(node.key)));
+  return [
+    { scope: ALL_SPECS, title: model.all.title },
+    ...above.map((node) => ({ scope: node.key, title: node.title })),
+    // The last entry is the open page. Only an item above a story also has a board.
+    own
+      ? { scope: own.level === 'story' ? null : own.key, title: own.title }
+      : { scope: null, title: path.split('/').pop()! },
+  ];
 }
 
 /** The nodes above a node, highest first, without "All specs". */

@@ -16,6 +16,7 @@ import {
   SPEC_TEXT_EXTENSIONS,
 } from '../../ui-core/src/previews/previewTypes.ts';
 import { slugifyHeading } from '../../ui-core/src/markdown/linkSlicer.ts';
+import { BOARD_VIEW_PATH } from '../../ui-core/src/specView.ts';
 import { makeMover, rewriteLinks, type Move } from '../../ui-core/src/markdown/linkRewrite.ts';
 import {
   createLinkScanner,
@@ -732,6 +733,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       env.showingFile(currentPath);
     },
     async openInNewTab(rel, headingSlug, docRel) {
+      if (rel === BOARD_VIEW_PATH) return env.openTab(rel, headingSlug ?? null);
       const path = await resolveReadable(rel, docRel);
       if (isSpecBrowserFile(path)) env.openTab(path, headingSlug ?? null);
       else env.openRaw(baseName(path), await store.readBytes(path));

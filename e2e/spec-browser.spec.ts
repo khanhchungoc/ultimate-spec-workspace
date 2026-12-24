@@ -146,9 +146,8 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const bookmarkBtn = page.locator(`${HOST_SELECTOR} .sb-addr-bookmark`);
     await expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // The outline is at the top of File info in the right panel, not in the file list.
-    const outline = page.locator(`${HOST_SELECTOR} #sb-rp-pane-outline`).getByRole('region', { name: 'Outline' });
-    await expect(page.locator(`${SIDEBAR_SELECTOR} .sb-fb-outline`)).toHaveCount(0);
+    const outline = page.locator(HOST_SELECTOR).getByRole('navigation', { name: 'Outline' });
+    await outline.locator('.sb-dots-rail').hover();
     const outlineItem = outline.getByRole('button', { name: '6. Login Sequence' });
     await expect(outlineItem).toBeVisible();
     await outlineItem.click();
@@ -166,11 +165,6 @@ test.describe('Ultimate Spec Browser E2E', () => {
     }
 
     await expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
-
-    await page.locator(`${HOST_SELECTOR} #sb-rp-tab-comments`).click();
-    await expect(outline).toBeHidden();
-    await page.locator(`${HOST_SELECTOR} #sb-rp-tab-outline`).click();
-    await expect(outline).toBeVisible();
   });
 
   test('f. @viewer @tables table spotlight opens dialog without leaving inline edit mode and closes cleanly', async ({

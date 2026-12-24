@@ -76,35 +76,10 @@ test.describe('@web web host', () => {
     expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
   });
 
-  test('the Outline is at the top of File info and follows the open file', async ({ page }) => {
-    const para = 'Text of the section.\n\n'.repeat(30);
-    await page.evaluate(
-      async ({ folder, text }) => {
-        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
-        const writable = await (await dir.getFileHandle('long.md', { create: true })).createWritable();
-        await writable.write(text);
-        await writable.close();
-      },
-      { folder: FOLDER, text: `# Long\n\n${para}## Middle\n\n${para}## End\n\n${para}` }
-    );
-    await openFile(page, 'long.md');
-    const outline = page.locator('#app #sb-rp-pane-outline .sb-fb-outline');
-    const middle = outline.getByRole('button', { name: 'Middle' });
-    await middle.click();
-    await expect(page.locator('#app .sb-doc h2', { hasText: 'Middle' })).toBeInViewport();
-    // The highlight follows the scroll position.
-    await page.locator('#app .sb-doc h2', { hasText: 'End' }).evaluate((el) => el.scrollIntoView());
-    await expect(outline.getByRole('button', { name: 'End' })).toHaveAttribute('aria-current', 'location');
-
-    // A file with one heading folds the section; the file details stay visible below it.
+  test('File info shows the file details without an Outline', async ({ page }) => {
     await openFile(page, 'rules.md');
-    await expect(outline.getByRole('button', { name: /Outline/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(outline.getByRole('button', { name: 'Middle' })).toHaveCount(0);
     await expect(page.locator('#app #sb-rp-pane-outline .sb-info-card')).toBeVisible();
-
-    // A page without a right panel shows no outline.
-    await openFile(page, 'page.html');
-    await expect(page.locator('#app .sb-fb-outline')).toHaveCount(0);
+    await expect(page.locator('#app #sb-rp-pane-outline').getByText('Outline', { exact: true })).toHaveCount(0);
   });
 
   test('opens a folder and renders a spec', async ({ page }) => {

@@ -77,7 +77,7 @@ export interface SpecFilesViewDeps {
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
   removeWorkspaceFolder(dirPath?: string): Promise<void>;
-  openInBrowser(relPath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): Promise<void>;
+  openInBrowser(relPath: string, headingSlug: string | null, opts?: { compareHead?: boolean; inBoardTab?: boolean }): Promise<void>;
   openNativeDiff?(relPath: string): Promise<void>;
   getGitStatus?(): Promise<unknown>;
   getGitSetupState?(): Promise<unknown>;
@@ -275,7 +275,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               await deps.openInBrowser(
                 String(msg.relativePath ?? ''),
                 msg.headingSlug ?? null,
-                msg.opts && typeof msg.opts === 'object' ? (msg.opts as { compareHead?: boolean }) : undefined
+                msg.opts && typeof msg.opts === 'object' ? (msg.opts as { compareHead?: boolean; inBoardTab?: boolean }) : undefined
               );
               return reply(true);
             case 'openNativeDiff':

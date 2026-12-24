@@ -956,8 +956,8 @@ export function createActionBar(
     }
     const root = (anchorEl?.closest?.('.sb-root') as HTMLElement | null) ?? document;
     const toolbar = (root.querySelector('.sb-toolbar') ?? document.querySelector('.sb-toolbar')) as HTMLElement | null;
-    const breadcrumbs = (root.querySelector('.sb-heading-breadcrumbs') ??
-      document.querySelector('.sb-heading-breadcrumbs')) as HTMLElement | null;
+    const breadcrumbs = (root.querySelector('.sb-spec-path') ??
+      document.querySelector('.sb-spec-path')) as HTMLElement | null;
     let maxBottom = 0;
     for (const el of [toolbar, breadcrumbs]) {
       if (!el || !isStickyBarVisible(el)) continue;
