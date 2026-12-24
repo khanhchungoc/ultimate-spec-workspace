@@ -1,4 +1,23 @@
 [
-  { "dirName": "261001-room-booking", "slug": "room-booking", "status": "in-flight" },
-  { "dirName": "261120-visitor-check-in", "slug": "visitor-check-in", "status": "in-flight" }
+  {
+    "uuid": "01a1b2c3-0001-7000-8000-000000000001",
+    "slug": "room-catalog",
+    "dirName": "260914-room-catalog",
+    "scope": "feature",
+    "status": "complete"
+  },
+  {
+    "uuid": "01a1b2c3-0002-7000-8000-000000000002",
+    "slug": "room-booking",
+    "dirName": "261001-room-booking",
+    "scope": "feature",
+    "status": "in-flight"
+  },
+  {
+    "uuid": "01a1b2c3-0003-7000-8000-000000000003",
+    "slug": "visitor-check-in",
+    "dirName": "261120-visitor-check-in",
+    "scope": "feature",
+    "status": "in-flight"
+  }
 ]

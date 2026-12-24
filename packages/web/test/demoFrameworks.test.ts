@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectSpecs } from '../../ui-core/src/specBoard.ts';
+import { isSpecInput } from '../../ui-core/src/specSidecars.ts';
 import { buildSpecModel, columnCounts } from '../../ui-core/src/specView.ts';
 import { DEMOS } from '../src/demos/list.ts';
 
@@ -20,7 +21,7 @@ const EXPECTED: Record<string, { levels: number[]; columns: number[]; orphans: n
   openspec: { levels: [0, 0, 6], columns: [2, 2, 2, 0], orphans: 6 },
   'spec-kit': { levels: [0, 3, 9], columns: [5, 2, 2, 0], orphans: 3 },
   kiro: { levels: [0, 5, 8], columns: [4, 2, 2, 0], orphans: 5 },
-  'ai-dlc': { levels: [2, 5, 7], columns: [7, 0, 0, 0], orphans: 2 },
+  'ai-dlc': { levels: [3, 6, 9], columns: [7, 0, 2, 0], orphans: 3 },
   superpowers: { levels: [0, 0, 5], columns: [5, 0, 0, 0], orphans: 5 },
   gsd: { levels: [0, 4, 8], columns: [3, 0, 5, 0], orphans: 4 },
   'backlog-md': { levels: [2, 1, 8], columns: [4, 2, 2, 0], orphans: 2 },
@@ -32,7 +33,7 @@ function filesOf(slug: string) {
     .readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)).replace(/\\/g, '/'));
-  const docs = paths.filter((p) => p.endsWith('.md')).map((p) => ({ path: p, text: fs.readFileSync(path.join(root, p), 'utf8') }));
+  const docs = paths.filter(isSpecInput).map((p) => ({ path: p, text: fs.readFileSync(path.join(root, p), 'utf8') }));
   return { paths, docs };
 }
 
