@@ -43,6 +43,7 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
   const accessHistoryChanged = createListeners<EventArgs<FullAdapter['onAccessHistoryChanged']>>();
   const searchInFolder = createListeners<EventArgs<FullAdapter['onSearchInFolder']>>();
   const openBoard = createListeners<EventArgs<FullAdapter['onOpenBoard']>>();
+  const openSpecFolders = createListeners<EventArgs<FullAdapter['onOpenSpecFolders']>>();
   const trimMemory = createListeners<EventArgs<FullAdapter['onTrimMemory']>>();
   const unloadRequest = createListeners<[], boolean>();
   const tabVisibility = createListeners<EventArgs<FullAdapter['onTabVisibility']>>();
@@ -83,6 +84,8 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
         return searchInFolder.emit(msg.path);
       case 'openBoard':
         return openBoard.emit(msg.scope);
+      case 'openSpecFolders':
+        return openSpecFolders.emit(msg.dir, msg.mode);
       case 'expandedDirs':
         return expandedDirs.emit(msg.dirs);
       case 'addFileNote':
@@ -271,6 +274,16 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
       call('takePendingOpenBoard').then(
         (scope) => {
           if (typeof scope === 'string') cb(scope);
+        },
+        () => {}
+      );
+      return off;
+    },
+    onOpenSpecFolders: (cb) => {
+      const off = openSpecFolders.on(cb);
+      call('takePendingSpecFolders').then(
+        (req) => {
+          if (req && typeof req.dir === 'string') cb(req.dir, req.mode);
         },
         () => {}
       );

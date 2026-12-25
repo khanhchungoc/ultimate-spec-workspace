@@ -157,6 +157,8 @@ export interface FileBrowserHost {
   specs?: {
     source: SpecSource;
     openBoard(scope: string): void;
+    /** Opens the Spec Folders configuration page in the main tab instead of a narrow sidebar dialog. */
+    openLevels?(dir: string, mode: LevelsMode): void;
     save(patch: FileBrowserSpecState): void;
   };
 }
@@ -2860,6 +2862,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Asks what the folders below `dir` hold ('' is the workspace). */
   async function openLevels(dir: string, mode: LevelsMode) {
+    if (host.specs?.openLevels) {
+      host.specs.openLevels(dir, mode);
+      return;
+    }
     const source = host.specs!.source;
     const setup = specState.specFolders ?? {};
     const rows = levelRows(source.files(), weakFiles, allSpecs ?? [], setup, dir, mode !== 'ask');

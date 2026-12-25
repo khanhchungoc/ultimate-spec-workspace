@@ -55,6 +55,8 @@ export interface SpecFilesViewDeps {
   refreshFiles(): Promise<void>;
   /** Show the board of an item in the spec browser. `scope` is an opaque id, not a path to use. */
   openBoard(scope: string): void;
+  /** Open the Spec Folders configuration page in the main spec browser tab. */
+  openSpecFolders(dir: string, mode: 'ask' | 'setup' | 'change'): void;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
   removeWorkspaceFolder(dirPath?: string): Promise<void>;
@@ -196,8 +198,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               reply(true);
               await deps.savedSpecs()?.save(msg.setup, msg.files, msg.found);
               return;
-            case 'openBoard':
-              deps.openBoard(String(msg.scope ?? '').slice(0, 2000));
+            case 'openBoard': return deps.openBoard(String(msg.scope ?? '').slice(0, 2000)), reply(true);
+            case 'openSpecFolders':
+              deps.openSpecFolders(String(msg.dir ?? '').slice(0, 2000), msg.mode === 'ask' || msg.mode === 'setup' ? msg.mode : 'change');
               return reply(true);
             case 'getSettings':
               return reply(true, await deps.getSettings());

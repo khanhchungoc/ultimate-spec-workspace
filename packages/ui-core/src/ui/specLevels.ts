@@ -83,7 +83,7 @@ export function showSpecLevels(container: HTMLElement, req: SpecLevelsRequest): 
   const change = req.mode === 'change';
   const dialog = createDialog<SpecLevelsAnswer>(container, {
     kind: 'levels',
-    title: change ? 'Change levels' : req.mode === 'setup' ? 'Set up specs' : 'Open as Specs',
+    title: change ? 'Configure spec folders' : req.mode === 'setup' ? 'Set up spec folders' : 'Open as Specs',
     className: 'sb-levels',
   });
   const { uid, make } = dialog;

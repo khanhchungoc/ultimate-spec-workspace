@@ -32,6 +32,15 @@ export type StatusSetup = Readonly<Record<string, BoardColumn | null>>;
 /** Virtual path of the board page, next to the Search and History pages. */
 export const BOARD_VIEW_PATH = '__sb_board__';
 
+/** Virtual path of the Spec Folders configuration page. */
+export const SPEC_FOLDERS_VIEW_PATH = '__sb_spec_folders__';
+
+/**
+ * `ask` is for folders with weak clues. `setup` is for folders without any. `change` shows the saved choices,
+ * and any folder can go back to automatic.
+ */
+export type SpecLevelsMode = 'ask' | 'setup' | 'change';
+
 export const SPEC_SORTS = ['priority', 'id', 'title', 'updated', 'blocked'] as const;
 export type SpecSort = (typeof SPEC_SORTS)[number];
 

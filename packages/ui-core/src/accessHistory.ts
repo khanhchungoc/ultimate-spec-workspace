@@ -1,4 +1,5 @@
 import { normalizeRelPath, type AccessHistoryEntry } from '../../shared/src/accessHistory.ts';
+import { SPEC_FOLDERS_VIEW_PATH } from '../../shared/src/specs.ts';
 import { SEARCH_VIEW_PATH } from './search.ts';
 import { BOARD_VIEW_PATH } from './specView.ts';
 
@@ -37,9 +38,9 @@ const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
 
 let idSeq = 0;
 
-/** The History, Search and Board pages: they have a path, but there is no file behind it. */
+/** The History, Search, Board and Spec Folders pages: they have a path, but there is no file behind it. */
 export function isSpecialView(path: string): boolean {
-  return path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH || path === BOARD_VIEW_PATH;
+  return path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH || path === BOARD_VIEW_PATH || path === SPEC_FOLDERS_VIEW_PATH;
 }
 
 function isIgnoredPath(path: string): boolean {

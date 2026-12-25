@@ -85,6 +85,7 @@ export function startSidebarPage(container: HTMLElement, { vscode, mountFileBrow
     },
     refreshFiles: () => call('refreshFiles'),
     openBoard: (scope) => void call('openBoard', { scope }),
+    openSpecFolders: (dir, mode) => void call('openSpecFolders', { dir, mode }),
     open: (relativePath, headingSlug, opts) => void call('open', { relativePath, headingSlug, opts }),
     openNativeDiff: (relativePath) => call('openNativeDiff', { relativePath }),
     getGitStatus: () => call('gitGetStatus'),
