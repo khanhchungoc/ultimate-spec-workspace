@@ -100,8 +100,7 @@ export interface SpecCalls extends CommonCalls {
   getActivePath: Call<NoArgs, string>;
   readFile: Call<{ relativePath: string }, string>;
   readTextFile: Call<FileArgs, string>;
-  /** The bytes as base64. */
-  readBinary: Call<FileArgs, string>;
+  readBinary: Call<FileArgs, Uint8Array>;
   getAssetUrl: Call<FileArgs, string>;
   getFileInfo: Call<FileArgs, FileMetadata>;
   openExternal: Call<FileArgs>;

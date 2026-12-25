@@ -1816,7 +1816,9 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          reply(true, (await fs.promises.readFile(target.resolved)).toString('base64'));
+          // As bytes, not base64: VS Code passes a buffer on without turning it into text. The copy leaves out
+          // the rest of a buffer that Node shares between small files.
+          reply(true, new Uint8Array(await fs.promises.readFile(target.resolved)));
           break;
         }
         case 'getAssetUrl': {
@@ -2777,7 +2779,7 @@ function bindSpecBrowserWebview(
     }
   });
 
-  webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
+  webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri, currentRelPath);
 
   let unloaded = false;
   requestTabUnload.set(webviewPanel, () => {
@@ -2805,7 +2807,7 @@ function bindSpecBrowserWebview(
     else if (outbox.isReady()) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false } satisfies SpecEvent);
     if (unloaded && e.webviewPanel.visible) {
       unloaded = false;
-      webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
+      webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri, currentRelPath);
     }
     if (e.webviewPanel.active || e.webviewPanel.visible) {
       retryQueue.flush();
@@ -4548,13 +4550,21 @@ const UNLOADED_TAB_HTML =
   '<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\';" />' +
   '<style>html,body{background:var(--vscode-editor-background);margin:0;}</style></head><body></body></html>';
 
+/** Set by `scripts/bundle.mjs`: the files in `media/` that `ui-core.js` always loads. */
+declare const UI_CORE_CHUNKS: readonly string[];
+
 /** The preview frames inside this page get its security policy too: `style-src data:` is for the styles of HTML pages. */
-function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
+function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, relPath: string): string {
   const v = String(Date.now());
   const jsUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'))}?v=${v}`;
   const adapterUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'vscode-adapter.js'))}?v=${v}`;
   const cssUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'))}?v=${v}`;
   const nonce = crypto.randomBytes(16).toString('base64');
+  const preloads = UI_CORE_CHUNKS.map(
+    (file) => `<link rel="modulepreload" href="${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', file))}" />`
+  ).join('\n  ');
+  // The browser runs a sandboxed preview in a process of its own. An empty frame starts it while the app still loads.
+  const warmFrame = /\.html$/i.test(relPath) ? '<iframe hidden sandbox="allow-scripts" srcdoc="<p></p>"></iframe>' : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -4564,10 +4574,13 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Spec Explorer</title>
   <style>html,body{background:var(--vscode-editor-background);margin:0;}</style>
+  <link rel="modulepreload" href="${jsUri}" />
+  ${preloads}
   <link rel="stylesheet" href="${cssUri}" />
   <style id="sb-syntax-theme">${currentSyntaxCss()}</style>
 </head>
 <body>
+  ${warmFrame}
   <div id="app"></div>
   <script type="module" nonce="${nonce}">
     import { mountSpecBrowser, showConfirmDialog } from '${jsUri}';

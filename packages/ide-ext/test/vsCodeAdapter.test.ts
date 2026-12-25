@@ -80,7 +80,7 @@ test('a refused request rejects with the reason of the host', async () => {
 });
 
 test('bytes come as base64', async () => {
-  const page = open({ readBinary: Buffer.from([0, 200, 255]).toString('base64') });
+  const page = open({ readBinary: new Uint8Array([0, 200, 255]) });
   assert.deepEqual([...(await page.adapter.readBinary('a.png'))], [0, 200, 255]);
 });
 

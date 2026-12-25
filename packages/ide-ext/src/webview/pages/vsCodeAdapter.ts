@@ -21,15 +21,6 @@ export interface VsCodeAdapterDeps {
 /** Waits before the first request is sent again: a page that still loads can miss the answer. */
 const BOOTSTRAP_RETRY_MS = [1000, 2000, 4000, 8000];
 
-function decodeBase64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return bytes;
-}
-
 export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapterDeps): StorageAdapter {
   const channel = createHostChannel<SpecCalls>(vscode);
   const { call } = channel;
@@ -215,8 +206,7 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
     },
     refreshFiles: () => call('refreshFiles'),
     readTextFile: (relativePath, docRelativePath) => call('readTextFile', { relativePath, docRelativePath }),
-    readBinary: (relativePath, docRelativePath) =>
-      call('readBinary', { relativePath, docRelativePath }).then(decodeBase64ToBytes),
+    readBinary: (relativePath, docRelativePath) => call('readBinary', { relativePath, docRelativePath }),
     getAssetUrl: (relativePath, docRelativePath) => call('getAssetUrl', { relativePath, docRelativePath }),
     getFileInfo: (relativePath, docRelativePath) => call('getFileInfo', { relativePath, docRelativePath }),
     openExternal: (relativePath, docRelativePath) => call('openExternal', { relativePath, docRelativePath }),

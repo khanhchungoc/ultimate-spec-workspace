@@ -193,7 +193,7 @@ export function createPreviewHeader(doc: Document, opts: PreviewHeaderOptions): 
 
 /**
  * Loads raw bytes for a binary preview, preferring direct `getAssetUrl()` + `fetch()`
- * (avoiding base64 `postMessage` overhead) with fallback to `readBinary()`.
+ * (avoiding `postMessage` overhead) with fallback to `readBinary()`.
  * Enforces `ctx.maxPreviewBytes ?? MAX_BINARY_PREVIEW_BYTES`.
  */
 export async function loadBinaryPreviewBytes(ctx: PreviewContext): Promise<Uint8Array> {
