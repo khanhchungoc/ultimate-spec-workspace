@@ -1283,7 +1283,7 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   const treeEl = (browser.el as unknown as DomStub).querySelector('.sb-tree')!;
   browser.revealFolder('app-source/.workspace/demo-shop-project-base/specs/user-stories/published/100001-search-complete');
 
-  // Deep path renders the aligned 2-row grid with Home in row 1, Back in row 2, and root folder first.
+  // Deep path renders 2 rows: Back, Home and the path in row 1, the open folder in row 2.
   const barEl = treeEl.querySelector('.sb-fb-drill-bar.is-two-row');
   assert.ok(barEl);
   const gridEl = barEl!.querySelector('.sb-fb-drill-grid');
@@ -1298,11 +1298,41 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   const midCrumb = treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace"]')!;
   treeEl.fire('click', { target: midCrumb });
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, '.workspace');
-  // Navigating to root collapses to the compact single-row bar and hides the Home button.
+  // Navigating to root collapses to the compact single-row bar. Home stays, as the current place.
   const homeBtn = treeEl.querySelector('.sb-fb-drill-home[data-drill-nav=""]')!;
   treeEl.fire('click', { target: homeBtn });
   assert.ok(treeEl.querySelector('.sb-fb-drill-bar.is-single-row'));
-  assert.equal(treeEl.querySelector('.sb-fb-drill-home'), null);
+  assert.ok(treeEl.querySelector('.sb-fb-drill-back'));
+  assert.ok(treeEl.querySelector('.sb-fb-drill-home')!.classList.contains('is-current'));
+});
+
+test('Home names the workspace, not its first folder, when several folders are open', async () => {
+  const folder = (name: string) => ({
+    name,
+    path: name,
+    kind: 'dir' as const,
+    workspaceRoot: true,
+    children: [{ name: 'a.md', path: `${name}/a.md`, kind: 'file' as const }],
+  });
+  const homeOf = async (nodes: ReturnType<typeof folder>[]) => {
+    const browser = createFileBrowser(makeDoc(), {
+      listTree: async () => nodes,
+      open: () => {},
+      saveExpandedDirs: () => {},
+      getWorkspaceRoot: () => '/ws/first',
+    });
+    await browser.reload();
+    const treeEl = (browser.el as unknown as DomStub).querySelector('.sb-tree')!;
+    return { browser, home: () => treeEl.querySelector('.sb-fb-drill-home')!, label: () => treeEl.querySelector('.sb-fb-drill-home-label')!.textContent };
+  };
+  const many = await homeOf([folder('first'), folder('second')]);
+  assert.equal(many.label(), 'Workspace');
+  many.browser.revealFolder('first');
+  assert.equal(many.label(), 'Workspace');
+  assert.equal(many.home().getAttribute('title'), 'Go to Workspace (all folders)');
+
+  const one = await homeOf([{ ...folder('docs'), workspaceRoot: false }]);
+  assert.equal(one.label(), 'first');
 });
 
 test('split sidebar opens a second independent folder pane via middle-click, context menu, and closes cleanly', async () => {
@@ -1371,7 +1401,7 @@ test('split sidebar opens a second independent folder pane via middle-click, con
   splitTreeEl.fire('click', { target: guidesRowAfterExpand });
   splitTreeEl.fire('dblclick', { target: splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')! });
   assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'guides');
-  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent ?? '', 'Workspace');
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.querySelector('.sb-fb-drill-home-label')?.textContent ?? '', 'Workspace');
 
   // Clicking a file in the split pane opens it in the editor.
   const introRow = splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]')!;
@@ -1559,8 +1589,8 @@ test('file browser saves and restores main folder and split pane state across re
   // Deleted remembered folder falls back cleanly to root ('').
   second.setBrowseState?.({ browseDir: 'deleted-folder', splitBrowseDir: 'also-deleted' });
   await second.reload();
-  assert.equal(tree2.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'Workspace');
-  assert.equal(splitTree2.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'Workspace');
+  assert.equal(tree2.querySelector('.sb-fb-drill-crumb.is-current')?.querySelector('.sb-fb-drill-home-label')?.textContent, 'Workspace');
+  assert.equal(splitTree2.querySelector('.sb-fb-drill-crumb.is-current')?.querySelector('.sb-fb-drill-home-label')?.textContent, 'Workspace');
 });
 
 

@@ -17,7 +17,7 @@
     "packages/ui-core/src/ui/addressBar.ts": 1100,
     "packages/ui-core/src/ui/app.ts": 13500,
     "packages/ui-core/src/ui/blockEditor.ts": 1900,
-    "packages/ui-core/src/ui/boardPage.ts": 1000,
+    "packages/ui-core/src/ui/boardPage.ts": 900,
     "packages/ui-core/src/ui/bookmarksPane.ts": 900,
     "packages/ui-core/src/ui/commentsPanel.ts": 1200,
     "packages/ui-core/src/ui/crossBlockSelection.ts": 1000,

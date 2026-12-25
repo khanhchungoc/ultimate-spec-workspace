@@ -80,11 +80,13 @@
   position: sticky;
   top: 0;
   z-index: 4;
+  container-type: inline-size;
 }
 
+/* Aligned to the first line, so Back and Home stay in place when a long path wraps. */
 .sb-fb-drill-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
   min-width: 0;
 }
@@ -92,40 +94,19 @@
 .sb-fb-drill-grid {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: center;
+  align-items: start;
   column-gap: 4px;
   row-gap: 2px;
   min-width: 0;
 }
 
-.sb-fb-drill-bar.has-close .sb-fb-drill-grid {
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.sb-fb-drill-row :is(.sb-fb-drill-crumb, .sb-fb-drill-sep) {
+  min-height: 20px;
 }
 
-.sb-fb-drill-grid .sb-fb-drill-home {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.sb-fb-drill-grid .sb-fb-drill-ancestors {
+/* Under the path, in line with Home. */
+.sb-fb-drill-grid > .sb-fb-drill-current {
   grid-column: 2;
-  grid-row: 1;
-}
-
-.sb-fb-drill-grid .sb-fb-split-close {
-  grid-column: 3;
-  grid-row: 1;
-}
-
-.sb-fb-drill-grid .sb-fb-drill-back {
-  grid-column: 1;
-  grid-row: 2;
-}
-
-.sb-fb-drill-grid .sb-fb-drill-current {
-  grid-column: 2 / -1;
-  grid-row: 2;
   justify-self: start;
 }
 
@@ -200,22 +181,28 @@
 .sb-fb-drill-home {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 4px;
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  padding: 0;
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.sb-fb-drill-home:disabled {
-  opacity: 0.35;
-  cursor: default;
-  pointer-events: none;
+.sb-fb-drill-home.is-current {
+  flex: 0 1 auto;
 }
 
-.sb-fb-drill-home:hover:not(.is-current):not(:disabled),
-.sb-fb-drill-home:focus-visible:not(.is-current):not(:disabled) {
+.sb-fb-drill-home:not(.is-current) .sb-fb-drill-home-label {
+  max-width: 96px;
+}
+
+/* A narrow list keeps the room for the folders: the icon and its tooltip stay. */
+@container (max-width: 240px) {
+  .sb-fb-drill-home:not(.is-current) .sb-fb-drill-home-label {
+    display: none;
+  }
+}
+
+.sb-fb-drill-home:hover:not(.is-current),
+.sb-fb-drill-home:focus-visible:not(.is-current) {
   background: var(--sb-accent);
   color: var(--sb-accent-fg);
   outline: none;
@@ -229,6 +216,8 @@
 }
 
 .sb-fb-drill-sep {
+  display: inline-flex;
+  align-items: center;
   color: var(--sb-fg);
   opacity: 0.6;
   font-size: var(--text-sm);

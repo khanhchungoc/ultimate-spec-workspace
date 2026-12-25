@@ -490,7 +490,7 @@ test('sidebar menu shows single-line icon/check, uses end ellipsis in single-lin
   assert.doesNotMatch(fbTs, /sb-fb-search-toggle/);
   assert.doesNotMatch(fbTs, /sb-fb-focus-current/);
   assert.match(fbTs, /iconSvg\(canRestore \? 'expand-all' : 'collapse-all', 14\)/);
-  assert.match(fbTs, /sb-fb-drill-workspace/);
+  assert.match(fbTs, /sb-fb-drill-home-label/);
   assert.match(css, /\.sb-tree-wrap\.is-single-line \.sb-label-head,\s*\.sb-fb-split-pane\.is-single-line \.sb-label-head\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
   assert.match(css, /\.sb-tree-wrap:hover \.sb-tree-children::before,\s*\.sb-fb-split-pane:hover \.sb-tree-children::before\s*\{\s*opacity:\s*1;\s*\}/);
   assert.doesNotMatch(css, /\.sb-tree-dir:is\(\.is-active-parent, \.is-active-ancestor\) \+ \.sb-tree-children::before\s*\{\s*opacity:\s*1;\s*\}/);

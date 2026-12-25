@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Specs section and spec board: specs in closed folders no longer disappear and come back while other files in the workspace are created or deleted. They also show sooner if many files change during the start.
+- File list: **Home** in the folder path now has a name, stays in the same place at every level, and always goes to the top of the root list. Before, it did nothing if the root list was scrolled into a folder. With several workspace folders, the root is now called **Workspace**, not the name of the first folder.
+- Spec board: the search field is now on the right. **Collapse all** and **Expand all** are now one entry in the **(...)** menu.
 - Specs: epics, features and stories no longer need an exact `type` field. A type such as `Technical User Story` counts, and an unknown type no longer hides a file with a clear name, such as `pay.us.md`. IDs such as `US001` and `us_001` count, also in an `epic-01-…` folder. So do names such as `pay-user-story.md`, and `us-pay.md`, `pay_us.md`, `epic-pay.md` or `feature-pay.md` if the text or the folder also shows it. A file with one "As a …, I want …" sentence and acceptance criteria is a story, whatever its name.
 - The web app and the right-click menu of the VS Code Explorer now use the name **Ultimate Spec Explorer**, as everywhere else.
 - Spec board: a spec now always shows in the sheet over the board first, also from a title, an ID, a row of the list, and a "Depends on" ID. **Open** in the sheet opens the full page. Ctrl+click, a middle-click and Ctrl+Enter still open a new tab.
