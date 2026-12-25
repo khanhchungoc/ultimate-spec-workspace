@@ -50,6 +50,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Export and import HTML | `core/ui/htmlExchange.ts` (`createHtmlExchange`), `core/export/htmlExporter.ts`, `exportViewerScript.ts`, `htmlCommentImport.ts` |
 | Settings | `UserSettings` in `core/adapter.ts`; `app.ts`: `applySettings`, `setSettingsOpen`; `ext/extension.ts`: `readSettings`, `saveUserSettings` |
 | Markdown parse, render | `core/markdown/parser.ts` (`parseSpecBlocks`), `renderer.ts` (`renderBlockHtml`); `app.ts`: `renderDocumentCore` |
+| Motion | `core/ui/motion.ts` (`isMotionEnabled`, `jumpBehavior`, `highlightElement`, `fadeInContent`), `statusPill.ts` (short messages); opening of menus and bars: `core/styles/components.css` |
 | Design tokens, shared UI | `core/styles/tokens/`, `core/styles/components.css`; `core/ui/icons.ts`, `dialogShell.ts` (all dialogs), `popup.ts` (small menus), `confirmDialog.ts`, `contextMenu.ts` |
 | Host file operations | `ext/fileOps.ts`, `safeFiles.ts`, `specTree.ts` (path guards); links to fix after a move: `shared/linkRewrite.ts`, `linkScan.ts` |
 | Git status, commit, discard | `ext/gitStatus.ts`, `gitSync.ts`; `extension.ts`: `commitAndPushWorkspace`, `discardChangesWorkspace`; `core/ui/commitDialog.ts` |

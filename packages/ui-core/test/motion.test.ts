@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {
   animateFolderCollapse,
   animateFolderExpand,
+  fadeInContent,
+  highlightElement,
   isMotionEnabled,
+  jumpBehavior,
   pulseElement,
 } from '../src/ui/motion.ts';
 
@@ -57,6 +60,42 @@ test('isMotionEnabled respects prefers-reduced-motion media query', () => {
       assert.equal(isMotionEnabled(), true);
     },
   );
+});
+
+test('isMotionEnabled follows the reduced motion class that VS Code sets on the page', () => {
+  const body = (names: string[]) => ({ classList: { contains: (name: string) => names.includes(name) } });
+  const win = (names: string[]) => ({ matchMedia: () => ({ matches: false }), document: { body: body(names) } });
+  withMockWindow(win(['vscode-dark', 'vscode-reduce-motion']), () => assert.equal(isMotionEnabled(), false));
+  withMockWindow(win(['vscode-dark']), () => assert.equal(isMotionEnabled(), true));
+});
+
+test('jumpBehavior scrolls to a near target and shows a far one at once', () => {
+  const at = (top: number) =>
+    ({ ownerDocument: { defaultView: { innerHeight: 800 } }, getBoundingClientRect: () => ({ top }) }) as unknown as Element;
+  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
+    assert.equal(jumpBehavior(at(900)), 'smooth');
+    assert.equal(jumpBehavior(at(-900)), 'smooth');
+    assert.equal(jumpBehavior(at(1300)), 'instant');
+    assert.equal(jumpBehavior(at(-20000)), 'instant');
+  });
+  withMockWindow({ matchMedia: () => ({ matches: true }) }, () => assert.equal(jumpBehavior(at(100)), 'instant'));
+});
+
+test('with reduced motion the jump highlight stays, because it does not move, and the file fade does not run', () => {
+  let calls = 0;
+  let frames: unknown;
+  const el = { animate: (next: unknown) => { calls += 1; frames = next; return {}; } } as unknown as Element;
+  withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
+    fadeInContent(el);
+    assert.equal(calls, 0);
+    highlightElement(el);
+    assert.equal(calls, 1);
+  });
+  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => fadeInContent(el));
+  assert.equal(calls, 2);
+  // A move would scroll the page a little, which closes an open menu.
+  assert.deepEqual(Object.keys(frames as object), ['opacity']);
+  assert.doesNotThrow(() => highlightElement(null));
 });
 
 test('pulseElement runs tactile spring pulse with defaults and custom options', () => {

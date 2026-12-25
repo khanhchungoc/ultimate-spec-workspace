@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Another file or page in the same tab, also Home or another item on the spec board, now fades in softly, so you see that the page changed. It takes about a fifth of a second. A reload of the same file has no fade.
+- Menus, the selection bar, the link box, the find bar, the notes panel and the full-screen table now ease in when they open. They still close at once.
+- Spec board: the stories and files inside a card now slide open and closed.
+- The page behind the sheet at the bottom now gets dark and light again gradually, and the sheet stays solid while it slides.
+- Jumps in a long document no longer scroll for more than a second: a far target shows at once, and a tint marks it. Before, the mark was over before the target was on the screen.
+- Web app: a folder in the file list now also closes smoothly, and the list is no longer drawn twice.
+- Short messages such as "Saved" slide in and fade out.
+- The app now follows the VS Code setting to reduce motion, and jumps no longer scroll smoothly when the system asks for less motion.
 - Specs section and spec board: specs in closed folders no longer disappear and come back while other files in the workspace are created or deleted. They also show sooner if many files change during the start.
 - File list: **Home** in the folder path now has a name, stays in the same place at every level, and always goes to the top of the root list. Before, it did nothing if the root list was scrolled into a folder. With several workspace folders, the root is now called **Workspace**, not the name of the first folder.
 - Spec board: the search field is now on the right. **Collapse all** and **Expand all** are now one entry in the **(...)** menu.

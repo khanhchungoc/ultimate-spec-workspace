@@ -58,19 +58,33 @@
   position: fixed;
   inset: 0;
   z-index: var(--sb-z-modal);
-  background: var(--sb-overlay);
-  opacity: 0;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  transition: opacity var(--dur-base) var(--curve-out);
 }
 
-.sb-link-modal-backdrop.is-open {
+/* While the sheet closes, the page behind it already takes clicks. */
+.sb-link-modal-backdrop:not(.is-open) {
+  pointer-events: none;
+}
+
+/* The dark layer fades on its own, so the sheet stays solid while it slides. --curve-out would be dark after a few frames. */
+.sb-link-modal-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--sb-overlay);
+  opacity: 0;
+  transition: opacity var(--dur-layout) var(--curve-inout);
+}
+
+.sb-link-modal-backdrop.is-open::before {
   opacity: 1;
+  transition-duration: var(--dur-scrim);
 }
 
 .sb-link-modal {
+  position: relative;
   box-sizing: border-box;
   width: min(1100px, calc(100vw - 32px));
   height: 90vh;
@@ -98,7 +112,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sb-link-modal-backdrop { transition-duration: 0.08s; }
+  .sb-link-modal-backdrop::before,
+  .sb-link-modal-backdrop.is-open::before { transition-duration: 0.08s; }
   .sb-link-modal { transform: none; transition: none; }
 }
 

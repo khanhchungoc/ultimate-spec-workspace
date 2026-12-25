@@ -297,7 +297,7 @@ function fakeContainer() {
   };
   // `closest` finds the pressed element, and nothing around it.
   const click = (attrs: Record<string, string>) =>
-    listeners.get('click')!({ target: { closest: () => ({ getAttribute: (n: string) => attrs[n] ?? null, closest: () => null, matches: () => false }) } });
+    listeners.get('click')!({ target: { closest: () => ({ getAttribute: (n: string) => attrs[n] ?? null, setAttribute: () => {}, closest: () => null, matches: () => false }) } });
   const type = (event: string, field: string, value: string) =>
     listeners.get(event)!({ target: { value, getAttribute: () => field } });
   return { element, parts, listeners, click, type };
