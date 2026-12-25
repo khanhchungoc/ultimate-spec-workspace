@@ -47,7 +47,7 @@ const allSpecs = (page: Page) => page.locator('.sb-tree-item[data-spec-key=":all
 /** The stories of an epic are cards on its own board. A press on its card, beside the title, opens that board. */
 const openEpic = (page: Page, title: string) => page.locator('.sb-bp-card', { hasText: title }).click({ position: { x: 4, y: 4 } });
 
-const optionsButton = (page: Page) => page.getByRole('button', { name: 'Sort and columns' });
+const optionsButton = (page: Page) => page.getByRole('button', { name: 'Board options' });
 
 const sortBy = async (page: Page, name: string) => {
   await optionsButton(page).click();
@@ -81,12 +81,13 @@ test.describe('@web spec board', () => {
     await expect(rows).toHaveCount(32);
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toBeFocused();
-    // One button: close all, back to what was open, then open all.
-    await page.getByRole('button', { name: 'Collapse all', exact: true }).click();
+    // One menu entry: close all rows, then open all.
+    await optionsButton(page).click();
+    await page.getByRole('menuitem', { name: 'Collapse all', exact: true }).click();
     await expect(rows).toHaveCount(2);
-    await page.getByRole('button', { name: 'Expand the rows that were open before' }).click();
-    await expect(rows).toHaveCount(32);
-    await page.getByRole('button', { name: 'Expand all', exact: true }).click();
+    await expect(optionsButton(page)).toBeFocused();
+    await optionsButton(page).click();
+    await page.getByRole('menuitem', { name: 'Expand all', exact: true }).click();
     await expect(rows).toHaveCount(42);
     await sortBy(page, 'Title');
     await expect(rows.nth(1)).toContainText('Cancel a booking');
@@ -643,6 +644,43 @@ test.describe('@web spec board', () => {
     await expect(folder).toHaveText('user-stories');
     await files.locator('[data-drill-back]').click();
     await expect(folder).toHaveText('room-booking');
+  });
+
+  test('Home in the folder path stays in place, and goes to the top of the list after a scroll', async ({ page }) => {
+    const deep = 'requirements/output/epic-01-regional-margin-bi/stories/drafts';
+    const many = Array.from({ length: 60 }, (_, n) => [`requirements/f-${String(n).padStart(2, '0')}.md`, '# F']);
+    await openFolder(page, { [`${deep}/a.md`]: '# A', 'z/z.md': '# Z', ...Object.fromEntries(many) });
+    const files = page.locator('.sb-tree').first();
+    const home = files.locator('.sb-fb-drill-home');
+    const current = files.locator('.sb-fb-drill-crumb.is-current');
+    await expect(home).toHaveText(FOLDER);
+    const start = (await home.boundingBox())!;
+
+    // Scrolled at the root: the path shows the folder on screen, and Home still works.
+    await files.locator('[data-toggle-dir="requirements"]').click();
+    await expect(files.locator('[data-open-path="requirements/f-00.md"]')).toBeVisible();
+    await files.evaluate((el) => (el.scrollTop = 600));
+    await expect(current).toHaveText('requirements');
+    await home.click();
+    await expect(current).toHaveText(FOLDER);
+    expect(await files.evaluate((el) => el.scrollTop)).toBe(0);
+
+    for (const dir of ['requirements', 'requirements/output', 'requirements/output/epic-01-regional-margin-bi']) {
+      const row = files.locator(`.sb-tree-dir[data-toggle-dir="${dir}"]`);
+      // The list draws the row again after a click, so scripted clicks get no double-click event of their own.
+      await row.click();
+      await row.click();
+      await row.dispatchEvent('dblclick');
+      await expect(current).toHaveText(dir.split('/').pop()!);
+      await expect
+        .poll(async () => {
+          const box = await home.boundingBox();
+          return box && Math.abs(box.x - start.x) + Math.abs(box.y - start.y);
+        })
+        .toBeLessThan(2);
+    }
+    await home.click();
+    await expect(current).toHaveText(FOLDER);
   });
 
   test('outline dots: the place on screen, the list over the text, and the keyboard', async ({ page }) => {

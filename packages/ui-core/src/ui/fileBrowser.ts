@@ -2338,10 +2338,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       path: parts.slice(0, idx + 1).join('/'),
       isLast: idx === parts.length - 1,
     }));
-    const showHome = segments.length > 0;
-    const homeBtnHtml = showHome
-      ? `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`
-      : '';
+    // Several workspace folders: the root is the list of them, so it must not take the name of the first one.
+    const multiRoot = cachedTree.some((n) => n.workspaceRoot);
+    const rawRoot = multiRoot ? '' : (host.getWorkspaceRoot?.() || bookmarksRaw?.workspaceRoot || '').replace(/[\\/]+$/, '');
+    const homeName = rawRoot.split(/[\\/]/).pop() || 'Workspace';
+    const atRoot = segments.length === 0;
+    const homeTitle = atRoot ? rawRoot || homeName : `Go to ${homeName}${multiRoot ? ' (all folders)' : ' (top folder)'}`;
+    const homeHtml =
+      `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home${atRoot ? ' is-current' : ''}" data-drill-nav="" data-drill-drop-dir="" aria-label="${escapeHtml(atRoot ? homeName : homeTitle)}" title="${escapeHtml(homeTitle)}">` +
+      `${iconSvg('home', 13)}<span class="sb-fb-drill-home-label sb-truncate">${escapeHtml(homeName)}</span></button>`;
     const backBtnHtml = `<button type="button" class="sb-fb-drill-back sb-icon-btn is-sm" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>`;
     const navLabel = isSplitPane ? 'Split folder path' : 'Folder path';
     const expandedAttr = isSplitPane ? ` aria-expanded="${String(!splitCollapsed)}" title="Click empty space or double-click header to collapse/expand"` : '';
@@ -2353,28 +2358,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}"${findDirNode(cachedTree, item.path)?.workspaceRoot ? ' data-workspace-root="1"' : ''} data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.title ?? item.path)}">${escapeHtml(item.name)}</button>`;
     const sepHtml = `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`;
 
+    // Back and Home keep the same place at every depth.
+    const barHtml = (rowClass: string, path: string, below = '') =>
+      `<div class="sb-fb-drill-bar ${rowClass}" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
+      `<div class="sb-fb-drill-grid">${backBtnHtml}` +
+      `<div class="sb-fb-drill-row">${homeHtml}${path}${closeBtnHtml}</div>${below}</div></div>`;
+
     if (segments.length <= 1) {
       opts.setCrumbsBuild(() => '');
       opts.setSegmentCount(0);
-      const rawRoot = (host.getWorkspaceRoot?.() || bookmarksRaw?.workspaceRoot || '').replace(/[\\/]+$/, '');
-      const workspaceName = rawRoot ? rawRoot.split(/[\\/]/).pop() || 'Workspace' : 'Workspace';
-      const singleCrumb =
-        segments.length === 1
-          ? renderCrumb(segments[0], ' sb-fb-drill-current')
-          : renderCrumb(
-              { name: workspaceName, path: '', isLast: true, title: rawRoot || workspaceName },
-              ' sb-fb-drill-current sb-fb-drill-workspace'
-            );
-      return (
-        `<div class="sb-fb-drill-bar is-single-row" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
-        `<div class="sb-fb-drill-row">` +
-        homeBtnHtml +
-        backBtnHtml +
-        `<div class="sb-fb-drill-crumbs">${singleCrumb}</div>` +
-        closeBtnHtml +
-        `</div>` +
-        `</div>`
-      );
+      return barHtml('is-single-row', atRoot ? '' : sepHtml + renderCrumb(segments[0], ' sb-fb-drill-current'));
     }
     const ancestors = segments.slice(0, -1);
     const rootSeg = ancestors[0];
@@ -2395,16 +2388,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     };
     opts.setCrumbsBuild(buildAncestors);
     opts.setSegmentCount(middleAncestors.length);
-    return (
-      `<div class="sb-fb-drill-bar is-two-row${isSplitPane ? ' has-close' : ''}" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
-      `<div class="sb-fb-drill-grid">` +
-      homeBtnHtml +
-      `<div class="sb-fb-drill-crumbs sb-fb-drill-ancestors">${buildAncestors(null)}</div>` +
-      closeBtnHtml +
-      backBtnHtml +
-      renderCrumb(currentSeg, ' sb-fb-drill-current') +
-      `</div>` +
-      `</div>`
+    return barHtml(
+      'is-two-row',
+      `${sepHtml}<div class="sb-fb-drill-crumbs sb-fb-drill-ancestors">${buildAncestors(null)}</div>`,
+      renderCrumb(currentSeg, ' sb-fb-drill-current')
     );
   }
 
@@ -2527,7 +2514,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function navigateSplitDir(targetDir: string) {
     if (splitBrowseDir === null) return;
     const clean = normalizePath(targetDir).replace(/^\//, '');
-    if (clean === splitBrowseDir) return;
+    if (clean === splitBrowseDir) {
+      splitTreeEl.scrollTop = 0;
+      updateSplitBreadcrumb();
+      return;
+    }
     splitBrowseHistory.push(splitBrowseDir);
     splitBrowseForward = [];
     splitBrowseDir = clean;
@@ -2620,6 +2611,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   let reloadSeq = 0;
+  /**
+   * The reload that is on screen. Each newer answer is shown, not only the last one: while files
+   * change all the time, the last one is always still on its way.
+   */
+  let shownReload = 0;
   async function reload() {
     const seq = ++reloadSeq;
     isReloading = true;
@@ -2630,7 +2626,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     try {
       const nextTree = await host.listTree();
-      if (seq !== reloadSeq) return;
+      if (seq < shownReload) return;
+      shownReload = seq;
       preserveLoadedLazyDirs(nextTree);
       cachedTree = nextTree;
       treeLoaded = true;
@@ -2662,6 +2659,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   /** Longer than this and the search counts as failed, so no spinner stays for ever. */
   const SPEC_TIMEOUT_MS = 60_000;
   let specSeq = 0;
+  /** The search that is on screen, see `shownReload`. */
+  let shownSpecSeq = 0;
   let specTimer: ReturnType<typeof setTimeout> | null = null;
 
   function lazyDirs(nodes: readonly FileTreeNode[], found = new Set<string>()): Set<string> {
@@ -2718,7 +2717,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     } finally {
       clearTimeout(timeout);
     }
-    if (seq !== specSeq) return;
+    if (seq < shownSpecSeq) return;
+    shownSpecSeq = seq;
     if (items !== allSpecs) {
       allSpecs = items;
       const files = host.specs.source.files();
@@ -3374,6 +3374,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (navCrumb && navCrumb.dataset.drillNav !== undefined) {
       if (navCrumb.dataset.drillNav !== currentBrowseDir) {
         navigateDrillDir(navCrumb.dataset.drillNav);
+      } else {
+        // The path follows the scroll position, so this folder can be open but scrolled past.
+        treeEl.scrollTop = 0;
+        updateSticky();
       }
       return true;
     }

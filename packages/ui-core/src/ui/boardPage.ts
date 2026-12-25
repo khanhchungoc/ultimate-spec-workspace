@@ -12,13 +12,13 @@ import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuEntry, 
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
-import { iconSvg, treeChevronHtml, treeFileIconHtml, TREE_SPACER_HTML } from './icons.ts';
+import { iconSvg, treeChevronHtml, treeFileIconHtml, TREE_SPACER_HTML, type IconName } from './icons.ts';
 import { attachColumnResize } from './listColumns.ts';
 import { specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
 
 type ColumnKey = BoardColumn | 'none';
 
-export interface BoardPageState { query: string; /** Cards shown per column, by column */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list, and of the cards that show what is inside */ expanded: readonly string[]; /** What was open in each view before all rows closed */ before: Readonly<Partial<Record<SpecView, readonly string[]>>>; scrollTop?: number }
+export interface BoardPageState { query: string; /** Cards shown per column, by column */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list, and of the cards that show what is inside */ expanded: readonly string[]; scrollTop?: number }
 /** What the cards and list rows show about files, by path. */
 export interface BoardPageMarks {
   model?: SpecModel | null;
@@ -88,7 +88,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-copy', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-col-edge'] as const;
+const FOCUS_KEYS = ['data-bp-copy', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
 
 const hidden = (text: string): string => `<span class="sb-sr-only">${escapeHtml(text)}</span>`;
 /** An icon without a word: a hint on hover and a label for screen readers. */
@@ -483,7 +483,7 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   return `<div class="sb-bp-cols" style="--sb-bp-n:${columns.length}">${columnsHtml(model, columns, found, state, data, shown)}</div>`;
 }
 
-/** The rows that the one button opens and closes, and those that are open now. */
+/** The rows that the one menu entry opens and closes, and those that are open now. */
 interface Openable { keys: readonly string[]; open: readonly string[] }
 
 function openableOf(data: BoardPageData, state: BoardPageState): Openable {
@@ -506,30 +506,11 @@ function openableOf(data: BoardPageData, state: BoardPageState): Openable {
   return { keys, open: state.expanded.filter((key) => all.has(key)) };
 }
 
-/** What the next press does: close all rows, then open the ones from before, then open all. */
-function nextExpand(data: BoardPageData, state: BoardPageState): { act: 'none' | 'before' | 'all'; open: readonly string[] } | null {
+/** The one menu entry for all rows: it closes them if any row is open, else it opens them. */
+export function nextExpand(data: BoardPageData, state: BoardPageState): { label: string; icon: IconName; open: readonly string[] } | null {
   const { keys, open } = openableOf(data, state);
   if (keys.length === 0) return null;
-  const isAll = (some: readonly string[]): boolean => keys.every((key) => some.includes(key));
-  const known = new Set([...keys, ...(data.files?.keys() ?? [])]);
-  const before = (state.before[data.view] ?? []).filter((key) => known.has(key));
-  const isBefore = before.length === open.length && before.every((key) => open.includes(key));
-  if (open.length === 0) return before.length > 0 && !isAll(before) ? { act: 'before', open: before } : { act: 'all', open: keys };
-  if (isBefore && !isAll(open)) return { act: 'all', open: keys };
-  return { act: 'none', open: [] };
-}
-
-const EXPANDS = {
-  none: { label: 'Collapse all', icon: 'collapse-all' },
-  before: { label: 'Expand the rows that were open before', icon: 'history' },
-  all: { label: 'Expand all', icon: 'expand-all' },
-} as const;
-
-function expandHtml(data: BoardPageData, state: BoardPageState): string {
-  const next = nextExpand(data, state);
-  if (!next) return '';
-  const { label, icon } = EXPANDS[next.act];
-  return `<button type="button" class="sb-btn sb-btn-icon" data-bp-expand title="${label}" aria-label="${label}">${iconSvg(icon, 16)}</button>`;
+  return open.length > 0 ? { label: 'Collapse all', icon: 'collapse-all', open: [] } : { label: 'Expand all', icon: 'expand-all', open: keys };
 }
 
 const hasTools = ({ model, scope }: BoardPageData): boolean => !!model && scopeNode(model, scope).children.length > 0;
@@ -554,17 +535,17 @@ function toolsHtml(data: BoardPageData, state: BoardPageState): string {
   return (
     `<div class="sb-bp-tools">` +
     `<div class="sb-seg" role="group" aria-label="View">${views}</div>` +
-    `<span class="sb-bp-actions">${expandHtml(data, state)}</span>` +
     `<label class="sb-bp-find">${iconSvg('search', 14)}${hidden(SEARCH_LABEL)}<input type="search" data-bp-input="query" placeholder="${SEARCH_LABEL}" value="${escapeHtml(state.query)}" autocomplete="off"></label>` +
-    `<button type="button" class="sb-btn sb-btn-icon" data-bp-options aria-haspopup="menu" aria-expanded="false" title="Sort and columns" aria-label="Sort and columns">${iconSvg('more', 16)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-icon" data-bp-options aria-haspopup="menu" aria-expanded="false" title="Board options" aria-label="Board options">${iconSvg('more', 16)}</button>` +
     `<p class="sb-sr-only sb-bp-live" aria-live="polite">${countText(data, state)}</p>` +
     `</div>`
   );
 }
 
-/** The menu with what is not needed often: the sort order, and the window for the columns. */
-export function boardOptions(data: BoardPageData, setSort: (sort: SpecSort) => void, openColumns?: () => void): ContextMenuEntry[] {
+/** The menu with what is not needed often: all rows at once, the sort order, and the window for the columns. */
+export function boardOptions(data: BoardPageData, setSort: (sort: SpecSort) => void, openColumns?: () => void, expand?: ContextMenuItem): ContextMenuEntry[] {
   return [
+    ...(expand ? [expand, 'separator' as const] : []),
     { heading: 'Sort by' },
     ...SPEC_SORTS.filter((sort) => sort !== 'updated' || data.times)
       .map((sort): ContextMenuItem => ({ label: SORT_NAMES[sort], icon: 'check', checked: sort === data.sort, run: () => setSort(sort) })),
@@ -591,7 +572,7 @@ export function createBoardPage(
   scroller: { scrollTop: number } = container
 ): BoardPageController {
   let current = data;
-  const state: BoardPageState = { query: initial?.query ?? '', shown: { ...initial?.shown }, expanded: initial?.expanded ?? [], before: { ...initial?.before } };
+  const state: BoardPageState = { query: initial?.query ?? '', shown: { ...initial?.shown }, expanded: initial?.expanded ?? [] };
   // Restored once there is content to scroll.
   let pendingScroll = initial?.scrollTop;
 
@@ -599,7 +580,6 @@ export function createBoardPage(
     query: state.query,
     shown: { ...state.shown },
     expanded: state.expanded,
-    before: { ...state.before },
     scrollTop: pendingScroll ?? scroller.scrollTop,
   });
   const changed = (): void => host.onStateChange?.(getState());
@@ -616,8 +596,6 @@ export function createBoardPage(
   const renderResults = (): void => {
     const results = part('.sb-bp-results');
     if (results) results.innerHTML = resultsHtml(current, state);
-    const actions = part('.sb-bp-actions');
-    if (actions) actions.innerHTML = expandHtml(current, state);
     const live = part('.sb-bp-live');
     if (live) live.textContent = countText(current, state);
   };
@@ -733,6 +711,17 @@ export function createBoardPage(
     event.preventDefault();
     host.openFileInNewTab(item.path, item.heading);
   };
+  const expandEntry = (): ContextMenuItem | undefined => {
+    const next = nextExpand(current, state);
+    if (!next) return undefined;
+    const run = (): void => {
+      const { open } = openableOf(current, state);
+      state.expanded = [...state.expanded.filter((key) => !open.includes(key)), ...next.open];
+      renderResults();
+      changed();
+    };
+    return { label: next.label, icon: next.icon, run };
+  };
   const openOptions = (button: HTMLElement): void => {
     const box = button.getBoundingClientRect();
     const setSort = (sort: SpecSort): void => {
@@ -741,7 +730,7 @@ export function createBoardPage(
       renderResults();
       host.onSortChange(sort);
     };
-    openContextMenu(container.ownerDocument, { x: box.right, y: box.bottom + 4, alignEnd: true }, boardOptions(current, setSort, host.openColumns && (() => host.openColumns!())), button);
+    openContextMenu(container.ownerDocument, { x: box.right, y: box.bottom + 4, alignEnd: true }, boardOptions(current, setSort, host.openColumns && (() => host.openColumns!()), expandEntry()), button);
   };
 
   const onClick = (event: MouseEvent): void => {
@@ -750,7 +739,7 @@ export function createBoardPage(
     const hit = event.target as Element;
     // A press on the summary box counts for its link, but not after the user selected text or beside a file in the list.
     const box = hit.closest('.sb-bp-files') || container.ownerDocument.getSelection?.()?.isCollapsed === false ? null : hit.closest('.sb-bp-about:not(.is-bare)');
-    const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-expand],[data-bp-options]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-options]') ??
       rowTarget(hit) ??
       box?.querySelector<HTMLElement>('.sb-bp-read');
     if (!el) return;
@@ -760,7 +749,6 @@ export function createBoardPage(
     const more = el.getAttribute('data-bp-more');
     const view = SPEC_VIEWS.find((v) => v === el.getAttribute('data-bp-view'));
     const toggle = el.getAttribute('data-bp-toggle');
-    const expand = el.getAttribute('data-bp-expand');
     const clear = el.getAttribute('data-bp-clear');
     const file = el.getAttribute('data-bp-file');
     const copy = el.getAttribute('data-bp-copy');
@@ -794,16 +782,6 @@ export function createBoardPage(
       renderHead();
       renderResults();
       refocus('data-bp-toggle', toggle);
-      changed();
-    } else if (expand !== null) {
-      const next = nextExpand(current, state);
-      if (!next) return;
-      const { keys, open: openNow } = openableOf(current, state);
-      // Only a choice of the user is worth coming back to.
-      if (next.act === 'none' && !keys.every((key) => openNow.includes(key))) state.before = { ...state.before, [current.view]: openNow };
-      state.expanded = [...state.expanded.filter((key) => !openNow.includes(key)), ...next.open];
-      renderResults();
-      refocus('data-bp-expand', expand);
       changed();
     } else if (more !== null) {
       const before = state.shown[more] ?? PAGE;

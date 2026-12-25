@@ -173,6 +173,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   let boardDeleted: SpecItem[] = [];
   let deletedTimer: ReturnType<typeof setTimeout> | null = null;
   let boardSeq = 0;
+  /** The search that is on the board. Each newer one is shown, not only the last: files can change all the time. */
+  let shownBoardSeq = 0;
   let boardTimer: ReturnType<typeof setTimeout> | null = null;
 
   const textOf = (path: string): string => specSource?.textOf(path) ?? '';
@@ -355,7 +357,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     if (session.activePath !== BOARD_VIEW_PATH || boardVisualsOf === items) return;
     // Without the texts, the board works as before, only without visuals and summary.
     await specSource!.readTexts().catch(() => undefined);
-    if (seq !== boardSeq || !specSource!.hasTexts()) return;
+    if (seq < shownBoardSeq || !specSource!.hasTexts()) return;
     setBoardVisuals(items);
     if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
   }
@@ -377,7 +379,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
       if (seq === boardSeq) specsFailed();
       return;
     }
-    if (seq !== boardSeq) return;
+    if (seq < shownBoardSeq) return;
+    shownBoardSeq = seq;
     const statuses = JSON.stringify(session.settings.specStatuses ?? null);
     if (items === boardItems && statuses === boardStatuses) {
       // A file that is no spec can still be in the folder of a story.
