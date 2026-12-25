@@ -128,6 +128,25 @@ test('every token in styles/tokens is used', () => {
   assert.deepEqual([...new Set(tokens)].filter((name) => !used.has(name)), []);
 });
 
+/** Values without a token that were here before this check. These numbers may only go down. */
+const RAW_VALUE_LIMITS = { fontWeight: 92, lineHeight: 35, time: 35 };
+
+test('new CSS uses tokens for font weight, line height and time', () => {
+  const css = listCssFiles(STYLES_DIR)
+    .filter((file) => !file.startsWith(join(STYLES_DIR, 'tokens')) && !file.endsWith('fonts.css'))
+    .map((file) => stripComments(readFileSync(file, 'utf8')))
+    .join('\n');
+  const count = (pattern: RegExp) => css.match(pattern)?.length ?? 0;
+  const raw = {
+    fontWeight: count(/font-weight:\s*\d/g),
+    lineHeight: count(/line-height:\s*[\d.]*[1-9]/g),
+    time: count(/(?:transition|animation)[a-z-]*:[^;}]*?\b[\d.]*[1-9]\d*m?s\b/g),
+  };
+  for (const key of Object.keys(raw) as (keyof typeof raw)[]) {
+    assert.ok(raw[key] <= RAW_VALUE_LIMITS[key], `${key}: ${raw[key]} raw values, the limit is ${RAW_VALUE_LIMITS[key]}. Use a token from styles/tokens/primitives.css.`);
+  }
+});
+
 test('menus take their surface from .sb-menu, and every menu in the UI has that class', () => {
   const uiDir = fileURLToPath(new URL('../src/ui/', import.meta.url));
   const missing: string[] = [];
