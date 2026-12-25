@@ -551,3 +551,19 @@ test('reload preserves user-expanded lazy folders and ignores stale out-of-order
   assert.equal(treeEl.querySelector('[data-open-path="stale.md"]'), null);
   assert.ok(treeEl.querySelector('[data-open-path="dist/bundle.js"]'));
 });
+
+test('reload shows each newer answer, also while a later reload is still on its way', async () => {
+  const answers: ((nodes: FileTreeNode[]) => void)[] = [];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: () => new Promise<FileTreeNode[]>((resolve) => answers.push(resolve)),
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  const first = browser.reload();
+  void browser.reload();
+  answers[0]([{ kind: 'file', name: 'first.md', path: 'first.md' }]);
+  await first;
+  const root = browser.el as unknown as DomStub;
+  assert.ok(root.querySelector('[data-open-path="first.md"]'));
+  assert.equal(root.querySelector('.sb-fb-search-busy')!.hidden, false, 'the later reload is still busy');
+});
