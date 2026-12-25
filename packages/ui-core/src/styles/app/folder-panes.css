@@ -86,6 +86,7 @@
 /* Aligned to the first line, so Back and Home stay in place when a long path wraps. */
 .sb-fb-drill-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 2px;
   min-width: 0;
@@ -102,12 +103,6 @@
 
 .sb-fb-drill-row :is(.sb-fb-drill-crumb, .sb-fb-drill-sep) {
   min-height: 20px;
-}
-
-/* Under the path, in line with Home. */
-.sb-fb-drill-grid > .sb-fb-drill-current {
-  grid-column: 2;
-  justify-self: start;
 }
 
 .sb-fb-drill-root {
@@ -194,6 +189,24 @@
   max-width: 96px;
 }
 
+/* The crumbs wrap together with Home, so each line uses the whole width. */
+.sb-fb-drill-path {
+  display: contents;
+}
+
+.sb-fb-drill-path .sb-fb-drill-crumb {
+  max-width: min(100%, 140px);
+}
+
+.sb-fb-drill-path .sb-fb-drill-crumb.is-current {
+  max-width: 100%;
+}
+
+/* Below the top folder, Home is only its icon, so that the folder names get the room. */
+.sb-fb-drill-bar.is-nested .sb-fb-drill-home-label {
+  display: none;
+}
+
 /* A narrow list keeps the room for the folders: the icon and its tooltip stay. */
 @container (max-width: 240px) {
   .sb-fb-drill-home:not(.is-current) .sb-fb-drill-home-label {
@@ -226,7 +239,7 @@
   user-select: none;
 }
 
-.sb-fb-drill-ancestors .sb-fb-drill-crumb.is-peek {
+.sb-fb-drill-path .sb-fb-drill-crumb.is-peek {
   flex: 1 1 0;
   min-width: 48px;
   max-width: 140px;
