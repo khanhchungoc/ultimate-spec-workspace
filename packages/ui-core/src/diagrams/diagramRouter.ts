@@ -32,6 +32,8 @@ export interface DiagramMountCallbacks {
   embedAssets?: (html: string, pagePath: string) => Promise<string>;
   theme?: 'light' | 'dark';
   standalone?: boolean;
+  /** The diagram is alone in a box with a fixed height, and takes all of it: no frame, margin or resize strip. */
+  fill?: boolean;
 }
 
 export function isMermaidFile(relativePath: string): boolean {
@@ -762,7 +764,8 @@ function mountHtmlDiagram(
         if (seq === showSeq) set(full);
       });
   };
-  show(source);
+  // Not before there is text: in VS Code a frame can stay blank when a second page replaces the first while that still loads.
+  if (source) show(source);
   if (!callbacks.standalone) hideUntilReady(iframe);
 
   const fsCtrl = callbacks.standalone ? null : mountFullscreenControl(doc, card, false);
@@ -785,7 +788,7 @@ function mountHtmlDiagram(
   card.appendChild(iframe);
   const interaction = attachDiagramInteraction(doc, card, () => iframe, {
     toolbar: actionsEl,
-    fitFrame: !callbacks.standalone,
+    fitFrame: !callbacks.standalone && !callbacks.fill,
     alwaysInteractive: callbacks.standalone,
     onFrameEscape: () => {
       if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
@@ -944,7 +947,7 @@ function mountMermaidDiagram(
   const fsCtrl = callbacks.standalone ? null : mountFullscreenControl(doc, card, false);
   const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport, {
     toolbar: actionsEl,
-    fitFrame: !callbacks.standalone,
+    fitFrame: !callbacks.standalone && !callbacks.fill,
     alwaysInteractive: callbacks.standalone,
     onFrameEscape: () => {
       if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
@@ -1473,6 +1476,7 @@ export function mountDiagramCard(
   if (callbacks.standalone) {
     card.classList.add('sb-diagram-standalone');
   }
+  if (callbacks.fill && (descriptor.kind === 'html' || descriptor.kind === 'mermaid')) card.classList.add('sb-diagram-fill');
 
   if (typeof hostEl.replaceChildren === 'function') {
     hostEl.replaceChildren(card);

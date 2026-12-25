@@ -2813,6 +2813,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const embedAssets = embedAssetsFor(relPath);
       const handle = mountDiagramCard(bodyEl, descriptor, text, {
         theme: resolveEffectiveTheme(),
+        fill: bodyEl.classList.contains('sb-link-modal-body'),
         embedAssets: embedAssets && ((html) => embedAssets(html)),
         onOpenSource: (p) => void adapter.openSourceFile?.(p, session.activePath),
         onDownloadFile: adapter.saveExportedFile

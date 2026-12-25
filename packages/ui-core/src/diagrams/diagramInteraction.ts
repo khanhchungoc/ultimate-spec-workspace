@@ -685,7 +685,7 @@ export function attachDiagramInteraction(
   };
 
   const applyFit = (size: FrameSize, target: HTMLIFrameElement): boolean => {
-    if (card.classList.contains('sb-diagram-fullscreen')) return false;
+    if (!options?.fitFrame || card.classList.contains('sb-diagram-fullscreen')) return false;
     const parentWidth = card.parentElement?.clientWidth ?? 0;
     const maxWidth = (parentWidth > 0 ? parentWidth : card.clientWidth) || undefined;
     const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || undefined;
@@ -823,14 +823,14 @@ export function attachDiagramInteraction(
       options?.onFrameEscape?.();
     }
     else if (type === 'sb-diagram-ready') target.style.visibility = '';
-    else if (type === 'diagram-size' && options?.fitFrame) {
+    else if (type === 'diagram-size') {
       const embed = parseEmbedSize(e.data);
       if (!embed) return;
       lastSize = { contentH: embed.height, chrome: 0, embed };
       applyFit(lastSize, target);
       sync();
       target.style.visibility = '';
-    } else if (type === 'sb-diagram-size' && options?.fitFrame) {
+    } else if (type === 'sb-diagram-size') {
       const { contentW, contentH, chrome, unscaled } = e.data as {
         contentW?: unknown;
         contentH?: unknown;
@@ -918,9 +918,9 @@ export function attachDiagramInteraction(
     }
   };
   const onResize = () => {
-    if (options?.fitFrame && lastSize) {
+    if (lastSize) {
       const target = getTarget() as HTMLIFrameElement | null;
-      if (target && applyFit(lastSize, target) && !state.active) {
+      if (target && (applyFit(lastSize, target) || !options?.fitFrame) && !state.active) {
         postRefit(target);
       }
     }

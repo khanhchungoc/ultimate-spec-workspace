@@ -414,6 +414,24 @@ test.describe('@web spec board', () => {
     await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
   });
 
+  test('a diagram that is alone in the sheet takes the whole sheet', async ({ page }) => {
+    await openFolder(page, {
+      ...SPECS,
+      'pages/flow.mmd': 'flowchart TD\n  A[Start] --> B[Finish]\n',
+      'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\nSee [the flow](../pages/flow.mmd).\n`,
+    });
+    await allSpecs(page).click();
+    await openEpic(page, 'Room booking');
+    await sortBy(page, 'ID');
+    await page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first().locator('.sb-bp-cover').click();
+    await openFull(page);
+    await page.locator('#sb-doc a', { hasText: 'the flow' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.frameLocator('iframe').getByText('Finish').first()).toBeVisible();
+    const sizeOf = (selector: string) => sheet.locator(selector).evaluate((el) => [el.clientWidth, el.clientHeight]);
+    await expect.poll(() => sizeOf('iframe')).toEqual(await sizeOf('.sb-link-modal-body'));
+  });
+
   test('visuals open over the board, a deleted story fades away, and a moved one does not show as deleted', async ({ page }) => {
     test.setTimeout(60_000); // The web version looks for new and deleted files only every few seconds.
     const wireframe = '```\n+----------------------+\n| Book a room          |\n| [ Date ]  [ Time ]   |\n| [ Save ]  [ Cancel ] |\n+----------------------+\n```\n';
