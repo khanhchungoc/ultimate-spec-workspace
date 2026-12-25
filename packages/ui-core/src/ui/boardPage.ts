@@ -792,10 +792,11 @@ export function createBoardPage(
       // The rows of the List tab have no such box: they open and close at once.
       const fold = (): HTMLElement | null =>
         [...container.querySelectorAll<HTMLElement>('[data-bp-fold]')].find((box) => box.getAttribute('data-bp-fold') === toggle) ?? null;
-      if (isOpen) {
+      const closing = isOpen ? fold() : null;
+      if (closing) {
         el.setAttribute('aria-expanded', 'false');
-        // A redraw or a move to another page during the motion already shows the new state.
-        animateFolderCollapse(fold(), () => el.isConnected !== false && redraw());
+        // No redraw after the motion: the user can be in a sheet by then, and a redraw would move the focus.
+        animateFolderCollapse(closing, () => closing.remove());
       } else {
         redraw();
         animateFolderExpand(fold(), { durationMs: 240 });

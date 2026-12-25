@@ -113,6 +113,16 @@ test.describe('@web spec board', () => {
     await expect(reports.locator('.sb-bp-file').first()).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // A sheet that opens and closes while the list still slides shut: the focus stays on the card.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await reports.evaluate((card) => {
+      card.querySelector<HTMLElement>('.sb-bp-files-toggle')!.click();
+      card.querySelector<HTMLElement>('.sb-bp-full')!.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await expect(reports.locator('.sb-bp-fold')).toHaveCount(0);
+    await expect(reports.locator('.sb-bp-cover')).toBeFocused();
     // The title shows the spec in the sheet, and the rest of the card opens the board.
     for (const part of ['.sb-bp-full', '.sb-bp-id']) {
       await reports.locator(part).first().click();
