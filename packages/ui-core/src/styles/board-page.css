@@ -40,7 +40,7 @@
 /* The box shows only on hover. It is wider than the page text, so its own text lines up with the title. */
 .sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: var(--leading-relaxed); cursor: pointer; }
 .sb-bp-about:not(.is-bare):hover { border-color: var(--sb-border); background: var(--sb-surface); color: var(--sb-surface-fg); }
-.sb-bp-about > .sb-bp-files { cursor: default; }
+.sb-bp-about .sb-bp-files { cursor: default; }
 .sb-bp-summary { max-width: 90ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .sb-bp .sb-bp-facts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-20); margin: 0; font-size: var(--text-sm); }
 .sb-bp-facts > div { display: flex; gap: var(--space-6); min-width: 0; }
@@ -106,9 +106,10 @@
 .sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
 /* Files in the folder of an item: in its card, below the page title, and as rows in the list. */
+.sb-bp-fold { display: flow-root; }
 .sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
-.sb-bp :is(.sb-bp-head, .sb-bp-about) > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
-.sb-bp .sb-bp-head > .sb-bp-files { margin-bottom: var(--space-12); }
+.sb-bp :is(.sb-bp-head, .sb-bp-about) > .sb-bp-fold > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
+.sb-bp .sb-bp-head > .sb-bp-fold > .sb-bp-files { margin-bottom: var(--space-12); }
 .sb-bp-files-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 /* The shared folder is filled. Here it is a line icon, like the one for visuals. */
 .sb-bp-files-toggle > svg:first-child path { fill: none; stroke: currentColor; }

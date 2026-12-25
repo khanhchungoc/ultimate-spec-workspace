@@ -69,6 +69,36 @@ test('@web demo: another page fades in, also from and to Home, but not the first
   expect(await fades()).toBe(6);
 });
 
+test('@web demo: the stories inside a board card slide open and closed', async ({ page }) => {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.classList.contains('sb-bp-fold')) document.documentElement.dataset.slides = String(Number(document.documentElement.dataset.slides ?? 0) + 1);
+      return animate.call(this, frames, options);
+    };
+  });
+  const slides = () => page.evaluate(() => Number(document.documentElement.dataset.slides ?? 0));
+  await page.goto('/demo/');
+  await page.locator('.sb-tree-item[data-spec-key=":all"]').click();
+  const card = page.locator('.sb-bp-card', { hasText: 'Room Booking' });
+  const button = card.getByRole('button', { name: /stories in Room Booking/ });
+  await button.click();
+  await expect(card.locator('.sb-bp-fold')).toContainText('Search available rooms');
+  expect(await slides()).toBe(1);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(card.locator('.sb-bp-fold')).toHaveCount(0);
+  expect(await slides()).toBe(2);
+  await expect(button).toBeFocused();
+  // A second press during the motion counts.
+  await button.click();
+  await button.dispatchEvent('click');
+  await button.dispatchEvent('click');
+  await page.waitForTimeout(400);
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(card.locator('.sb-bp-fold')).toBeVisible();
+});
+
 // One demo for each spec framework: its page, its README, its board and one card.
 const demos = [
   { slug: 'bmad', card: 'Check in to a booking', opens: 'Verification' },

@@ -14,6 +14,7 @@ import { parentDir } from './fileManage.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg, treeChevronHtml, treeFileIconHtml, TREE_SPACER_HTML, type IconName } from './icons.ts';
 import { attachColumnResize } from './listColumns.ts';
+import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import { specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
 
 type ColumnKey = BoardColumn | 'none';
@@ -162,11 +163,13 @@ function itemsHtml(marks: BoardPageMarks, item: SpecItem, state: BoardPageState,
   const text = onlyStories ? counted(below.length, 'story', 'stories') : counted(below.length, 'item', 'items');
   return {
     button: toggleHtml(key, open, matches.length > 0, onlyStories ? 'list-state' : 'list-ul', text, `Items in this ${item.level}`, ` in ${item.title}`),
-    list: open ? listOfParts((matches.length > 0 ? matches : below).map((node) => childHtml(marks, node))) : '',
+    list: open ? listOfParts(key, (matches.length > 0 ? matches : below).map((node) => childHtml(marks, node))) : '',
   };
 }
 
-const listOfParts = (parts: readonly string[]): string => `<ul class="sb-bp-files">${parts.map((part) => `<li>${part}</li>`).join('')}</ul>`;
+/** The outer box has no space of its own, so its height can go to 0 when `key` opens or closes. */
+const listOfParts = (key: string, parts: readonly string[]): string =>
+  `<div class="sb-bp-fold" data-bp-fold="${escapeHtml(key)}"><ul class="sb-bp-files">${parts.map((part) => `<li>${part}</li>`).join('')}</ul></div>`;
 
 /** The files of an item, without those that belong to its stories. */
 function fileParts(marks: BoardPageMarks, item: SpecItem): string[] {
@@ -175,7 +178,7 @@ function fileParts(marks: BoardPageMarks, item: SpecItem): string[] {
 }
 
 const filesHtml = (marks: BoardPageMarks, item: SpecItem | null, state: BoardPageState): string =>
-  item && filesOf(marks, item).length > 0 && state.expanded.includes(filesKey(item)) ? listOfParts(fileParts(marks, item)) : '';
+  item && filesOf(marks, item).length > 0 && state.expanded.includes(filesKey(item)) ? listOfParts(filesKey(item), fileParts(marks, item)) : '';
 
 /** An item below a card. A story shows its state and opens in the sheet. All others open their own board. */
 function childHtml(marks: BoardPageMarks, node: SpecNode): string {
@@ -778,11 +781,25 @@ export function createBoardPage(
       renderResults();
       host.onViewChange(view);
     } else if (toggle !== null) {
-      state.expanded = state.expanded.includes(toggle) ? state.expanded.filter((key) => key !== toggle) : [...state.expanded, toggle];
-      renderHead();
-      renderResults();
-      refocus('data-bp-toggle', toggle);
+      const isOpen = state.expanded.includes(toggle);
+      state.expanded = isOpen ? state.expanded.filter((key) => key !== toggle) : [...state.expanded, toggle];
       changed();
+      const redraw = (): void => {
+        renderHead();
+        renderResults();
+        refocus('data-bp-toggle', toggle);
+      };
+      // The rows of the List tab have no such box: they open and close at once.
+      const fold = (): HTMLElement | null =>
+        [...container.querySelectorAll<HTMLElement>('[data-bp-fold]')].find((box) => box.getAttribute('data-bp-fold') === toggle) ?? null;
+      if (isOpen) {
+        el.setAttribute('aria-expanded', 'false');
+        // A redraw or a move to another page during the motion already shows the new state.
+        animateFolderCollapse(fold(), () => el.isConnected !== false && redraw());
+      } else {
+        redraw();
+        animateFolderExpand(fold(), { durationMs: 240 });
+      }
     } else if (more !== null) {
       const before = state.shown[more] ?? PAGE;
       state.shown = { ...state.shown, [more]: before + PAGE };
