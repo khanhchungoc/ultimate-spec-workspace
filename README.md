@@ -128,7 +128,7 @@ Given / When / Then steps are colored so they are easy to read. Click **Table** 
 
 ![A sign-up flowchart typed as text, shown as a diagram and opened full screen](docs/media/readme/09-diagrams.gif)
 
-Mermaid diagrams written in a spec show as pictures: flowcharts, sequence and state diagrams, data models, use cases, C4 and Gantt charts. Zoom, present full screen, or edit and save them back.
+Mermaid diagrams written in a spec show as pictures: flowcharts, sequence and state diagrams, data models, use cases, C4 and Gantt charts. Click a diagram to pan and zoom it, and drag the grip below it to change its height. Open it full screen, or press **Edit** and save it back.
 
 ![A screen drawn with text characters, shown as a hand-drawn sketch](docs/media/readme/10-wireframes.gif)
 

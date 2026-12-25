@@ -5,6 +5,7 @@ import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageStates } from './htmlPageFixtur
 const FOLDER = 'web-e2e';
 const FIXTURES: Record<string, string> = {
   'index.md': '# Index\n\nOpening paragraph.\n\nSee [the rules](rules.md).\n',
+  'flow.md': '# Flow\n\nText before.\n\n```mermaid\nflowchart LR\n  Web[Web app] --> API[Booking API]\n  API --> DB[Database]\n```\n\nText after.\n',
   'rules.md': '# Rules\n\nRule one.\n',
   'page.html':
     '<!doctype html><html><body><p id="out">before script</p>' +
@@ -97,7 +98,8 @@ test.describe('@web web host', () => {
     errors = [];
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text());
+      // Chromium reports the autofocus of a closed dialog inside a sandboxed diagram as an error.
+      if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
     });
     await openFolder(page);
   });
@@ -357,6 +359,65 @@ test.describe('@web web host', () => {
     await openFile(page, 'specs/story.md');
     await expect(page.locator('#sb-doc .sb-diagram-page-iframe')).toBeVisible();
     await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
+  });
+
+  test('shows a diagram as part of the page, resizes it by its grip, and edits it over the whole window', async ({ page }) => {
+    await openFile(page, 'flow.md');
+    const card = page.locator('#sb-doc .sb-diagram-embed');
+    const frame = card.locator('iframe');
+    const node = card.frameLocator('iframe').getByText('Booking API').first();
+    await expect(node).toBeVisible();
+    const height = async () => Math.round((await frame.boundingBox())!.height);
+    const start = await height();
+    expect(start).toBeLessThan(220);
+
+    // The grip shows only on hover, below the drawing, and the page does not move while it is dragged
+    await page.mouse.move(5, 5);
+    const grip = card.locator('.sb-diagram-resize-handle');
+    const gripOpacity = () => grip.evaluate((el) => getComputedStyle(el, '::after').opacity);
+    await expect.poll(gripOpacity).toBe('0');
+    await card.hover();
+    await expect.poll(gripOpacity).toBe('1');
+    const box = (await grip.boundingBox())!;
+    const frameBox = (await frame.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(frameBox.y + frameBox.height - 1);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 100, { steps: 4 });
+    await page.mouse.up();
+    expect(await height()).toBe(start + 100);
+    await card.getByRole('button', { name: /^Fit/ }).click();
+    expect(await height()).toBe(start);
+
+    // The icon in a button shows the hand cursor too, not only the edge of the button
+    for (const name of ['Edit diagram', 'Full screen']) {
+      await expect(card.getByRole('button', { name }).locator('svg')).toHaveCSS('cursor', 'pointer');
+    }
+
+    // Zoom inside the page: a click wakes the diagram, Ctrl and the wheel zoom it
+    const nodeWidth = async () => (await node.boundingBox())!.width;
+    const before = await nodeWidth();
+    await frame.click({ force: true, position: { x: 12, y: 12 } });
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -200);
+    await page.keyboard.up('Control');
+    await expect.poll(nodeWidth).toBeGreaterThan(before);
+
+    // Edit fills the window, Escape stays in the editor, and its own Save writes the file and keeps it open
+    await card.getByRole('button', { name: 'Edit diagram' }).click();
+    const viewport = page.viewportSize()!;
+    await expect.poll(async () => (await card.boundingBox())!.width).toBe(viewport.width);
+    await node.dblclick();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Rooms API');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await card.frameLocator('iframe').locator('#btn-save').click();
+    await expect.poll(() => readFile(page, 'flow.md')).toContain('Rooms API');
+    await expect(page.locator('#sb-doc .is-diagram-editing')).toBeVisible();
+    await card.getByRole('button', { name: /^Done/ }).click();
+    await expect(page.locator('#sb-doc .is-diagram-editing')).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Edit diagram' })).toBeFocused();
   });
 
   test('shows a Word file as pages, with its layout and pictures', async ({ page }) => {

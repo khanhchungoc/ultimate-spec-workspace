@@ -174,7 +174,7 @@ test('mountDiagramCard omits Edit Source action for offline mermaid fallback', (
   };
 
   const docMock: any = {
-    createElement: (tag: string) => makeEl(tag),
+    createElement: (tag: string) => Object.assign(makeEl(tag), { ownerDocument: docMock }),
     body: makeEl('body'),
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -203,7 +203,7 @@ test('mountDiagramCard omits Edit Source action for offline mermaid fallback', (
   };
 
   const buttons = findButtons(host);
-  const labels = buttons.map((b) => b.textContent);
+  const labels = buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent);
   assert.ok(!labels.includes('Edit Source'));
   assert.equal(edited, 0);
   handle.destroy();

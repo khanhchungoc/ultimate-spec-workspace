@@ -175,8 +175,8 @@ test('mountLazyDiagramCard defers mount until intersection and hydrates with lat
     assert.equal(io.instances.length, 1);
     assert.equal(io.instances[0].options?.rootMargin, '1200px 0px');
     assert.equal(handle.getCard().classList.contains('sb-diagram-lazy-placeholder'), true);
-    assert.equal(handle.getCard().style.minHeight, '400px');
-    assert.equal(handle.getCard().style.containIntrinsicSize, 'auto none auto 400px');
+    assert.equal(handle.getCard().style.minHeight, '240px');
+    assert.equal(handle.getCard().style.containIntrinsicSize, 'auto none auto 240px');
     assert.equal(handle.isMounted(), false);
     assert.equal(handle.isEager(), false);
     assert.equal(handle.getIframe(), null);

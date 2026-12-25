@@ -20,14 +20,15 @@ export interface LazyDiagramMountOptions {
   scrollMargin?: string;
 }
 
-const DEFAULT_PLACEHOLDER_HEIGHT_PX = 400;
+/** Between a short flow and a tall one: the page moves least when the diagram arrives. */
+const DEFAULT_PLACEHOLDER_HEIGHT_PX = 240;
 const DEFAULT_PRELOAD_ROOT_MARGIN = '1200px 0px';
 
 function measureHostHeightPx(hostEl: HTMLElement): number {
   const rect = typeof hostEl.getBoundingClientRect === 'function' ? hostEl.getBoundingClientRect() : null;
   const h = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : hostEl.offsetHeight;
   if (typeof h === 'number' && Number.isFinite(h) && h > 0) {
-    return Math.max(DEFAULT_PLACEHOLDER_HEIGHT_PX, Math.round(h));
+    return Math.round(h);
   }
   return DEFAULT_PLACEHOLDER_HEIGHT_PX;
 }
@@ -40,9 +41,8 @@ function createPlaceholderCard(
   const doc = hostEl.ownerDocument;
   const card = doc.createElement('div');
   card.className = 'sb-diagram-card sb-diagram-lazy-placeholder';
-  const safeHeight = Math.max(DEFAULT_PLACEHOLDER_HEIGHT_PX, Math.round(heightPx));
-  card.style.minHeight = `${safeHeight}px`;
-  card.style.containIntrinsicSize = `auto none auto ${safeHeight}px`;
+  card.style.minHeight = `${heightPx}px`;
+  card.style.containIntrinsicSize = `auto none auto ${heightPx}px`;
 
   const header = doc.createElement('div');
   header.className = 'sb-diagram-lazy-header';

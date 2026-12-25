@@ -126,7 +126,7 @@ Các bước Given / When / Then được tô màu để dễ đọc. Nhấn **T
 
 ![Sơ đồ luồng đăng ký được viết bằng văn bản, hiển thị thành sơ đồ và mở toàn màn hình](docs/media/readme/09-diagrams.gif)
 
-Sơ đồ Mermaid viết trong đặc tả sẽ hiển thị thành hình: sơ đồ luồng, sơ đồ tuần tự, sơ đồ trạng thái, mô hình dữ liệu, use case, C4 và Gantt. Bạn có thể phóng to, trình chiếu toàn màn hình, hoặc chỉnh sửa rồi lưu lại.
+Sơ đồ Mermaid viết trong đặc tả sẽ hiển thị thành hình: sơ đồ luồng, sơ đồ tuần tự, sơ đồ trạng thái, mô hình dữ liệu, use case, C4 và Gantt. Bấm vào sơ đồ để di chuyển và phóng to, kéo thanh nắm bên dưới để đổi chiều cao. Bạn cũng có thể mở toàn màn hình, hoặc bấm **Edit** để chỉnh sửa rồi lưu lại.
 
 ![Một màn hình vẽ bằng ký tự, hiển thị thành bản phác thảo vẽ tay](docs/media/readme/10-wireframes.gif)
 

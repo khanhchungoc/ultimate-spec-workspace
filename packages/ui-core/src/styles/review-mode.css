@@ -317,10 +317,6 @@ img.sb-review-noted,
   display: block !important;
 }
 
-.sb-root.sb-review-mode .sb-diagram-shield-hint {
-  display: none;
-}
-
 .sb-root.sb-review-mode .sb-diagram-card:hover .sb-diagram-floating-toolbar:not(:empty),
 .sb-root.sb-review-mode .sb-diagram-card:focus-within .sb-diagram-floating-toolbar:not(:empty) {
   display: flex;
@@ -344,7 +340,12 @@ img.sb-review-noted,
   }
 }
 
+/* The strip keeps its space, so that the page does not move when Citation Mode starts. */
 .sb-root.sb-review-mode .sb-diagram-resize-handle {
+  visibility: hidden;
+}
+
+.sb-root.sb-review-mode .sb-diagram-edit-btn {
   display: none;
 }
 
