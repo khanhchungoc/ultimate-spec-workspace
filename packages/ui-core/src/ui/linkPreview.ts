@@ -330,7 +330,7 @@ export function createLinkActionController(
         const onTransitionEnd = (e: Event) => {
           if (e.target === closing) finishRemove();
         };
-        const fallbackTimer = setTimeout(finishRemove, 260);
+        const fallbackTimer = setTimeout(finishRemove, 400);
         closing.addEventListener('transitionend', onTransitionEnd);
       }
     }
