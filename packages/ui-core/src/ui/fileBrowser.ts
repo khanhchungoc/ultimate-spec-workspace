@@ -602,7 +602,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let drillCrumbsBuild: ((tail: number | null, peekFirst?: boolean) => string) | null = null;
   let drillSegmentCount = 0;
   /**
-   * Keeps the folder path within two lines, with the root folder always shown before "…".
+   * Keeps the folder path within three lines, with the root folder always shown before "…".
    * The expanded path shows every folder.
    */
   function fitCrumbsIn(
@@ -617,7 +617,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const lineH = first?.offsetHeight;
     const rowEl = crumbsEl.parentElement; // the path has no box of its own: its crumbs wrap in the row
     if (typeof rowEl?.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
-    const fits = () => rowEl.scrollHeight <= lineH * 2 + 4;
+    const fits = () => rowEl.scrollHeight <= lineH * 3 + 6;
     const tail = pickCrumbTail(tailCount, (t) => {
       crumbsEl.innerHTML = build(t);
       return fits();
