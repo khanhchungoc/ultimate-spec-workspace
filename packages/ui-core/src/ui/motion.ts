@@ -61,10 +61,15 @@ export function highlightElement(el: Element | null | undefined): void {
   );
 }
 
-/** Another file or page is in the tab now: its text is readable from the first frame, and eases in to full strength. */
-export function fadeInContent(el: Element): void {
+/**
+ * Another file or page is in the tab now, and eases in. The curve is softer than ENTER_EASING, which is almost
+ * done after four frames: nobody sees that on a whole page. `rise` adds a small move up. Not for a file: its
+ * scroll place is measured while this runs.
+ */
+export function fadeInContent(el: Element, opts?: { rise?: boolean }): void {
   if (!isMotionEnabled() || typeof el.animate !== 'function') return;
-  el.animate({ opacity: [0.4, 1] }, { duration: 180, easing: ENTER_EASING });
+  const frames = opts?.rise ? { opacity: [0.2, 1], translate: ['0 8px', '0 0'] } : { opacity: [0.2, 1] };
+  el.animate(frames, { duration: 220, easing: 'ease-out' });
 }
 
 /** Fades the element out, then calls `done`. A later `cancel()` on the result keeps the element. */

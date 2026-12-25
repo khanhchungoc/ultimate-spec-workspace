@@ -44,7 +44,7 @@
  */
 @media (prefers-reduced-motion: no-preference) {
   .sb-menu:not(.sb-addr-dropdown) {
-    animation: sbMenuIn var(--dur-fast) var(--curve-out);
+    animation: sbMenuIn var(--dur-layout) var(--curve-out);
   }
 
   .sb-actionbar,
@@ -55,7 +55,7 @@
   .sb-review-composer,
   .sb-table-spotlight-dialog,
   .sb-table-spotlight-dialog::backdrop {
-    animation: sbPopupFade var(--dur-fast) var(--curve-out);
+    animation: sbPopupFade var(--dur-layout) var(--curve-out);
   }
 }
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Another file or page in the same tab, also Home or another item on the spec board, now fades in softly, so you see that the page changed. The text is readable from the first moment. A reload of the same file has no fade.
+- Another file or page in the same tab, also Home or another item on the spec board, now fades in softly, so you see that the page changed. It takes about a fifth of a second. A reload of the same file has no fade.
 - Menus, the selection bar, the link box, the find bar, the notes panel and the full-screen table now ease in when they open. They still close at once.
 - Jumps in a long document no longer scroll for more than a second: a far target shows at once, and a tint marks it. Before, the mark was over before the target was on the screen.
 - Web app: a folder in the file list now also closes smoothly, and the list is no longer drawn twice.

@@ -83,15 +83,18 @@ test('jumpBehavior scrolls to a near target and shows a far one at once', () => 
 
 test('with reduced motion the jump highlight stays, because it does not move, and the file fade does not run', () => {
   let calls = 0;
-  const el = { animate: () => { calls += 1; return {}; } } as unknown as Element;
+  let frames: unknown;
+  const el = { animate: (next: unknown) => { calls += 1; frames = next; return {}; } } as unknown as Element;
   withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
-    fadeInContent(el);
+    fadeInContent(el, { rise: true });
     assert.equal(calls, 0);
     highlightElement(el);
     assert.equal(calls, 1);
   });
   withMockWindow({ matchMedia: () => ({ matches: false }) }, () => fadeInContent(el));
   assert.equal(calls, 2);
+  // A move would shift the scroll place of a file, which is measured during the fade.
+  assert.deepEqual(Object.keys(frames as object), ['opacity']);
   assert.doesNotThrow(() => highlightElement(null));
 });
 
