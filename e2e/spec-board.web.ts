@@ -902,6 +902,8 @@ test.describe('@web spec board', () => {
     await expect(map.locator('.sb-home-sheet')).toHaveCount(40);
     // US-40 was written last.
     await expect(map.locator('.sb-home-map-title')).toHaveText(['Reports and exports for office managers', 'Room booking']);
+    await expect(map.locator('.sb-home-sheet svg').first()).toHaveCSS('cursor', 'pointer');
+    await expect(map.locator('.sb-home-sheets').first()).toHaveCSS('cursor', 'default');
 
     const first = map.locator('.sb-home-sheet').first();
     await first.focus();
