@@ -1,3 +1,5 @@
+import { jumpBehavior } from '../ui/motion.ts';
+
 export type OverviewKind = 'add' | 'del' | 'mod';
 export interface OverviewMark { top: number; height: number; kind: OverviewKind; label: string }
 export interface OverviewTick { top: number; height: number; kind: OverviewKind; label: string; index: number }
@@ -210,7 +212,7 @@ export function createDiffOverview(opts: {
     if (onJump) {
       onJump(el as HTMLElement);
     } else {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.scrollIntoView({ block: 'center', behavior: jumpBehavior(el) });
     }
   }
 

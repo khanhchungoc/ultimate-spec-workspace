@@ -237,6 +237,16 @@
   }
 }
 
+/* The same for the VS Code setting `workbench.reduceMotion`. */
+.vscode-reduce-motion .sb-root *,
+.vscode-reduce-motion .sb-root *::before,
+.vscode-reduce-motion .sb-root *::after,
+.vscode-reduce-motion .sb-root *::backdrop {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+
 @media (forced-colors: active) {
   .sb-btn,
   .sb-btn.active,

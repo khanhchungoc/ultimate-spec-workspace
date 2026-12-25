@@ -102,7 +102,8 @@ import {
   resolveWireframePalette,
 } from '../markdown/asciiWireframe.ts';
 import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
-import { pulseElement } from './motion.ts';
+import { fadeInContent, highlightElement, jumpBehavior } from './motion.ts';
+import { createStatusPill } from './statusPill.ts';
 import { contrastRatio } from './contrast.ts';
 import {
   acceptBlockDiff,
@@ -789,6 +790,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const undoBtnEl = container.querySelector('#sb-undo-btn') as HTMLButtonElement;
   const redoBtnEl = container.querySelector('#sb-redo-btn') as HTMLButtonElement;
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;
+  const statusPill = createStatusPill(saveStatusEl);
   const dirtyStatusEl = container.querySelector('#sb-dirty-status') as HTMLElement;
   const editClusterEl = container.querySelector('#sb-toolbar-edit-cluster') as HTMLElement;
   const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement | null;
@@ -1290,19 +1292,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     undoBtn.type = 'button';
     undoBtn.className = 'sb-btn sb-btn-compact';
     undoBtn.textContent = 'Undo';
-    const dismiss = () => {
-      clearTimeout(timer);
-      // A newer message may have replaced this one already.
-      if (saveStatusEl.contains(undoBtn)) saveStatusEl.textContent = '';
-    };
-    const timer = setTimeout(dismiss, durationMs);
+    const dismiss = statusPill.show([text, undoBtn], durationMs);
     undoBtn.addEventListener('click', () => {
       dismiss();
       onUndo();
     });
-    saveStatusEl.classList.remove('dirty');
-    saveStatusEl.replaceChildren(text, undoBtn);
-    pulseElement(saveStatusEl);
     return dismiss;
   }
 
@@ -1357,8 +1351,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (idx < 0 || !blocks[idx]) return;
       const target = blocks[idx];
       revealIfSectionHidden(target);
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      pulseElement(target);
+      target.scrollIntoView({ behavior: jumpBehavior(target), block: 'center' });
+      highlightElement(target);
     });
   }
 
@@ -2010,7 +2004,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       let targetEl = resolved.primaryEl ?? resolved.blockEl;
       revealIfSectionHidden(resolved.blockEl);
       if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.scrollIntoView({ behavior: jumpBehavior(targetEl), block: 'center' });
         targetEl.classList.remove('sb-comment-flash');
         void targetEl.offsetWidth;
         targetEl.classList.add('sb-comment-flash');
@@ -2676,7 +2670,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     // The scroll padding of the page counts too, so only the rest goes on the heading.
     const pagePadding = isContainerScroller ? 0 : headingJumpOffset(!breadcrumbsEl.hidden);
     target.style.scrollMarginTop = `${Math.max(0, jumpOffset - pagePadding)}px`;
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.scrollIntoView({ behavior: jumpBehavior(target), block: 'start' });
+    highlightElement(target);
     scheduleStickyUpdate();
   }
 
@@ -2696,7 +2691,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const rect = target.getBoundingClientRect();
     const desiredTop = computeJumpTargetTop(rect.height, jumpOffset, 'center', window.innerHeight || 800);
     const nextY = Math.max(0, Math.round(window.scrollY + rect.top - desiredTop));
-    window.scrollTo({ top: nextY, behavior: 'smooth' });
+    window.scrollTo({ top: nextY, behavior: jumpBehavior(target) });
     scheduleStickyUpdate();
   }
 
@@ -2738,8 +2733,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       revealIfSectionHidden(target);
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      pulseElement(target);
+      target.scrollIntoView({ behavior: jumpBehavior(target), block: 'center' });
+      highlightElement(target);
     });
   }
 
@@ -3353,6 +3348,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       lastReportedDirty = false;
       adapter.dirtyStateChanged?.(leaving);
     }
+    // Not at startup, not for a reload of the same page, and not when the open file got a new name.
+    const isOtherPage = startupSettled && relPath !== session.activePath && !options?.keepsUnsavedText;
     const fromBoard = session.activePath === BOARD_VIEW_PATH ? board.scope() : undefined;
     session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
@@ -3404,6 +3401,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       updateNavUi();
       renderDocument();
+      const isOtherBoard = isBoard && fromBoard !== undefined && fromBoard !== board.scope();
+      if (isOtherPage || isOtherBoard) fadeInContent(docEl);
       if (relPath === SEARCH_VIEW_PATH) {
         docEl.scrollTop = 0;
         for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
@@ -3538,6 +3537,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       );
       session.diagramHandles.push(handle);
+      if (isOtherPage) fadeInContent(docEl);
       saveStatusEl.hidden = false;
       dirtyStatusEl.hidden = false;
       openSourceBtnEl.hidden = !adapter.openSourceFile;
@@ -3615,6 +3615,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rawDocBtnEl.hidden = true;
       await mountCodeFile(relPath, loadSeq);
       if (loadSeq !== activeLoadSeq) return;
+      if (isOtherPage) fadeInContent(docEl);
       updateSaveUi();
       scheduleStickyUpdate();
       return;
@@ -3629,6 +3630,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
       renderNonMarkdownFile(relPath);
+      if (isOtherPage) fadeInContent(docEl);
       scheduleStickyUpdate();
       return;
     }
@@ -3726,6 +3728,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rawDocBtnEl.setAttribute('aria-pressed', String(session.isRawDocMode));
     }
     renderDocument();
+    if (isOtherPage) fadeInContent(docEl);
     if (options?.line && options.line > 0) {
       pendingBlockAnchor = null;
       scrollToLine(options.line, headingSlug);
@@ -4311,12 +4314,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function flashStatus(text: string) {
-    saveStatusEl.classList.remove('dirty');
-    saveStatusEl.textContent = text;
-    pulseElement(saveStatusEl);
-    setTimeout(() => {
-      if (saveStatusEl.textContent === text) saveStatusEl.textContent = '';
-    }, 1500);
+    statusPill.show([text], 1500);
   }
 
   function flashSaved() {

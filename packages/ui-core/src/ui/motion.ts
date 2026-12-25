@@ -2,8 +2,12 @@ const SPRING_PULSE_EASING =
   'linear(0, 0.1021, 0.3124, 0.5352, 0.7235, 0.8616, 0.9511, 1.0018, 1.0252, 1.0315, 1.0288, 1.0223, 1.0152, 1.0092, 1)';
 const ENTER_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
+/** False when the system, or VS Code (`workbench.reduceMotion`), asks for less motion. */
 export function isMotionEnabled(): boolean {
   try {
+    if (typeof window !== 'undefined' && window.document?.body?.classList?.contains('vscode-reduce-motion')) {
+      return false;
+    }
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return true;
     }
@@ -32,6 +36,50 @@ export function pulseElement(
   } catch {
     // Ignore WAAPI errors in unsupported or detached environments
   }
+}
+
+/** A near target scrolls smoothly. A far one shows at once: a long smooth scroll takes more than a second. */
+export function jumpBehavior(target: Element): ScrollBehavior {
+  if (!isMotionEnabled()) return 'instant';
+  const viewHeight = target.ownerDocument?.defaultView?.innerHeight || 800;
+  return Math.abs(target.getBoundingClientRect().top) > viewHeight * 1.5 ? 'instant' : 'smooth';
+}
+
+/** Tints the target of a jump for a moment. No movement, so it also runs with reduced motion. */
+export function highlightElement(el: Element | null | undefined): void {
+  if (typeof el?.animate !== 'function') return;
+  const tint = 'color-mix(in srgb, var(--sb-accent) 24%, transparent)';
+  const ring = `0 0 0 4px ${tint}`;
+  // The tint holds first, so that it is still there when a smooth scroll arrives.
+  el.animate(
+    [
+      { backgroundColor: tint, boxShadow: ring },
+      { backgroundColor: tint, boxShadow: ring, offset: 0.35, easing: 'ease-out' },
+      {},
+    ],
+    { duration: 1200 },
+  );
+}
+
+/**
+ * Another file or page is in the tab now, and eases in. The curve is softer than ENTER_EASING, which is almost
+ * done after four frames: nobody sees that on a whole page. Opacity only: a move makes the page scroll a little,
+ * which closes a menu that is open, and shifts the scroll place that is measured while this runs.
+ */
+export function fadeInContent(el: Element): void {
+  if (!isMotionEnabled() || typeof el.animate !== 'function') return;
+  el.animate({ opacity: [0.2, 1] }, { duration: 220, easing: 'ease-out' });
+}
+
+/** Fades the element out, then calls `done`. A later `cancel()` on the result keeps the element. */
+export function fadeOut(el: Element, done: () => void): Animation | null {
+  if (!isMotionEnabled() || typeof el.animate !== 'function') {
+    done();
+    return null;
+  }
+  const anim = el.animate({ opacity: [1, 0] }, { duration: 140, easing: ENTER_EASING });
+  anim.onfinish = done;
+  return anim;
 }
 
 const folderAnimations = new WeakMap<HTMLElement, Animation>();

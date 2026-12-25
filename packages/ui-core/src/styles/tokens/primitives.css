@@ -65,6 +65,7 @@
   --dur-fast: 140ms;
   --dur-base: 180ms;
   --dur-layout: 230ms;
+  --dur-scrim: 320ms;
   --curve-out: cubic-bezier(0.22, 1, 0.36, 1);
   --curve-inout: cubic-bezier(0.4, 0, 0.2, 1);
   --curve-spring-tactile: linear(0, 0.1021, 0.3124, 0.5352, 0.7235, 0.8616, 0.9511, 1.0018, 1.0252, 1.0315, 1.0288, 1.0223, 1.0152, 1.0092, 1);
