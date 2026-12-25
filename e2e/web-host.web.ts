@@ -371,10 +371,13 @@ test.describe('@web web host', () => {
     const start = await height();
     expect(start).toBeLessThan(220);
 
-    // The grip is in view without a hover, below the drawing, and the page does not move while it is dragged
+    // The grip shows only on hover, below the drawing, and the page does not move while it is dragged
     await page.mouse.move(5, 5);
     const grip = card.locator('.sb-diagram-resize-handle');
-    await expect(grip).toBeVisible();
+    const gripOpacity = () => grip.evaluate((el) => getComputedStyle(el, '::after').opacity);
+    await expect.poll(gripOpacity).toBe('0');
+    await card.hover();
+    await expect.poll(gripOpacity).toBe('1');
     const box = (await grip.boundingBox())!;
     const frameBox = (await frame.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(frameBox.y + frameBox.height - 1);

@@ -408,7 +408,7 @@
   min-height: 100%;
 }
 
-/* Resize strip: a row of its own below the diagram, so that its grip is always in view and covers nothing. */
+/* Resize strip: a row of its own below the diagram, so that its grip covers nothing. The grip shows with the buttons, on hover or focus. */
 .sb-diagram-card:has(> .sb-diagram-resize-handle):not(.sb-diagram-fullscreen) {
   display: flex;
   flex-direction: column;
@@ -442,7 +442,18 @@
     linear-gradient(currentColor, currentColor) center 3px / 20px 1px no-repeat,
     linear-gradient(currentColor, currentColor) center calc(100% - 3px) / 20px 1px no-repeat,
     var(--sb-surface);
-  transition: background-color var(--dur-fast) var(--curve-out);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-diagram-card:is(:hover, :focus-within, .is-diagram-active, .is-resizing) > .sb-diagram-resize-handle::after {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sb-diagram-resize-handle::after {
+    opacity: 1;
+  }
 }
 
 .sb-diagram-resize-handle:hover,
