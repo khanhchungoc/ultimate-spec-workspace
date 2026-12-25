@@ -4,6 +4,8 @@
  * Pages saved before the skill had this view do not name it, and keep the Present mode preview.
  */
 
+import { iconSvg, type IconName } from '../ui/icons.ts';
+
 /** The skill writes this tag into the head of each page that has the embed view. */
 const HOST_VIEWS_META = /<meta name="diagram-host-views" content="(?:[^"]*\s)?embed(?:\s[^"]*)?">/;
 const HEAD_CHARS = 16 * 1024;
@@ -119,7 +121,6 @@ export interface EmbedControlsOptions {
   };
   interaction: { activate(): void; resetSize(): void };
   post: (msg: Record<string, unknown>) => void;
-  createButton: (label: string, className: string, onClick: () => void, ariaLabel: string) => HTMLButtonElement;
   canEdit: () => boolean;
 }
 
@@ -132,8 +133,23 @@ export interface EmbedControls {
 
 /** Edit, Fit and Full screen for a diagram in the embed view. Edit opens the skill's own editor over the window. */
 export function createEmbedControls(card: HTMLElement, opts: EmbedControlsOptions): EmbedControls {
-  const { actionsEl, fullscreen, interaction, post, createButton } = opts;
+  const { actionsEl, fullscreen, interaction, post } = opts;
   let editing = false;
+
+  /** Every control of the figure is a quiet icon with its name in a tooltip. */
+  const toIcon = (btn: HTMLElement, icon: IconName, name: string, label: string) => {
+    btn.className = `sb-icon-btn is-lg ${name}`;
+    btn.innerHTML = iconSvg(icon);
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  };
+  const createButton = (icon: IconName, name: string, label: string, onClick: () => void) => {
+    const btn = card.ownerDocument.createElement('button');
+    btn.type = 'button';
+    toIcon(btn, icon, name, label);
+    btn.addEventListener('click', onClick);
+    return btn;
+  };
 
   const setEditing = (on: boolean) => {
     editing = on;
@@ -143,26 +159,17 @@ export function createEmbedControls(card: HTMLElement, opts: EmbedControlsOption
     post({ type: 'diagram-set-view', view: on ? 'full' : 'embed' });
   };
 
-  const editBtn = createButton(
-    'Edit',
-    'sb-diagram-edit-btn',
-    () => {
-      setEditing(true);
-      // Not the browser's own full screen: there, Escape would close the editor instead of an open menu or label.
-      fullscreen.enter(false);
-      interaction.activate();
-    },
-    'Edit diagram'
-  );
-  const fitBtn = createButton(
-    'Fit',
-    'sb-diagram-fit-btn',
-    () => {
-      interaction.resetSize();
-      post({ type: 'diagram-fit', animate: true });
-    },
-    'Fit: show the whole diagram and reset its height'
-  );
+  const editBtn = createButton('edit', 'sb-diagram-edit-btn', 'Edit diagram', () => {
+    setEditing(true);
+    // Not the browser's own full screen: there, Escape would close the editor instead of an open menu or label.
+    fullscreen.enter(false);
+    interaction.activate();
+  });
+  // CSS shows it only while there is something to reset: a diagram in use, or a height set by hand.
+  const fitBtn = createButton('fit-width', 'sb-diagram-fit-btn', 'Fit the whole diagram', () => {
+    interaction.resetSize();
+    post({ type: 'diagram-fit', animate: true });
+  });
 
   fullscreen.onChange = (isFullscreen) => {
     if (!editing) return;
@@ -187,7 +194,9 @@ export function createEmbedControls(card: HTMLElement, opts: EmbedControlsOption
         return;
       }
       editBtn.hidden = editing || !opts.canEdit();
-      actionsEl.prepend(editBtn, fitBtn);
+      const source = [...actionsEl.children].find((el) => el.classList.contains('sb-diagram-open-btn'));
+      if (source) toIcon(source as HTMLElement, 'external', 'sb-diagram-open-btn', 'Open diagram source');
+      actionsEl.prepend(fitBtn, editBtn);
       actionsEl.append(fullscreen.button);
       actionsEl.hidden = false;
     },

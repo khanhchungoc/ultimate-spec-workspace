@@ -286,9 +286,9 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
 
   const hostMock = host as unknown as MockElement;
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
-  const labels = buttons.map((b) => b.textContent);
+  const labels = buttons.map((b) => b.getAttribute('aria-label') ?? '');
   // Fullscreen lives in the card corner, not the toolbar; no Export PNG / Quote.
-  assert.deepEqual(labels.filter((l) => !l.includes('Full screen') && !l.includes('Exit Fullscreen')), ['Open Source']);
+  assert.deepEqual(labels.filter((l) => !l.includes('Full screen') && !l.includes('Exit Fullscreen')), ['Open diagram source']);
   assert.ok(labels.some((l) => l.includes('Full screen')));
 
   const fsBtn = buttons.find((b) => b.classList.contains('sb-diagram-fullscreen-btn'))!;

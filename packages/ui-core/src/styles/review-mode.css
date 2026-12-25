@@ -317,10 +317,6 @@ img.sb-review-noted,
   display: block !important;
 }
 
-.sb-root.sb-review-mode .sb-diagram-shield-hint {
-  display: none;
-}
-
 .sb-root.sb-review-mode .sb-diagram-card:hover .sb-diagram-floating-toolbar:not(:empty),
 .sb-root.sb-review-mode .sb-diagram-card:focus-within .sb-diagram-floating-toolbar:not(:empty) {
   display: flex;

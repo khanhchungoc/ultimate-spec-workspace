@@ -463,11 +463,6 @@ export function attachDiagramInteraction(
   shield.tabIndex = 0;
   shield.setAttribute('role', 'button');
   shield.setAttribute('aria-label', 'Interact with diagram');
-  const hint = doc.createElement('span');
-  hint.className = 'sb-diagram-shield-hint';
-  hint.setAttribute('aria-hidden', 'true');
-  hint.textContent = 'Click to interact';
-  shield.appendChild(hint);
   card.appendChild(shield);
 
   const resizeHandle =
@@ -931,7 +926,11 @@ export function attachDiagramInteraction(
     }
     sync();
   };
-  const onPointerEnter = () => apply('pointer-enter');
+  const onPointerEnter = () => {
+    // In Citation Mode a click cites the diagram.
+    shield.title = isReviewMode() ? '' : card.classList.contains('sb-diagram-embed') ? 'Click to pan and zoom' : 'Click to interact';
+    apply('pointer-enter');
+  };
   const onPointerLeave = () => apply('pointer-leave');
 
   let wasFullscreen = card.classList.contains('sb-diagram-fullscreen');

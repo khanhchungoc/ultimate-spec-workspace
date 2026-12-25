@@ -1,6 +1,7 @@
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor, type DiagramKind } from './classifyDiagram.ts';
 export { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor, type DiagramKind };
+import { iconSvg } from '../ui/icons.ts';
 import { LruCache } from '../ui/lruCache.ts';
 import {
   attachDiagramInteraction,
@@ -171,7 +172,8 @@ function setupFullscreenControl(
 
   const syncUi = (isFs: boolean) => {
     const label = isFs ? 'Exit Fullscreen' : 'Full screen';
-    fsBtn.textContent = isFs ? `\u2715 ${label}` : `\u26F6 ${label}`;
+    if (isFs) fsBtn.textContent = `\u2715 ${label}`;
+    else fsBtn.innerHTML = iconSvg('maximize');
     fsBtn.title = label;
     fsBtn.setAttribute('aria-label', label);
     fsBtn.setAttribute('aria-pressed', String(isFs));
@@ -830,7 +832,6 @@ function mountHtmlDiagram(
     actionsEl,
     fullscreen: fsCtrl,
     interaction,
-    createButton: (...args) => createActionButton(doc, ...args),
     post: bridge.post,
     canEdit: () => Boolean(descriptor.path && currentCallbacks.onSaveHtmlDiagram),
   });
@@ -969,7 +970,6 @@ function mountMermaidDiagram(
     actionsEl,
     fullscreen: fsCtrl,
     interaction,
-    createButton: (...args) => createActionButton(doc, ...args),
     post: bridge.post,
     canEdit: () => Boolean(currentCallbacks.onSaveMermaidDiagram),
   });
