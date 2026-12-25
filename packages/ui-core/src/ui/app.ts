@@ -11713,7 +11713,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   settingsSubmenuBtnEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    setSettingsSubmenuOpen(settingsSubmenuEl.hidden);
+    setSettingsSubmenuOpen(Boolean(settingsSubmenuEl.hidden));
   });
   settingsPopEl.addEventListener('keydown', (e) => {
     const active = document.activeElement as HTMLElement | null;
