@@ -11,6 +11,7 @@ import {
 import { applyBmad } from './specBmad.ts';
 import { readFrameworks } from './specFrameworks.ts';
 import { backlogDirs, closedIntents, isSpecSidecar, passedStories, type PassedStory } from './specSidecars.ts';
+import { applyLearnedParentRules, matchTemplateLevels } from './specTemplates.ts';
 import { statusKey, statusText } from './specStatus.ts';
 import type { FrameworkItem } from './specFrameworks.ts';
 import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
@@ -934,13 +935,17 @@ export function* detectSpecsInSteps(
   const framework = yield* readFrameworks(free, (status) => (status.trim() ? columnOf(status) : null), backlogDirs(sidecars));
   const others = framework.claimed.size === 0 ? parsed : parsed.filter(({ path }) => !framework.claimed.has(path));
   const { levels, byName, mains } = yield* findLevels(others, setup);
+  const allDirs = [...new Set(parsed.flatMap(({ path }) => foldersUp(parentDir(path))))];
+  const tpl = matchTemplateLevels(others, allDirs, setup);
+  if (setup.autoDetect === false) for (const [p, f] of levels) if (!f.chosen) levels.delete(p);
+  for (const [p, level] of tpl.fileLevels) if (!levels.get(p)?.chosen) levels.set(p, { level, kind: null, chosen: true });
   yield;
   const sources = new Map(parsed.map((file) => [file.path, file]));
 
-  const holders = yield* findHolders(others, levels, byName, setup);
+  const holders = setup.autoDetect === false ? [] : yield* findHolders(others, levels, byName, setup);
   yield;
   // A single note with `type: task` must not turn the board on.
-  if (holders.length === 0 && framework.items.length === 0 && ![...levels.values()].some((found) => !found.kind || found.chosen)) levels.clear();
+  if (holders.length === 0 && framework.items.length === 0 && tpl.folderItems.size === 0 && ![...levels.values()].some((found) => !found.kind || found.chosen)) levels.clear();
 
   const items = new Map<string, SpecItem>();
   const blank = { heading: null, parent: null, parentReason: null, conflict: null, stages: null };
@@ -949,10 +954,8 @@ export function* detectSpecsInSteps(
     items.set(path, { key: path, path, level, kind, ...about, ...blank, dependsOn: [] });
     if (items.size % STEP === 0) yield;
   }
-  for (const [folder, level] of findFolderItems(levels, setup)) {
-    items.set(folder, {
-      key: folder, path: null, level, kind: null, id: '', title: baseName(folder), status: '', priority: '', ...blank, dependsOn: [],
-    });
+  for (const [folder, level] of [...findFolderItems(levels, setup), ...tpl.folderItems]) {
+    if (!items.has(folder)) items.set(folder, { key: folder, path: null, level, kind: null, id: '', title: baseName(folder), status: '', priority: '', ...blank, dependsOn: [] });
   }
   const fromFramework = new Map<string, FrameworkItem>();
   for (const { name, fixed, ...one } of framework.items) {
@@ -1241,6 +1244,7 @@ export function* detectSpecsInSteps(
     );
     item.dependsOn = [...new Set(needed.flatMap((other) => (other ? [other.key] : [])))];
   }
+  applyLearnedParentRules(items, sources, setup.parentRules);
 
   for (const file of parsed) {
     if (typeOf(file) !== 'story/progress') continue;

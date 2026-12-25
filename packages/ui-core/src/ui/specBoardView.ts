@@ -1,4 +1,5 @@
-import { SPEC_FOLDERS_VIEW_PATH, type SpecLevelsMode } from '../../../shared/src/specs.ts';
+import { parseSpecConfigYaml, serializeSpecConfigYaml } from '../../../shared/src/specConfigYaml.ts';
+import { SPEC_CONFIG_FILE, SPEC_FOLDERS_VIEW_PATH, type SpecLevelsMode } from '../../../shared/src/specs.ts';
 import type { StorageAdapter, UserSettings } from '../adapter.ts';
 import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
 import { mergeStatuses, statusRows, underRoots, type SpecItem } from '../specBoard.ts';
@@ -352,6 +353,43 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     scheduleStickyUpdate();
   }
 
+  let configFileLoaded = false;
+
+  async function syncTeamConfigFile() {
+    if (configFileLoaded || !adapter.readTextFile || !session.knownPaths.has(SPEC_CONFIG_FILE)) return;
+    configFileLoaded = true;
+    const existing = session.settings.specFolders;
+    const hasLocal = Boolean(
+      existing?.autoDetect === false ||
+        Object.keys(existing?.levels ?? {}).length > 0 ||
+        Object.keys(existing?.templates ?? {}).length > 0
+    );
+    if (hasLocal) return;
+    try {
+      const raw = await adapter.readTextFile(SPEC_CONFIG_FILE);
+      const parsed = parseSpecConfigYaml(raw);
+      if (parsed) {
+        saveSpecSetting({ specFolders: { ...existing, ...parsed } });
+        deps.fileBrowser.setSpecState?.(session.settings);
+      }
+    } catch {
+      // Ignore unreadable config files.
+    }
+  }
+
+  function buildPickOptions(): { path: string; kind: 'file' | 'folder' }[] {
+    const files = specSource?.files() ?? [];
+    const dirs = new Set<string>();
+    for (const { path } of files) {
+      const parts = path.split('/').slice(0, -1);
+      for (let i = 1; i <= parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+    }
+    return [
+      ...[...dirs].sort().map((path) => ({ path, kind: 'folder' as const })),
+      ...files.map(({ path }) => ({ path, kind: 'file' as const })).sort((a, b) => a.path.localeCompare(b.path)),
+    ];
+  }
+
   function renderFoldersView() {
     clearPage();
     if (activeFoldersPage) {
@@ -373,15 +411,39 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
       rows,
       mode,
       dir,
-      preview: async (choices: LevelChoices) =>
-        underRoots(await specSource.preview({ ...setup, levels: mergeLevels(setup.levels, choices) }), dir ? [dir] : []),
-      onSave: async (choices: LevelChoices, found: number) => {
-        const levels = mergeLevels(session.settings.specFolders?.levels, choices);
+      initialAutoDetect: setup.autoDetect !== false,
+      initialTemplates: setup.templates,
+      initialParentRules: setup.parentRules,
+      pickOptions: buildPickOptions(),
+      parsedFiles: specSource.parsedFiles(),
+      openFilePath: foldersReturnTo && isMarkdownFile(foldersReturnTo) ? foldersReturnTo : undefined,
+      preview: async (draft) =>
+        underRoots(
+          await specSource.preview({
+            ...setup,
+            levels: mergeLevels(setup.levels, draft.choices),
+            autoDetect: draft.autoDetect,
+            templates: draft.autoDetect ? undefined : draft.templates,
+            parentRules: draft.autoDetect ? undefined : draft.parentRules,
+          }),
+          dir ? [dir] : []
+        ),
+      onSave: async (draft, found) => {
+        const levels = mergeLevels(session.settings.specFolders?.levels, draft.choices);
         const picked = mode !== 'change' && found > 0 ? dir : (session.settings.specFolders?.roots?.[0] ?? '');
+        const nextSetup = {
+          ...session.settings.specFolders,
+          levels,
+          roots: picked ? [picked] : [],
+          autoDetect: draft.autoDetect,
+          templates: draft.autoDetect || Object.keys(draft.templates).length === 0 ? undefined : draft.templates,
+          parentRules: draft.autoDetect || draft.parentRules.length === 0 ? undefined : draft.parentRules,
+        };
         saveSpecSetting({
-          specFolders: { ...session.settings.specFolders, levels, roots: picked ? [picked] : [] },
+          specFolders: nextSetup,
           ...(picked ? { specsOpen: true } : {}),
         });
+        void adapter.saveFile?.(SPEC_CONFIG_FILE, serializeSpecConfigYaml(nextSetup)).catch(() => undefined);
         deps.fileBrowser.setSpecState?.(session.settings);
         await refreshSpecs();
         flashStatus(found > 0 ? `Spec folders saved — ${found} ${found === 1 ? 'spec' : 'specs'}` : 'Spec folders saved');
@@ -443,6 +505,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   async function refreshSpecs() {
     // Before the first file list, an empty result would look like "the item on the board is gone".
     if (!specSource || isFileListStale() || !showsSpecs()) return;
+    await syncTeamConfigFile();
     void refreshBoardTimes();
     const seq = ++boardSeq;
     let items: SpecItem[];

@@ -72,6 +72,26 @@ class FakeNode {
     if (html.includes('sb-sfp-form')) {
       const form = this.ownerDocument.createElement('form');
       form.className = 'sb-sfp-form';
+      const steps = [1, 2, 3].map((n) => {
+        const b = this.ownerDocument.createElement('button');
+        b.className = 'sb-sfp-step';
+        b.dataset.sfpStep = String(n);
+        return b;
+      });
+      const panels = [1, 2, 3].map((n) => {
+        const p = this.ownerDocument.createElement('div');
+        p.className = 'sb-sfp-panel';
+        p.dataset.sfpPanel = String(n);
+        return p;
+      });
+      const autoSwitch = this.ownerDocument.createElement('button');
+      autoSwitch.className = 'sb-sfp-switch';
+      const autoNote = this.ownerDocument.createElement('p');
+      autoNote.className = 'sb-sfp-auto-note';
+      const templatesWrap = this.ownerDocument.createElement('div');
+      templatesWrap.className = 'sb-sfp-templates-wrap';
+      const review = this.ownerDocument.createElement('div');
+      review.className = 'sb-sfp-review';
       const filter = this.ownerDocument.createElement('input');
       filter.className = 'sb-page-search-input sb-sfp-filter';
       const clear = this.ownerDocument.createElement('button');
@@ -101,8 +121,27 @@ class FakeNode {
       const cancel = this.ownerDocument.createElement('button');
       cancel.className = 'sb-btn sb-sfp-cancel';
       const save = this.ownerDocument.createElement('button');
-      save.className = 'sb-btn sb-btn-primary sb-sfp-save';
-      form.append(filter, clear, ...tabs, expand, tree, empty, status, previewBody, summary, resetAll, cancel, save);
+      save.className = 'sb-btn sb-sfp-save';
+      form.append(
+        ...steps,
+        ...panels,
+        autoSwitch,
+        autoNote,
+        templatesWrap,
+        review,
+        filter,
+        clear,
+        ...tabs,
+        expand,
+        tree,
+        empty,
+        status,
+        previewBody,
+        summary,
+        resetAll,
+        cancel,
+        save
+      );
       this.appendChild(form);
     }
   }
@@ -148,9 +187,10 @@ class FakeNode {
       const cls = sel.slice(1);
       return this.all().filter((n) => n.classList.contains(cls));
     }
-    if (sel === '[data-sfp-tab]') {
-      return this.all().filter((n) => 'sfpTab' in n.dataset);
-    }
+    if (sel === '[data-sfp-tab]') return this.all().filter((n) => 'sfpTab' in n.dataset);
+    if (sel === '[data-sfp-step]') return this.all().filter((n) => 'sfpStep' in n.dataset);
+    if (sel === '[data-sfp-panel]') return this.all().filter((n) => 'sfpPanel' in n.dataset);
+    if (sel === '[data-sfp-goto]') return this.all().filter((n) => 'sfpGoto' in n.dataset);
     return [];
   }
 }
@@ -215,7 +255,7 @@ test('findIgnoredAncestor finds the nearest ignored parent folder', () => {
 test('parent container folders can be ignored, cascade to children, and reset back to Automatic', async () => {
   const doc = new FakeDoc();
   const host = doc.createElement('div');
-  let saved: { choices: LevelChoices; found: number } | null = null;
+  let saved: { choices: LevelChoices; autoDetect: boolean; found: number } | null = null;
   let canceled = false;
 
   const ctrl = createSpecFoldersPage(host as unknown as HTMLElement, {
@@ -225,15 +265,15 @@ test('parent container folders can be ignored, cascade to children, and reset ba
     ],
     mode: 'change',
     dir: '',
-    preview: async (choices) => {
-      if (choices.test === 'ignore') return [];
+    preview: async (draft) => {
+      if (draft.choices.test === 'ignore') return [];
       const items: SpecItem[] = [];
-      if (choices['test/epics'] !== 'ignore') items.push({ key: '1', title: 'OMS Epic', level: 'epic', path: 'test/epics/a.md' } as SpecItem);
-      if (choices['test/stories'] !== 'ignore') items.push({ key: '2', title: 'Checkout Story', level: 'story', path: 'test/stories/b.md' } as SpecItem);
+      if (draft.choices['test/epics'] !== 'ignore') items.push({ key: '1', title: 'OMS Epic', level: 'epic', path: 'test/epics/a.md' } as SpecItem);
+      if (draft.choices['test/stories'] !== 'ignore') items.push({ key: '2', title: 'Checkout Story', level: 'story', path: 'test/stories/b.md' } as SpecItem);
       return items;
     },
-    onSave: (choices, found) => {
-      saved = { choices, found };
+    onSave: (draft, found) => {
+      saved = { choices: draft.choices, autoDetect: draft.autoDetect, found };
     },
     onCancel: () => {
       canceled = true;
@@ -270,6 +310,7 @@ test('parent container folders can be ignored, cascade to children, and reset ba
   await settle(220);
   assert.deepEqual(saved, {
     choices: { test: 'ignore', 'test/epics': 'auto', 'test/stories': 'auto' },
+    autoDetect: true,
     found: 0,
   });
 

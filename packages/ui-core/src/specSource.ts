@@ -1,6 +1,7 @@
 import {
   detectSpecsInSteps, parseSpecs, underRoots, type SpecCache, type SpecFile, type SpecFolderSetup, type SpecItem,
 } from './specBoard.ts';
+import type { ParsedFile } from './specFile.ts';
 import { findClues, type WeakFile } from './specClues.ts';
 import { isSpecSidecar } from './specSidecars.ts';
 
@@ -47,6 +48,8 @@ export interface SpecSource {
   textOf(path: string): string | null;
   /** The Markdown files of the last `load` that the host can read. */
   files(): { path: string }[];
+  /** Parsed Markdown files already in memory (for example-template extraction). */
+  parsedFiles(): ParsedFile[];
   /** Files of the last `load` that look like a spec in a single way. */
   clues(): WeakFile[];
   /** The items those files would give with another folder setup. */
@@ -92,7 +95,17 @@ export function createSpecSource(
 
   /** Finds all specs, and stops now and then so that the page can respond. */
   async function find(files: SpecFile[], setup?: SpecFolderSetup): Promise<SpecItem[]> {
-    const steps = detectSpecsInSteps(files, { levels: setup?.levels, parents: setup?.parents }, parsed);
+    const steps = detectSpecsInSteps(
+      files,
+      {
+        levels: setup?.levels,
+        parents: setup?.parents,
+        autoDetect: setup?.autoDetect,
+        templates: setup?.templates,
+        parentRules: setup?.parentRules,
+      },
+      parsed
+    );
     let step = steps.next();
     for (let since = Date.now(); !step.done; step = steps.next()) {
       if (Date.now() - since < SLICE) continue;
@@ -149,7 +162,13 @@ export function createSpecSource(
     for (const known of [texts, stamps, parsed]) for (const path of known.keys()) if (!wanted.has(path)) known.delete(path);
     // From before the reads: a drop on the way makes the next `load` look again.
     const from = version;
-    const rules = JSON.stringify([setup?.levels ?? null, setup?.parents ?? null]);
+    const rules = JSON.stringify([
+      setup?.levels ?? null,
+      setup?.parents ?? null,
+      setup?.autoDetect ?? true,
+      setup?.templates ?? null,
+      setup?.parentRules ?? null,
+    ]);
     const key = JSON.stringify([from, rules, paths]);
     const roots = JSON.stringify(setup?.roots ?? []);
     if (last?.key !== key) {
@@ -186,6 +205,7 @@ export function createSpecSource(
       const unread = new Set(last?.found.unread);
       return loaded.filter((path) => !unread.has(path) && !isSpecSidecar(path)).map((path) => ({ path }));
     },
+    parsedFiles: () => [...parsed.values()],
     clues: () => last?.found.clues ?? [],
     preview: (setup) =>
       inTurn(async () => {
