@@ -7,6 +7,6 @@
     "test": "node --experimental-strip-types --test test/*.test.ts"
   },
   "devDependencies": {
-    "typescript": "^5.7.0"
+    "typescript": "^7.1.2"
   }
 }
