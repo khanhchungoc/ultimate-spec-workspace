@@ -204,6 +204,8 @@ export interface StorageAdapter {
   ): Promise<TextHit[]>;
   /** Another view (the VS Code sidebar) asked for the board of an item. */
   onOpenBoard?(callback: (scope: string) => void): () => void;
+  /** Another view (the VS Code sidebar) asked to open the Spec Folders page in the main tab. */
+  onOpenSpecFolders?(callback: (dir: string, mode: 'ask' | 'setup' | 'change') => void): () => void;
   /** The host's file tree asked to search inside a folder (e.g. VS Code sidebar menu). */
   onSearchInFolder?(callback: (relativePath: string) => void): () => void;
   /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */

@@ -45,6 +45,8 @@ export interface FileBrowserViewHost {
   refreshFiles?(): Promise<void>;
   /** Show the board of an item in the spec browser. */
   openBoard?(scope: string): void;
+  /** Open the Spec Folders configuration page in the main spec browser tab. */
+  openSpecFolders?(dir: string, mode: 'ask' | 'setup' | 'change'): void;
   /** Open the file in the spec browser (optionally at a heading). */
   open(relativePath: string, headingSlug: string | null, opts?: FileOpenOptions): void;
   openNativeDiff?(relativePath: string): Promise<void>;
@@ -169,6 +171,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
         ? {
             source: createSpecSource((paths) => host.readMarkdownFiles!(paths), { saved: host.savedSpecs }),
             openBoard: (scope) => host.openBoard!(scope),
+            openLevels: host.openSpecFolders ? (dir, mode) => host.openSpecFolders!(dir, mode) : undefined,
             save: (patch) => updateSettings(patch),
           }
         : undefined,

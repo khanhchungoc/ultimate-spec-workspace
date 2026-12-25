@@ -11,6 +11,7 @@ import type {
   SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
 } from '../../../shared/src/adapterTypes.ts';
 import type { TextHit } from '../../../shared/src/search.ts';
+import type { SpecLevelsMode } from '../../../shared/src/specs.ts';
 import type { MenuAction } from './menuActions.ts';
 
 /** A request of the page, and what the extension answers. */
@@ -130,6 +131,7 @@ export interface SpecCalls extends CommonCalls {
   searchText: Call<{ query: string; limit?: number; scope?: 'spec' | 'full'; withinPath?: string }, TextHit[]>;
   takePendingSearchFolder: Call<NoArgs, string | null>;
   takePendingOpenBoard: Call<NoArgs, string | null>;
+  takePendingSpecFolders: Call<NoArgs, { dir: string; mode: SpecLevelsMode } | null>;
   revealFolder: Call<{ relativePath: string }>;
   getReviewedCopy: Call<{ relativePath: string }, string | null>;
   saveReviewedCopy: Call<{ relativePath: string; text: string }>;
@@ -199,6 +201,7 @@ export type SpecEvent =
   | { type: 'accessHistoryChanged'; entries: AccessHistoryEntry[] }
   | { type: 'searchInFolder'; path: string }
   | { type: 'openBoard'; scope: string }
+  | { type: 'openSpecFolders'; dir: string; mode: SpecLevelsMode }
   | { type: 'addFileNote'; path: string; anchor?: NoteAnchor }
   | { type: 'reviewNotice'; path: string }
   | { type: 'openTabsChanged' }
@@ -210,6 +213,7 @@ export type SpecEvent =
 /** Requests of the sidebar page. */
 export interface SidebarCalls extends CommonCalls {
   openBoard: Call<{ scope: string }>;
+  openSpecFolders: Call<{ dir: string; mode: SpecLevelsMode }>;
   copyToClipboard: Call<{ text: string }>;
   showNotice: Call<{ message: string }>;
   getActiveFile: Call<NoArgs, { path: string; shown: boolean }>;

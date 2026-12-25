@@ -225,7 +225,7 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     menuEl.innerHTML =
       (view.collapseLabel ? item('collapse', view.collapseLabel) : '') +
       (view.folder && host.bookmarkFolder ? item('bookmark', 'Bookmark folder') : '') +
-      (view.levels ? item('levels', 'Change levels…') : '');
+      (view.levels ? item('levels', 'Configure spec folders…') : '');
     menuEl.hidden = false;
     moreEl.setAttribute('aria-expanded', 'true');
     (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();

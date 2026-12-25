@@ -91,6 +91,11 @@ export class Fields {
     }
     return [];
   }
+
+  /** All normalized frontmatter field names present on this file. */
+  keys(): string[] {
+    return [...this.values.keys()];
+  }
 }
 
 export interface ParsedFile {

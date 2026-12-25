@@ -14,6 +14,38 @@ export const isSpecSidecar = (path: string): boolean => SPEC_SIDECAR_RE.test(pat
 /** True for each file that the detector wants to read. */
 export const isSpecInput = (path: string): boolean => MARKDOWN_RE.test(path) || isSpecSidecar(path);
 
+/** Workspace-root config file that stores team-shared spec folder and template rules. */
+export const SPEC_CONFIG_FILE = '.spec-explorer.yaml';
+
+/** Matching clues extracted from a user-picked example file or folder. */
+export type TemplateClueKind = 'folderPattern' | 'fileName' | 'frontmatterType' | 'frontmatterKeys' | 'headingPrefix';
+
+/** Parent-child relationship rule inferred from two picked example files/folders. */
+export interface LearnedParentRule {
+  childLevel: SpecLevel;
+  parentLevel: SpecLevel;
+  kind: 'folderNesting' | 'field' | 'link' | 'idPrefix';
+  /** Custom or standard field name when `kind === 'field'`. */
+  fieldName?: string;
+  /** Plain-English explanation shown in the UI and saved to `.spec-explorer.yaml`. */
+  summary: string;
+}
+
+/** Template rule learned from one user-picked example file or folder. */
+export interface SpecTemplateRule {
+  examplePath: string;
+  exampleKind: 'file' | 'folder';
+  fileNamePattern?: string;
+  folderPattern?: string;
+  frontmatterType?: string;
+  frontmatterKeys?: readonly string[];
+  headingPrefix?: string;
+  enabledClues?: readonly TemplateClueKind[];
+  /** True when detection had weak or ambiguous signals and wants optional user fine-tuning. */
+  unsure?: boolean;
+  summary: string;
+}
+
 /** The user's own corrections. Every key is a folder path. */
 export interface SpecFolderSetup {
   /** Folders the board shows. Empty or missing means everything. */
@@ -21,6 +53,12 @@ export interface SpecFolderSetup {
   levels?: Readonly<Record<string, SpecLevel | 'ignore'>>;
   /** Folder to the key of the parent item. */
   parents?: Readonly<Record<string, string>>;
+  /** True (or omitted): use built-in automatic detection. False: use custom example templates. */
+  autoDetect?: boolean;
+  /** Example-file or example-folder template rules keyed by spec level. */
+  templates?: Readonly<Partial<Record<SpecLevel, SpecTemplateRule>>>;
+  /** Parent-child link rules inferred from the picked examples. */
+  parentRules?: readonly LearnedParentRule[];
 }
 
 export const BOARD_COLUMNS = ['open', 'progress', 'closed'] as const;
@@ -31,6 +69,15 @@ export type StatusSetup = Readonly<Record<string, BoardColumn | null>>;
 
 /** Virtual path of the board page, next to the Search and History pages. */
 export const BOARD_VIEW_PATH = '__sb_board__';
+
+/** Virtual path of the Spec Folders configuration page. */
+export const SPEC_FOLDERS_VIEW_PATH = '__sb_spec_folders__';
+
+/**
+ * `ask` is for folders with weak clues. `setup` is for folders without any. `change` shows the saved choices,
+ * and any folder can go back to automatic.
+ */
+export type SpecLevelsMode = 'ask' | 'setup' | 'change';
 
 export const SPEC_SORTS = ['priority', 'id', 'title', 'updated', 'blocked'] as const;
 export type SpecSort = (typeof SPEC_SORTS)[number];

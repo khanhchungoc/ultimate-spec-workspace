@@ -1,3 +1,4 @@
+import { SPEC_FOLDERS_VIEW_PATH } from '../../../shared/src/specs.ts';
 import { HISTORY_VIEW_PATH } from '../accessHistory.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { SEARCH_VIEW_PATH } from '../search.ts';
@@ -77,6 +78,15 @@ function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: strin
       `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="${label}">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('spec-initiative', 14)}</span>` +
       `<span class="sb-nav-menu-label sb-truncate">${label}</span>` +
+      `</button>`
+    );
+  }
+
+  if (entry.path === SPEC_FOLDERS_VIEW_PATH) {
+    return (
+      `<button type="button" class="sb-menu-item sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Spec folders">` +
+      `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('folder', 14)}</span>` +
+      `<span class="sb-nav-menu-label sb-truncate">Spec folders</span>` +
       `</button>`
     );
   }

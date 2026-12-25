@@ -2148,10 +2148,8 @@ function bindSpecBrowserWebview(
           if (!webviewPanel.visible) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false } satisfies SpecEvent);
           scheduleTabUnload();
           // Asked for after the page subscribed but before it was ready: the outbox does not hold it.
-          if (pendingOpenBoard !== null) {
-            postToSpec(webviewPanel, { type: 'openBoard', scope: pendingOpenBoard });
-            pendingOpenBoard = null;
-          }
+          if (pendingOpenBoard !== null) { postToSpec(webviewPanel, { type: 'openBoard', scope: pendingOpenBoard }); pendingOpenBoard = null; }
+          if (pendingSpecFolders !== null) { postToSpec(webviewPanel, { type: 'openSpecFolders', ...pendingSpecFolders }); pendingSpecFolders = null; }
           break;
         case 'unloadReady':
           // The user may have come back to the tab while the page was answering.
@@ -2434,6 +2432,10 @@ function bindSpecBrowserWebview(
         case 'takePendingOpenBoard':
           reply(true, pendingOpenBoard);
           pendingOpenBoard = null;
+          break;
+        case 'takePendingSpecFolders':
+          reply(true, pendingSpecFolders);
+          pendingSpecFolders = null;
           break;
         case 'revealFolder': {
           const relPath = String(msg.relativePath ?? '');
@@ -2843,6 +2845,7 @@ const backBoards = new WeakMap<vscode.WebviewPanel, string>();
 let pendingSearchFolder: string | null = null;
 /** Board item the sidebar asked for before a page could take it. */
 let pendingOpenBoard: string | null = null;
+let pendingSpecFolders: { dir: string; mode: 'ask' | 'setup' | 'change' } | null = null;
 let activeDefaultViewerPath = '';
 
 function syncActiveDefaultViewer() {
@@ -4276,21 +4279,23 @@ export function activate(context: vscode.ExtensionContext) {
   void breadcrumbToggle.sync(); // also repairs a setting left off by a crash
 
   const sidebarRoot = primaryRoot;
-  const openBoard = (scope: string) => {
-    // The tab of the board, or else the page that a file click would reuse.
+  const boardTargetPanel = () => {
     const filePanel = isReuseSingleTabEnabled()
       ? getReusableSpecPanel(vscode.ViewColumn.One)
-      : standalonePanel && getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One
-        ? standalonePanel
-        : undefined;
-    const panel = boardPanel ?? filePanel;
+      : standalonePanel && getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One ? standalonePanel : undefined;
+    return boardPanel ?? filePanel;
+  };
+  const openBoard = (scope: string) => {
+    const panel = boardTargetPanel();
     pendingOpenBoard = scope;
-    if (!panel || !tryRevealPanel(panel)) {
-      openOrRevealPanel(context);
-    } else if (specOutboxes.get(panel.webview)?.isReady()) {
-      pendingOpenBoard = null;
-      postToSpec(panel, { type: 'openBoard', scope });
-    }
+    if (!panel || !tryRevealPanel(panel)) openOrRevealPanel(context);
+    else if (specOutboxes.get(panel.webview)?.isReady()) { pendingOpenBoard = null; postToSpec(panel, { type: 'openBoard', scope }); }
+  };
+  const openSpecFolders = (dir: string, mode: 'ask' | 'setup' | 'change') => {
+    const panel = boardTargetPanel();
+    pendingSpecFolders = { dir, mode };
+    if (!panel || !tryRevealPanel(panel)) openOrRevealPanel(context);
+    else if (specOutboxes.get(panel.webview)?.isReady()) { pendingSpecFolders = null; postToSpec(panel, { type: 'openSpecFolders', dir, mode }); }
   };
   context.subscriptions.push(vscode.commands.registerCommand('baSpecBrowser.board', () => openBoard(':all')));
   specFilesView = registerSpecFilesView(context, {
@@ -4300,6 +4305,7 @@ export function activate(context: vscode.ExtensionContext) {
     savedSpecs: () => savedSpecs,
     refreshFiles,
     openBoard,
+    openSpecFolders,
     fileOp: runFileOp,
     addWorkspaceFolder: async () => {
       const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });

@@ -1115,7 +1115,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderSearchView();
       return;
     }
-    if (session.activePath === BOARD_VIEW_PATH) {
+    if (board.handles(session.activePath)) {
       board.render();
       return;
     }
@@ -1872,6 +1872,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
               board.open(scope);
             },
+            openLevels: (dir, mode) => board.openFolders(dir, mode),
             save: (patch) => {
               board.saveSetting(patch);
               if (patch.specFolders) void board.refresh();
@@ -2099,8 +2100,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ? 'Browsing History'
         : p === SEARCH_VIEW_PATH
           ? 'Search'
-          : p === BOARD_VIEW_PATH
-            ? board.label(headingSlug ?? '')
+          : board.handles(p)
+            ? board.label(p === BOARD_VIEW_PATH ? (headingSlug ?? '') : p)
             : p || 'Home';
     const backEntry = navHistory.peekBack();
     const forwardEntry = navHistory.peekForward();
@@ -3355,7 +3356,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
-    if (relPath !== BOARD_VIEW_PATH) board.destroyPage();
+    if (relPath !== BOARD_VIEW_PATH || session.activePath !== BOARD_VIEW_PATH) board.destroyPage();
     // Now, so that the bar does not move the page after its scroll place is set.
     renderSpecPath();
     fileBrowser.setActivePath(relPath);
@@ -3411,8 +3412,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         window.scrollTo(0, 0);
       }
       // No file is open now: the host forgets the last one, so a click on it opens it again.
-      if (!relPath || isBoard) void adapter.openFile('', isBoard ? { boardScope: board.scope() } : undefined).catch(() => {});
-      if (!relPath || isBoard) board.showCurrent();
+      if (!relPath || board.handles(relPath)) void adapter.openFile('', isBoard ? { boardScope: board.scope() } : undefined).catch(() => {});
+      if (!relPath || board.handles(relPath)) board.showCurrent();
       return;
     }
 
@@ -8492,7 +8493,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderSearchView();
       return;
     }
-    if (session.activePath === BOARD_VIEW_PATH) {
+    if (board.handles(session.activePath)) {
       board.render();
       return;
     }
@@ -9875,7 +9876,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderSearchView();
       return;
     }
-    if (session.activePath === BOARD_VIEW_PATH) {
+    if (board.handles(session.activePath)) {
       board.render();
       return;
     }
@@ -12893,9 +12894,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   adapter.onSearchInFolder?.(searchInFolder);
   /** Asked for while the page still opens its first file. */
   let startupBoard: string | null = null;
+  let startupFolders: { dir: string; mode: 'ask' | 'setup' | 'change' } | null = null;
   adapter.onOpenBoard?.((scope) => {
     if (startupSettled) board.open(scope || ALL_SPECS);
     else startupBoard = scope || ALL_SPECS;
+  });
+  adapter.onOpenSpecFolders?.((dir, mode) => {
+    if (startupSettled) board.openFolders(dir, mode);
+    else startupFolders = { dir, mode };
   });
   adapter.onSettingsChanged?.((next) => {
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
@@ -13463,7 +13469,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   })().then(
     (needsStartupResync) => {
       startupSettled = true;
-      if (startupBoard) board.open(startupBoard);
+      if (startupFolders) board.openFolders(startupFolders.dir, startupFolders.mode);
+      else if (startupBoard) board.open(startupBoard);
       viewStateReady = true;
       scheduleViewStateSave();
       adapter.viewReady?.();

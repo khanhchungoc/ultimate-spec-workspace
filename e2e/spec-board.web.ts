@@ -805,13 +805,14 @@ test.describe('@web spec board', () => {
     await expect(page.getByRole('button', { name: 'Open board' })).toHaveCount(0);
     expect((await specs.boundingBox())!.height).toBeLessThan(120);
     await specs.getByRole('button', { name: 'Set up specs…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Set up specs' });
-    const notes = dialog.getByLabel('Level for work/notes');
+    const sfp = page.locator('.sb-sfp');
+    await expect(sfp.locator('h1')).toHaveText('Set up spec folders');
+    const notes = sfp.getByLabel('Spec folder rule for work/notes');
     await expect(notes).toHaveValue('auto');
-    await expect(dialog.getByRole('status')).toHaveText('Choose what a folder holds.');
+    await expect(sfp.getByRole('status')).toHaveText('0 specs');
     await notes.selectOption('story');
-    await expect(dialog.getByRole('status')).toHaveText('2 stories');
-    await dialog.getByRole('button', { name: 'Open as Specs' }).click();
+    await expect(sfp.getByRole('status')).toHaveText('2 specs');
+    await sfp.getByRole('button', { name: 'Open as Specs' }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(allSpecs(page)).toHaveAttribute('title', /0 of 2 closed/);
     await expect(specs.locator('.sb-fb-specs-folder')).toBeHidden();
@@ -1126,7 +1127,7 @@ test.describe('@web spec board', () => {
       { folder: FOLDER, path, text }
     );
 
-  test('a weak folder: Open as Specs… asks for the levels, and Change levels… can undo it', async ({ page }) => {
+  test('a weak folder: Open as Specs… opens main-tab Spec folders, and Configure spec folders… can undo it', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await openFolder(page, {
@@ -1141,26 +1142,20 @@ test.describe('@web spec board', () => {
     await expect(specs).toContainText('No specs found');
     await workRow.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Open as Specs…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Open as Specs' });
-    await expect(dialog.getByLabel('Level for work/epic')).toHaveValue('epic');
-    await expect(dialog.getByLabel('Level for work/story')).toHaveValue('story');
-    await expect(dialog.getByRole('status')).toHaveText('1 epic, 2 stories');
-    // Escape saves nothing and returns to the row.
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await expect(workRow).toBeFocused();
+    const sfp = page.locator('.sb-sfp');
+    await expect(sfp.locator('h1')).toHaveText('Open folder as Specs');
+    await expect(sfp.getByLabel('Spec folder rule for work/epic')).toHaveValue('epic');
+    await expect(sfp.getByLabel('Spec folder rule for work/story')).toHaveValue('story');
+    await expect(sfp.getByRole('status')).toHaveText('3 specs');
+    await sfp.getByRole('button', { name: 'Cancel' }).click();
+    await expect(sfp).toHaveCount(0);
     await expect(specs).toContainText('No specs found');
 
     await workRow.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Open as Specs…' }).click();
-    // The arrow keys change a select, and Enter submits.
-    await dialog.getByLabel('Level for work/story').focus();
-    await page.keyboard.press('ArrowUp');
-    await expect(dialog.getByRole('status')).toHaveText('1 epic, 2 features');
-    await page.keyboard.press('ArrowDown');
-    await expect(dialog.getByRole('status')).toHaveText('1 epic, 2 stories');
-    await page.keyboard.press('Enter');
-    await expect(dialog).toBeHidden();
+    await expect(sfp.getByRole('status')).toHaveText('3 specs');
+    await sfp.getByRole('button', { name: 'Open as Specs' }).click();
+    await expect(sfp).toHaveCount(0);
     await expect(specs.locator('.sb-fb-specs-folder')).toHaveText('work');
     await expect(specs.locator('[data-spec-key="work/epic/booking/booking.md"]')).toBeVisible();
     await allSpecs(page).click();
@@ -1172,12 +1167,12 @@ test.describe('@web spec board', () => {
     await expect(specs.locator('[data-spec-key="work/epic/booking/booking.md"]')).toBeVisible();
 
     await page.getByRole('button', { name: 'Specs actions' }).click();
-    await page.getByRole('menuitem', { name: 'Change levels…' }).click();
-    const change = page.getByRole('dialog', { name: 'Change levels' });
-    await expect(change.getByLabel('Level for work/story')).toHaveValue('story');
-    await change.getByLabel('Level for work/story').selectOption('auto');
-    await expect(change.getByRole('status')).toHaveText('1 epic');
-    await change.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('menuitem', { name: 'Configure spec folders…' }).click();
+    await expect(sfp.locator('h1')).toHaveText('Configure spec folders');
+    await expect(sfp.getByLabel('Spec folder rule for work/story')).toHaveValue('story');
+    await sfp.getByLabel('Spec folder rule for work/story').selectOption('auto');
+    await expect(sfp.getByRole('status')).toHaveText('1 spec');
+    await sfp.getByRole('button', { name: 'Save & apply' }).click();
     await allSpecs(page).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(specs.locator('[data-spec-key="work/epic/booking/booking.md"]')).toBeVisible();
