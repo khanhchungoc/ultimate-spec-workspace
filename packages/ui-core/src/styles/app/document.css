@@ -11,6 +11,11 @@
   min-height: calc(100vh - 120px);
 }
 
+/* Home, Search, Browsing History and the board are not text to edit. */
+.sb-doc:has(> :is(.sb-home, .sb-page, .sb-bp)) {
+  cursor: default;
+}
+
 /* Controls, pictures and the file panels inside the page keep their normal cursor. */
 .sb-doc :where(.sb-doc-top-accordions, button, [role="button"], select, summary, input:not([type="text"]):not([type="search"]), img, svg, canvas, iframe, video, hr, [contenteditable="false"]) {
   cursor: default;
@@ -18,6 +23,11 @@
 
 .sb-doc :where(a[href], button:not(:disabled), [role="button"], summary, select, input[type="checkbox"], input[type="radio"]) {
   cursor: pointer;
+}
+
+/* A picture in a link or a button has the cursor of that control. */
+.sb-doc :where(a[href], button, [role="button"], summary) :where(img, svg) {
+  cursor: inherit;
 }
 
 a[data-spec-link],
