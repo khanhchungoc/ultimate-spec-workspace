@@ -654,7 +654,13 @@ test.describe('@web spec board', () => {
     const home = files.locator('.sb-fb-drill-home');
     const current = files.locator('.sb-fb-drill-crumb.is-current');
     await expect(home).toHaveText(FOLDER);
-    const start = (await home.boundingBox())!;
+    // The list draws the button again when the specs arrive, so one reading can find no button.
+    let start = { x: 0, y: 0 };
+    await expect(async () => {
+      const box = await home.boundingBox();
+      expect(box).not.toBeNull();
+      start = box!;
+    }).toPass();
 
     // Scrolled at the root: the path shows the folder on screen, and Home still works.
     await files.locator('[data-toggle-dir="requirements"]').click();

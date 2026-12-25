@@ -69,6 +69,26 @@ test('@web demo: another page fades in, also from and to Home, but not the first
   expect(await fades()).toBe(6);
 });
 
+test('@web demo: a folder in the file list slides open and closed', async ({ page }) => {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.classList.contains('sb-tree-children')) document.documentElement.dataset.slides = String(Number(document.documentElement.dataset.slides ?? 0) + 1);
+      return animate.call(this, frames, options);
+    };
+  });
+  const slides = () => page.evaluate(() => Number(document.documentElement.dataset.slides ?? 0));
+  await page.goto('/demo/');
+  const row = page.locator('.sb-tree-dir[data-toggle-dir=".agent-artifacts"]');
+  const children = page.locator('.sb-tree-children[data-dir-children=".agent-artifacts"]');
+  await row.click();
+  await expect(children).toBeVisible();
+  expect(await slides()).toBe(1);
+  await row.click();
+  await expect(children).toHaveCount(0);
+  expect(await slides()).toBe(2);
+});
+
 test('@web demo: the stories inside a board card slide open and closed', async ({ page }) => {
   await page.addInitScript(() => {
     const animate = Element.prototype.animate;

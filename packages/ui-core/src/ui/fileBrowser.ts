@@ -3060,8 +3060,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   // ---- interactions -------------------------------------------------------------
 
+  let isSavingExpandedDirs = false;
   function persistExpandedDirs() {
-    host.saveExpandedDirs(Array.from(expandedDirs));
+    isSavingExpandedDirs = true;
+    try {
+      host.saveExpandedDirs(Array.from(expandedDirs));
+    } finally {
+      isSavingExpandedDirs = false;
+    }
   }
 
   function persistBrowseState() {
@@ -4204,8 +4210,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     setSpecState(state) {
       const choices = (v: FileBrowserSpecState) => JSON.stringify([v.specFolders, v.specStatuses]);
       const same = choices(state) === choices(specState);
-      // Any saved setting comes back here. A redraw would cut off the motion of a folder that opens or closes.
-      if (same && state.specsOpen === specState.specsOpen && state.specsHeight === specState.specsHeight) return;
+      // The web host sends each saved setting back at once. A redraw here would cut off the motion of the folder.
+      if (same && isSavingExpandedDirs) return;
       const statusesChanged = JSON.stringify(state.specStatuses) !== JSON.stringify(specState.specStatuses);
       specState = state;
       if (!specSection) return;

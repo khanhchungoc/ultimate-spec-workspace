@@ -38,7 +38,7 @@
 
 /* What the item is about: three lines of summary, then a line with the metadata and the links. The whole box opens the full spec. */
 /* The box shows only on hover. It is wider than the page text, so its own text lines up with the title. */
-.sb-bp-about { display: grid; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: var(--leading-relaxed); cursor: pointer; }
+.sb-bp-about { display: flex; flex-direction: column; gap: var(--space-12); margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8)) var(--space-16); padding: var(--space-8) calc(var(--space-8) - 1px); border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--text-md); line-height: var(--leading-relaxed); cursor: pointer; }
 .sb-bp-about:not(.is-bare):hover { border-color: var(--sb-border); background: var(--sb-surface); color: var(--sb-surface-fg); }
 .sb-bp-about .sb-bp-files { cursor: default; }
 .sb-bp-summary { max-width: 90ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
@@ -107,6 +107,9 @@
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
 /* Files in the folder of an item: in its card, below the page title, and as rows in the list. */
 .sb-bp-fold { display: flow-root; }
+/* The gap of the box moves inside, so that it opens and closes with the list. */
+.sb-bp-about > .sb-bp-fold { margin-top: calc(-1 * var(--space-12)); }
+.sb-bp .sb-bp-about > .sb-bp-fold > .sb-bp-files { margin-top: calc(var(--space-12) + var(--space-6)); }
 .sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
 .sb-bp :is(.sb-bp-head, .sb-bp-about) > .sb-bp-fold > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
 .sb-bp .sb-bp-head > .sb-bp-fold > .sb-bp-files { margin-bottom: var(--space-12); }
