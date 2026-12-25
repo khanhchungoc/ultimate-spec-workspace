@@ -11,7 +11,7 @@ import {
 import { applyBmad } from './specBmad.ts';
 import { readFrameworks } from './specFrameworks.ts';
 import { backlogDirs, closedIntents, isSpecSidecar, passedStories, type PassedStory } from './specSidecars.ts';
-import { applyLearnedParentRules, matchTemplateLevels } from './specTemplates.ts';
+import { applyLearnedParentRules, matchTemplateLevels, onlyIgnored, usesExamples } from './specTemplates.ts';
 import { statusKey, statusText } from './specStatus.ts';
 import type { FrameworkItem } from './specFrameworks.ts';
 import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
@@ -925,12 +925,14 @@ export function detectSpecs(files: readonly SpecFile[], setup: SpecFolderSetup =
 /** The same, but it stops now and then, so a large repo does not freeze the page. */
 export function* detectSpecsInSteps(
   files: readonly SpecFile[],
-  setup: SpecFolderSetup = {},
+  saved: SpecFolderSetup = {},
   cache?: SpecCache
 ): Generator<void, SpecItem[]> {
+  const byExample = usesExamples(saved);
+  const setup = byExample ? { ...saved, levels: onlyIgnored(saved.levels) } : saved;
   const parsed = parseSpecs(files, cache);
   // A level that the user chose for a folder wins over the framework rules. One for the top-level files does not.
-  const free = parsed.filter(({ path }) => isKeptFolder(path, setup) && !foldersUp(parentDir(path)).some((dir) => dir !== '' && own(setup.levels, dir)));
+  const free = byExample ? [] : parsed.filter(({ path }) => isKeptFolder(path, setup) && !foldersUp(parentDir(path)).some((dir) => dir !== '' && own(setup.levels, dir)));
   const sidecars = files.filter(({ path }) => isSpecSidecar(path) && isKeptFolder(path, setup));
   const framework = yield* readFrameworks(free, (status) => (status.trim() ? columnOf(status) : null), backlogDirs(sidecars));
   const others = framework.claimed.size === 0 ? parsed : parsed.filter(({ path }) => !framework.claimed.has(path));
@@ -954,7 +956,7 @@ export function* detectSpecsInSteps(
     items.set(path, { key: path, path, level, kind, ...about, ...blank, dependsOn: [] });
     if (items.size % STEP === 0) yield;
   }
-  for (const [folder, level] of [...findFolderItems(levels, setup), ...tpl.folderItems]) {
+  for (const [folder, level] of [...(byExample ? [] : findFolderItems(levels, setup)), ...tpl.folderItems]) {
     if (!items.has(folder)) items.set(folder, { key: folder, path: null, level, kind: null, id: '', title: baseName(folder), status: '', priority: '', ...blank, dependsOn: [] });
   }
   const fromFramework = new Map<string, FrameworkItem>();
@@ -968,14 +970,14 @@ export function* detectSpecsInSteps(
     items.set(path, { key: path, path, level: 'feature', kind: null, ...aboutFeatureDoc(file), ...blank, dependsOn: [] });
   }
   // A Spec Kit spec is a feature also without a user story.
-  const specKit = others.filter((file) => isKept(file.path, setup) && !typeOf(file) && isSpecKit(file, byName));
+  const specKit = byExample ? [] : others.filter((file) => isKept(file.path, setup) && !typeOf(file) && isSpecKit(file, byName));
   const held = new Set(holders.map((holder) => holder.file.path));
   for (const file of specKit) {
     const { path } = file;
     if (items.has(path) || held.has(path)) continue;
     items.set(path, { key: path, path, level: 'feature', kind: null, ...aboutFeatureDoc(file), ...blank, dependsOn: [] });
   }
-  addKiroSpecs(others, items, setup);
+  if (!byExample) addKiroSpecs(others, items, setup);
 
   /** The `Epic:` label of items inside files. */
   const epicLabels = new Map<string, string>();
@@ -1038,7 +1040,7 @@ export function* detectSpecsInSteps(
     const stories = [...items.values()].filter((item) => item.parent === path && item.level === 'story');
     feature.status = specKitStatus(feature, stories, byName.get(nameKey(parentDir(path), 'tasks')));
   }
-  addEmptyIntents(others.filter(({ path }) => isKept(path, setup)), items);
+  if (!byExample) addEmptyIntents(others.filter(({ path }) => isKept(path, setup)), items);
 
   const byId = new Map<string, SameId>();
   /** Null: more than one epic has this title, so it names none. */

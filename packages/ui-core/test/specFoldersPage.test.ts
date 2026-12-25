@@ -4,12 +4,11 @@ import type { SpecItem } from '../src/specBoard.ts';
 import type { LevelChoices, LevelRow } from '../src/specClues.ts';
 import {
   buildSpecFolderNodes,
-  createSpecFoldersPage,
   findIgnoredAncestor,
   formatAutoOptionLabel,
   initialFolderChoice,
-  summarizeSpecCounts,
-} from '../src/ui/specFoldersPage.ts';
+} from '../src/ui/specFolderTree.ts';
+import { createSpecFoldersPage, summarizeSpecCounts } from '../src/ui/specFoldersPage.ts';
 
 class FakeNode {
   children: FakeNode[] = [];
@@ -23,6 +22,7 @@ class FakeNode {
   id = '';
   type = '';
   hidden = false;
+  checked = false;
   disabled = false;
   title = '';
   style = { paddingInlineStart: '' };
@@ -68,53 +68,23 @@ class FakeNode {
     this._innerHTML = html;
     this.children = [];
     if (!html) return;
-    // Build minimal queryable skeleton for the specFoldersPage template.
-    if (html.includes('sb-sfp-form')) {
-      const form = this.ownerDocument.createElement('form');
-      form.className = 'sb-sfp-form';
-      const steps = [1, 2, 3].map((n) => {
-        const b = this.ownerDocument.createElement('button');
-        b.className = 'sb-sfp-step';
-        b.dataset.sfpStep = String(n);
-        return b;
-      });
-      const panels = [1, 2, 3].map((n) => {
-        const p = this.ownerDocument.createElement('div');
-        p.className = 'sb-sfp-panel';
-        p.dataset.sfpPanel = String(n);
-        return p;
-      });
-      const autoSwitch = this.ownerDocument.createElement('button');
-      autoSwitch.className = 'sb-sfp-switch';
-      const autoNote = this.ownerDocument.createElement('p');
-      autoNote.className = 'sb-sfp-auto-note';
-      const templatesWrap = this.ownerDocument.createElement('div');
-      templatesWrap.className = 'sb-sfp-templates-wrap';
-      const review = this.ownerDocument.createElement('div');
-      review.className = 'sb-sfp-review';
-      const filter = this.ownerDocument.createElement('input');
-      filter.className = 'sb-page-search-input sb-sfp-filter';
-      const clear = this.ownerDocument.createElement('button');
-      clear.className = 'sb-icon-btn is-sm sb-sfp-filter-clear';
-      clear.hidden = true;
-      const tabs = ['all', 'active', 'modified'].map((tab) => {
-        const b = this.ownerDocument.createElement('button');
-        b.className = 'sb-seg-btn';
-        b.dataset.sfpTab = tab;
-        return b;
-      });
-      const expand = this.ownerDocument.createElement('button');
-      expand.className = 'sb-btn sb-btn-compact sb-sfp-expand-toggle';
-      const tree = this.ownerDocument.createElement('ul');
-      tree.className = 'sb-sfp-tree';
-      const empty = this.ownerDocument.createElement('p');
-      empty.className = 'sb-sfp-empty';
+    // Build minimal queryable skeletons for the templates of the page and of its folder list.
+    const make = (tag: string, className: string) => {
+      const el = this.ownerDocument.createElement(tag);
+      el.className = className;
+      return el;
+    };
+    if (html.includes('class="sb-sfp-form"')) {
+      const form = make('form', 'sb-sfp-form');
+      const offer = make('div', 'sb-sfp-offer');
+      offer.hidden = true;
+      const autoMode = make('input', 'sb-sfp-mode-auto');
+      const examplesMode = make('input', 'sb-sfp-mode-examples');
+      const templatesWrap = make('div', 'sb-sfp-templates-wrap');
       const status = this.ownerDocument.createElement('span');
       status.className = 'sb-sfp-preview-status';
       const previewBody = this.ownerDocument.createElement('div');
       previewBody.className = 'sb-sfp-preview-body';
-      const summary = this.ownerDocument.createElement('span');
-      summary.className = 'sb-sfp-rules-summary';
       const resetAll = this.ownerDocument.createElement('button');
       resetAll.className = 'sb-btn sb-btn-compact sb-sfp-reset-all';
       resetAll.hidden = true;
@@ -123,26 +93,31 @@ class FakeNode {
       const save = this.ownerDocument.createElement('button');
       save.className = 'sb-btn sb-sfp-save';
       form.append(
-        ...steps,
-        ...panels,
-        autoSwitch,
-        autoNote,
+        autoMode,
+        examplesMode,
         templatesWrap,
-        review,
-        filter,
-        clear,
-        ...tabs,
-        expand,
-        tree,
-        empty,
+        offer,
+        make('div', 'sb-sfp-scope-wrap'),
+        make('details', 'sb-sfp-exceptions'),
         status,
         previewBody,
-        summary,
         resetAll,
         cancel,
         save
       );
       this.appendChild(form);
+    }
+    if (html.includes('class="sb-sfp-tree"')) {
+      this.append(
+        make('span', 'sb-sfp-exceptions-count'),
+        make('p', 'sb-sfp-folders-hint'),
+        make('search', 'sb-sfp-toolbar'),
+        make('input', 'sb-sfp-filter'),
+        make('button', 'sb-sfp-filter-clear'),
+        make('button', 'sb-sfp-expand-toggle'),
+        make('ul', 'sb-sfp-tree'),
+        make('p', 'sb-sfp-empty')
+      );
     }
   }
 
@@ -173,6 +148,7 @@ class FakeNode {
     const e = { target: this, preventDefault: () => {}, stopPropagation: () => {}, ...event };
     for (const fn of this.listeners[type] ?? []) fn(e);
   }
+  scrollIntoView() {}
   focus() {
     this.ownerDocument.activeElement = this;
   }
@@ -187,10 +163,7 @@ class FakeNode {
       const cls = sel.slice(1);
       return this.all().filter((n) => n.classList.contains(cls));
     }
-    if (sel === '[data-sfp-tab]') return this.all().filter((n) => 'sfpTab' in n.dataset);
-    if (sel === '[data-sfp-step]') return this.all().filter((n) => 'sfpStep' in n.dataset);
-    if (sel === '[data-sfp-panel]') return this.all().filter((n) => 'sfpPanel' in n.dataset);
-    if (sel === '[data-sfp-goto]') return this.all().filter((n) => 'sfpGoto' in n.dataset);
+    if (sel === '[data-sfp-count]') return this.all().filter((n) => 'sfpCount' in n.dataset);
     return [];
   }
 }
@@ -259,7 +232,7 @@ test('parent container folders can be ignored, cascade to children, and reset ba
   let canceled = false;
 
   const ctrl = createSpecFoldersPage(host as unknown as HTMLElement, {
-    rows: [
+    rows: () => [
       row('test/epics', { guess: 'epic' }),
       row('test/stories', { guess: 'story' }),
     ],
@@ -316,5 +289,91 @@ test('parent container folders can be ignored, cascade to children, and reset ba
 
   host.querySelector('.sb-sfp-cancel')!.fire('click');
   assert.equal(canceled, true);
+  ctrl.destroy();
+});
+
+test('with examples, a folder can only be ignored, and its level comes back in Automatic', async () => {
+  const doc = new FakeDoc();
+  const host = doc.createElement('div');
+  let last: LevelChoices = {};
+  const ctrl = createSpecFoldersPage(host as unknown as HTMLElement, {
+    rows: () => [row('specs/apis', { saved: 'initiative' }), row('')],
+    mode: 'change',
+    dir: '',
+    preview: async (draft) => {
+      last = draft.choices;
+      return [];
+    },
+    onSave: () => {},
+    onCancel: () => {},
+  });
+  const [apis, top] = host.querySelectorAll('.sb-sfp-select');
+  assert.equal(apis.value, 'initiative');
+
+  host.querySelector('.sb-sfp-mode-examples')!.fire('change');
+  assert.deepEqual(apis.children.map((o) => o.textContent), ['Include', 'Ignore']);
+  assert.equal(apis.value, 'auto');
+  assert.equal(top.hidden, true);
+  await settle();
+  assert.match(host.querySelector('.sb-sfp-preview-body')!.innerHTML, /Choose an example/);
+
+  apis.value = 'ignore';
+  apis.fire('change');
+  apis.value = 'auto';
+  apis.fire('change');
+  host.querySelector('.sb-sfp-mode-auto')!.fire('change');
+  assert.equal(apis.value, 'initiative');
+  await settle();
+  assert.equal(last['specs/apis'], 'initiative');
+  ctrl.destroy();
+});
+
+test('a folder that was dragged in can become the folder with all specs, and the choices of its folders stay', async () => {
+  const doc = new FakeDoc();
+  const host = doc.createElement('div');
+  const all = [row('specs/apis', { guess: null }), row('notes', { guess: null })];
+  let last: { dir: string; choices: LevelChoices } | null = null;
+  const ctrl = createSpecFoldersPage(host as unknown as HTMLElement, {
+    rows: (dir) => all.filter(({ folder }) => !dir || folder.startsWith(`${dir}/`)),
+    mode: 'change',
+    dir: '',
+    pickOptions: () => [
+      { path: 'specs', kind: 'folder' },
+      { path: 'specs/apis', kind: 'folder' },
+      { path: 'specs/apis/a.md', kind: 'file' },
+    ],
+    preview: async (draft) => {
+      last = draft;
+      return [];
+    },
+    onSave: () => {},
+    onCancel: () => {},
+  });
+  const count = host.querySelector('.sb-sfp-exceptions-count')!;
+  assert.equal(count.textContent, 'Optional');
+  const apis = host.querySelectorAll('.sb-sfp-select')[1];
+  apis.value = 'ignore';
+  apis.fire('change');
+  assert.equal(count.textContent, '1 folder set');
+
+  const offer = host.querySelector('.sb-sfp-offer')!;
+  const answers = () => offer.children.filter((el) => el.className === 'sb-btn').map((el) => el.textContent);
+  ctrl.offer('unknown.md');
+  assert.equal(offer.hidden, true);
+  ctrl.offer('specs/apis/a.md');
+  assert.deepEqual(answers(), ['Initiative', 'Epic', 'Feature', 'Story']);
+  ctrl.offer('specs');
+  assert.equal(answers().at(-1), 'Folder with all specs');
+  offer.children.find((el) => el.textContent === 'Folder with all specs')!.fire('click');
+  assert.equal(offer.hidden, true);
+  await settle();
+  assert.deepEqual(last!.choices, { 'specs/apis': 'ignore' });
+  assert.equal(last!.dir, 'specs');
+
+  // A dragged example turns the examples on.
+  ctrl.offer('specs/apis');
+  offer.children.find((el) => el.textContent === 'Epic')!.fire('click');
+  await settle(220);
+  assert.equal(host.querySelector('.sb-sfp-mode-examples')!.checked, true);
   ctrl.destroy();
 });

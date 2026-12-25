@@ -202,6 +202,7 @@ export type SpecEvent =
   | { type: 'searchInFolder'; path: string }
   | { type: 'openBoard'; scope: string }
   | { type: 'openSpecFolders'; dir: string; mode: SpecLevelsMode }
+  | { type: 'offerSpecExample'; path: string }
   | { type: 'addFileNote'; path: string; anchor?: NoteAnchor }
   | { type: 'reviewNotice'; path: string }
   | { type: 'openTabsChanged' }
@@ -214,6 +215,7 @@ export type SpecEvent =
 export interface SidebarCalls extends CommonCalls {
   openBoard: Call<{ scope: string }>;
   openSpecFolders: Call<{ dir: string; mode: SpecLevelsMode }>;
+  offerSpecExample: Call<{ path: string }>;
   copyToClipboard: Call<{ text: string }>;
   showNotice: Call<{ message: string }>;
   getActiveFile: Call<NoArgs, { path: string; shown: boolean }>;

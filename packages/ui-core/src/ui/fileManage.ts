@@ -264,6 +264,8 @@ export interface FileManageContext {
   nativeContextMenu?: boolean;
   /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
   canReveal?: boolean;
+  /** A file or folder was dragged out of the list, and nothing took it. */
+  onDragOut?: (path: string) => void;
   /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
   getWorkspaceRoot?: () => string;
   /** Folder currently shown in folder browser mode ('' in regular mode or at workspace root). */
@@ -1440,7 +1442,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     container.classList.add('is-dragging');
   }
 
-  function handleDragEnd() {
+  function handleDragEnd(e: DragEvent) {
+    // VS Code does not give a drop to another page. "none" means that nothing took the drop.
+    const isInside = e.clientX > 0 && e.clientY > 0 && e.clientX < window.innerWidth && e.clientY < window.innerHeight;
+    if (dragPaths[0] && e.dataTransfer?.dropEffect === 'none' && !isInside) ctx.onDragOut?.(dragPaths[0]);
     dragPaths = [];
     treeEl.classList.remove('is-dragging');
     splitTreeEl?.classList.remove('is-dragging');

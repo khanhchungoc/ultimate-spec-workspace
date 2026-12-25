@@ -206,6 +206,8 @@ export interface StorageAdapter {
   onOpenBoard?(callback: (scope: string) => void): () => void;
   /** Another view (the VS Code sidebar) asked to open the Spec Folders page in the main tab. */
   onOpenSpecFolders?(callback: (dir: string, mode: 'ask' | 'setup' | 'change') => void): () => void;
+  /** A file or folder was dragged out of the VS Code sidebar. Only an open Spec Folders page uses it. */
+  onOfferSpecExample?(callback: (path: string) => void): () => void;
   /** The host's file tree asked to search inside a folder (e.g. VS Code sidebar menu). */
   onSearchInFolder?(callback: (relativePath: string) => void): () => void;
   /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */

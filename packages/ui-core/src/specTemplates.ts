@@ -49,7 +49,7 @@ function generalizeNamePattern(name: string, isFolder: boolean): { pattern?: str
     const p = prefixNum[1];
     return {
       pattern: `^${escapeRegExp(p)}\\d+[-_]`,
-      label: `${p}*-*`,
+      label: `${p}<num>-*`,
       strong: true,
     };
   }
@@ -79,19 +79,64 @@ function generalizeNamePattern(name: string, isFolder: boolean): { pattern?: str
   return { strong: false };
 }
 
-/** Generalizes a folder path into a pattern where numbered/named item folders become wildcards. */
-function generalizeFolderPath(dir: string): string | undefined {
-  if (!dir) return undefined;
+/**
+ * Generalizes a folder path: a folder that is there once per item becomes a wildcard. Those are folders with a
+ * number, the folders in `itemFolders`, and with `stem` the last folder if it has the name of its file.
+ */
+function generalizeFolderPath(dir: string, stem = '', itemFolders: ReadonlySet<string> = new Set()): string | undefined {
   const parts = dir.split('/').filter(Boolean);
   if (parts.length === 0) return undefined;
   return parts
-    .map((seg) => {
+    .map((seg, i) => {
+      if (itemFolders.has(parts.slice(0, i + 1).join('/'))) return '*';
+      if (i > 0 && i === parts.length - 1 && seg.toLowerCase() === stem.toLowerCase()) return '*';
       const prefixNum = /^([a-z][a-z0-9]*[-_])\d+[-_]/i.exec(seg);
       if (prefixNum) return `${prefixNum[1]}*`;
       if (/^\d+[-_.]/.test(seg)) return '*';
-      return seg;
+      // `service-v1` stands next to `service-v2`.
+      return seg.replace(/(\D)\d+$/, '$1*');
     })
     .join('/');
+}
+
+/** The name of a file up to its first dot: `booking` for `booking.epic.md`. */
+const itemNameOf = (path: string): string => baseName(path).split('.')[0];
+
+type Examples = Readonly<Partial<Record<SpecLevel, SpecTemplateRule>>>;
+
+/**
+ * Example folders that are found by their place only, so any folder at that place is an item. The file
+ * `booking/booking.md` stands for its folder.
+ */
+const itemFoldersOf = (examples: Examples): ReadonlySet<string> =>
+  new Set(
+    Object.values(examples).flatMap((rule) => {
+      if (rule.enabledClues?.includes('fileName')) return [];
+      if (rule.exampleKind === 'folder') return [rule.examplePath];
+      const dir = parentDir(rule.examplePath);
+      return parentDir(dir) && baseName(dir).toLowerCase() === itemNameOf(rule.examplePath).toLowerCase() ? [dir] : [];
+    })
+  );
+
+const locationOf = (rule: SpecTemplateRule, itemFolders?: ReadonlySet<string>): string | undefined =>
+  generalizeFolderPath(parentDir(rule.examplePath), rule.exampleKind === 'file' ? itemNameOf(rule.examplePath) : '', itemFolders);
+
+/**
+ * Fits the examples to each other. With the folder `epics/checkout` as an epic, a story in it means a story in the
+ * folder of any epic. Also writes the summaries again. A location that somebody changed by hand in the shared file
+ * stays: it is not the one that `before` gives.
+ */
+export function fitExamples(examples: Examples, before: Examples = {}): Partial<Record<SpecLevel, SpecTemplateRule>> {
+  const now = itemFoldersOf(examples);
+  const then = itemFoldersOf(before);
+  return Object.fromEntries(
+    Object.entries(examples).map(([level, rule]) => {
+      const learned = [locationOf(rule), locationOf(rule, then)].includes(rule.folderPattern);
+      const folderPattern = learned ? locationOf(rule, now) : rule.folderPattern;
+      const next = { ...rule, ...(folderPattern ? { folderPattern } : {}) };
+      return [level, { ...next, summary: describeRule(next) }];
+    })
+  );
 }
 
 function matchesFolderPattern(candidateDir: string, pattern: string): boolean {
@@ -102,7 +147,9 @@ function matchesFolderPattern(candidateDir: string, pattern: string): boolean {
     const p = pParts[i];
     if (p === '*') continue;
     if (p.endsWith('*')) {
-      if (!cParts[i].toLowerCase().startsWith(p.slice(0, -1).toLowerCase())) return false;
+      // The star stands for a number: `v*` is `v2`, not `vision`.
+      const start = p.slice(0, -1).toLowerCase();
+      if (!cParts[i].toLowerCase().startsWith(start) || !/^\d/.test(cParts[i].slice(start.length))) return false;
     } else if (cParts[i].toLowerCase() !== p.toLowerCase()) {
       return false;
     }
@@ -161,7 +208,7 @@ export function extractTemplateRule(
 
   const file = files.find((f) => f.path === examplePath);
   const nameGen = generalizeNamePattern(baseName(examplePath), false);
-  const folderPattern = generalizeFolderPath(parentDir(examplePath));
+  const folderPattern = generalizeFolderPath(parentDir(examplePath), itemNameOf(examplePath));
   const fmType = file?.fields.text('type', 'kind', 'category') || undefined;
   const fmKeys = file
     ? file.fields.keys().filter((k) => !GENERIC_FM_KEYS.has(k) && k !== 'type' && k !== 'kind' && k !== 'category').slice(0, 6)
@@ -211,6 +258,44 @@ export function extractTemplateRule(
     unsure,
     summary,
   };
+}
+
+/** True when the user's examples alone decide what a spec is: no framework rules, and no level of a folder. */
+export const usesExamples = (setup: SpecFolderSetup): boolean => setup.autoDetect === false;
+
+/** The levels of folders without the ones that would overrule an example. */
+export const onlyIgnored = (levels: SpecFolderSetup['levels']): SpecFolderSetup['levels'] =>
+  Object.fromEntries(Object.entries(levels ?? {}).filter(([, level]) => level === 'ignore'));
+
+/** The clues of a rule that can match something. */
+export function cluesOf(rule: SpecTemplateRule): TemplateClueKind[] {
+  const has: [TemplateClueKind, unknown][] = [
+    ['fileName', rule.fileNamePattern],
+    ['folderPattern', rule.folderPattern],
+    ['frontmatterType', rule.frontmatterType],
+    ['frontmatterKeys', rule.frontmatterKeys?.length],
+    ['headingPrefix', rule.headingPrefix],
+  ];
+  return has.flatMap(([clue, value]) => (value ? [clue] : []));
+}
+
+/** What the rule finds now, in plain words. The saved `summary` does not follow later changes to the clues. */
+export function describeRule(rule: SpecTemplateRule): string {
+  const active = new Set(rule.enabledClues ?? []);
+  const isFolder = rule.exampleKind === 'folder';
+  const on = cluesOf(rule).filter((clue) => active.has(clue));
+  const what = isFolder ? 'folder' : 'file';
+  if (on.length === 0) return `Only this ${what}`;
+  const parts: string[] = [];
+  if (on.includes('fileName')) {
+    const label = generalizeNamePattern(baseName(rule.examplePath), isFolder).label;
+    parts.push(label ? `named like ${label}` : 'with a similar name');
+  }
+  if (on.includes('folderPattern')) parts.push(`in ${rule.folderPattern!.split('/').slice(-2).join('/')}`);
+  if (on.includes('frontmatterType')) parts.push(`with type "${rule.frontmatterType}"`);
+  if (on.includes('frontmatterKeys')) parts.push(`with the fields ${rule.frontmatterKeys!.slice(0, 3).join(', ')}`);
+  if (on.includes('headingPrefix')) parts.push(`with a title that starts with "${rule.headingPrefix}"`);
+  return `Every ${what} ${parts.join(', ')}`;
 }
 
 function isIgnoredBySetup(path: string, setup: SpecFolderSetup): boolean {
@@ -305,27 +390,44 @@ export function matchTemplateLevels(
     if (rule?.exampleKind === 'folder' && rule.examplePath) dirSet.add(rule.examplePath);
   }
 
-  for (const level of SPEC_LEVELS) {
-    const rule = templates[level];
-    if (!rule || !rule.examplePath) continue;
-    if (rule.exampleKind === 'folder') {
-      for (const dir of dirSet) {
-        if (folderItems.has(dir) || isIgnoredBySetup(dir, setup)) continue;
-        const reason = matchesFolderTemplate(dir, rule);
-        if (reason) {
-          folderItems.set(dir, level);
-          matchReasons.set(dir, reason);
-        }
-      }
-    } else {
-      for (const file of files) {
-        if (fileLevels.has(file.path) || isIgnoredBySetup(file.path, setup)) continue;
-        const reason = matchesFileTemplate(file, rule);
-        if (reason) {
-          fileLevels.set(file.path, level);
-          matchReasons.set(file.path, reason);
-        }
-      }
+  const picked = SPEC_LEVELS.flatMap((level) => (templates[level]?.examplePath ? [{ level, rule: templates[level]! }] : []));
+  const paths = new Set(files.map((file) => file.path));
+  // An example always has its own level, also if a wider example of another level matches it.
+  for (const { level, rule } of picked) {
+    const { examplePath, exampleKind } = rule;
+    if (isIgnoredBySetup(examplePath, setup)) continue;
+    if (exampleKind === 'file' && !paths.has(examplePath)) continue;
+    (exampleKind === 'folder' ? folderItems : fileLevels).set(examplePath, level);
+    matchReasons.set(examplePath, 'Picked example');
+  }
+  // The rule with the most clues goes first. On a tie, a folder is more often a high level, and a file a low one.
+  const clueCount = (rule: SpecTemplateRule): number => cluesOf(rule).filter((clue) => rule.enabledClues?.includes(clue)).length;
+  const byClues = [...picked].sort((a, b) => clueCount(b.rule) - clueCount(a.rule));
+  const byCluesLowFirst = [...picked].reverse().sort((a, b) => clueCount(b.rule) - clueCount(a.rule));
+  for (const { level, rule } of byClues) {
+    if (rule.exampleKind !== 'folder') continue;
+    for (const dir of dirSet) {
+      if (folderItems.has(dir) || isIgnoredBySetup(dir, setup)) continue;
+      const reason = matchesFolderTemplate(dir, rule);
+      if (!reason) continue;
+      folderItems.set(dir, level);
+      matchReasons.set(dir, reason);
+    }
+  }
+  /** `checkout/checkout.md` is about the epic `checkout`, so it is no story in it. */
+  const isAboutFolder = (path: string): boolean => {
+    const dir = parentDir(path);
+    const name = itemNameOf(path).toLowerCase();
+    return folderItems.has(dir) && (name === baseName(dir).toLowerCase() || name === 'readme' || name === 'index');
+  };
+  for (const { level, rule } of byCluesLowFirst) {
+    if (rule.exampleKind !== 'file') continue;
+    for (const file of files) {
+      if (fileLevels.has(file.path) || isIgnoredBySetup(file.path, setup) || isAboutFolder(file.path)) continue;
+      const reason = matchesFileTemplate(file, rule);
+      if (!reason) continue;
+      fileLevels.set(file.path, level);
+      matchReasons.set(file.path, reason);
     }
   }
   return { fileLevels, folderItems, matchReasons };

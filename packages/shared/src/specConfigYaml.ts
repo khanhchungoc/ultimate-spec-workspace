@@ -84,7 +84,7 @@ export function serializeSpecConfigYaml(setup: SpecFolderSetup): string {
     '',
     '# Detection mode:',
     '#   true  = Automatic detection scans included folders using built-in rules.',
-    '#   false = Custom mode uses the example templates below (plus folder rules).',
+    '#   false = Custom mode uses the example templates below. Of the folder rules, only "ignore" counts then.',
     `autoDetect: ${setup.autoDetect === false ? 'false' : 'true'}`,
   ];
 

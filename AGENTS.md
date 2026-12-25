@@ -43,6 +43,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Search, address bar, find in file | `core/search.ts`, `shared/search.ts` (limits), `core/ui/searchPage.ts`, `searchShared.ts`, `addressBar.ts`, `findReplace.ts`; text search on disk: `ext/searchText.ts` |
 | Bookmarks, Home | `core/bookmarks.ts`, `core/ui/bookmarksPane.ts`, `homePage.ts`, `storyMap.ts` |
 | Spec board | `core/ui/specBoardView.ts` (`createSpecBoard`: reads the specs, opens the board), `boardPage.ts`, `specColumns.ts`, `core/specView.ts`; Specs section of the file list: `core/ui/specSection.ts` |
+| Spec folders page, examples | `core/ui/specFoldersPage.ts`, `specScopeStep.ts` (the folder with all specs, the question after a drag from the VS Code sidebar), `specFolderTree.ts` (exceptions), `specTemplateSlots.ts` (one row for each example), `specExamplePicker.ts`; rules learned from examples: `core/specTemplates.ts`; `shared/specConfigYaml.ts` |
 | Framework detection (Spec Kit, BMAD, ...) | `core/specFrameworks.ts` (`FRAMEWORKS` table), `specBoard.ts` (`detectSpecs`), `specFile.ts`, `specBmad.ts`, `specSidecars.ts` |
 | Diagrams, wireframes | `core/diagrams/diagramRouter.ts`, `diagramInteraction.ts` (click, resize grip), `diagramEmbed.ts` (Edit, Fit, size and look of a diagram in the page), `ultimateDiagram/renderer.ts`, `core/markdown/asciiWireframe.ts` |
 | HTML preview | `core/diagrams/htmlPreview.ts`, `core/diagrams/pageAssets.ts` (local files of a page), `packages/web/public/preview-frame.html` |

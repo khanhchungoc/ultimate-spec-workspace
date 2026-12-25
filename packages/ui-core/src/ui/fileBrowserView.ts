@@ -47,6 +47,8 @@ export interface FileBrowserViewHost {
   openBoard?(scope: string): void;
   /** Open the Spec Folders configuration page in the main spec browser tab. */
   openSpecFolders?(dir: string, mode: 'ask' | 'setup' | 'change'): void;
+  /** A file or folder was dragged out of the list. An open Spec Folders page can use it as an example. */
+  offerSpecExample?(path: string): void;
   /** Open the file in the spec browser (optionally at a heading). */
   open(relativePath: string, headingSlug: string | null, opts?: FileOpenOptions): void;
   openNativeDiff?(relativePath: string): Promise<void>;
@@ -197,6 +199,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     saveBrowseState: (state) => updateSettings(state),
     onAddFileNote: host.addFileNote ? (path, anchor) => host.addFileNote?.(path, anchor) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
+    onDragOut: host.offerSpecExample ? (path) => host.offerSpecExample!(path) : undefined,
     nativeContextMenu: host.nativeContextMenu,
     searchFolder: host.searchInFolder ? (relPath) => host.searchInFolder!(relPath) : undefined,
     addWorkspaceFolder: host.addWorkspaceFolder,

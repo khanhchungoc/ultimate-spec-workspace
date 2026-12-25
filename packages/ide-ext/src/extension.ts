@@ -4306,6 +4306,7 @@ export function activate(context: vscode.ExtensionContext) {
     refreshFiles,
     openBoard,
     openSpecFolders,
+    offerSpecExample: (path) => { for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'offerSpecExample', path }); },
     fileOp: runFileOp,
     addWorkspaceFolder: async () => {
       const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });

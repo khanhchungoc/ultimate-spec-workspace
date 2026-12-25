@@ -53,7 +53,7 @@ export interface SpecFolderSetup {
   levels?: Readonly<Record<string, SpecLevel | 'ignore'>>;
   /** Folder to the key of the parent item. */
   parents?: Readonly<Record<string, string>>;
-  /** True (or omitted): use built-in automatic detection. False: use custom example templates. */
+  /** True (or omitted): use built-in automatic detection. False: use the example templates, and only `ignore` counts from `levels`. */
   autoDetect?: boolean;
   /** Example-file or example-folder template rules keyed by spec level. */
   templates?: Readonly<Partial<Record<SpecLevel, SpecTemplateRule>>>;

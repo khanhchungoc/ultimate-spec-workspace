@@ -151,6 +151,8 @@ export interface FileBrowserHost {
   canReveal?: boolean;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(dirPath?: string): Promise<void>;
+  /** A file or folder was dragged out of the list, and nothing took it. */
+  onDragOut?(path: string): void;
   /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
   getWorkspaceRoot?(): string;
   /** The Specs section and spec icons. Without it, the list shows files only. */
@@ -696,7 +698,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let boardScope = '';
   const specOf = (node: FileTreeNode): SpecRow | undefined => (node as Partial<SpecTreeNode>).spec;
   const pickedFolder = (): string => specState.specFolders?.roots?.[0] ?? '';
-  const hasLevels = (): boolean => Object.keys(specState.specFolders?.levels ?? {}).length > 0;
+  const hasLevels = (): boolean => specState.specFolders?.autoDetect === false || Object.keys(specState.specFolders?.levels ?? {}).length > 0;
   const hasSpecs = (): boolean => Boolean(allSpecs?.length);
   /** No split view while the Specs section is open and has specs; its folder is kept. */
   const splitBlocked = (): boolean => Boolean(specSection?.isOpen()) && hasSpecs();
@@ -2703,9 +2705,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       // All specs: the picked folder narrows them here, so the folder menu knows every folder.
-      const { levels, parents } = specState.specFolders ?? {};
+      const setup = { ...specState.specFolders, roots: [] };
       items = await Promise.race([
-        specPaths().then((paths) => host.specs!.source.load(paths, { levels, parents })),
+        specPaths().then((paths) => host.specs!.source.load(paths, setup)),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => reject(new Error('timeout')), SPEC_TIMEOUT_MS);
         }),
@@ -3951,6 +3953,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
               });
             }
           : undefined,
+        onDragOut: host.onDragOut,
         nativeContextMenu: host.nativeContextMenu,
         canReveal: host.canReveal,
         getWorkspaceRoot: () => host.getWorkspaceRoot?.() || bookmarksRaw?.workspaceRoot || '',
