@@ -24,7 +24,7 @@ async function assertWithinHostBounds(page: Page, locator: Locator, label: strin
   ).toBeLessThanOrEqual(hostBox.x + hostBox.width + 1);
 }
 
-test.describe('Ultimate Spec Browser E2E', () => {
+test.describe('Ultimate Spec Explorer E2E', () => {
   let consoleErrors: string[] = [];
   let pageErrors: string[] = [];
 

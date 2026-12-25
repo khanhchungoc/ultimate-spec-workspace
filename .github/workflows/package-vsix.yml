@@ -43,7 +43,9 @@ jobs:
       - name: Sync Ultimate Diagram from package
         run: npm run sync:ultimate-diagram
       - run: npm test
-      - run: node --test scripts/run-scoped-tests.test.mjs
+      - run: node --test scripts/run-scoped-tests.test.mjs scripts/guardrails.test.mjs
+      - name: Check file sizes, shared code, names and plans
+        run: npm run check
       - run: npm run build
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium

@@ -1721,7 +1721,10 @@ function specsBrowser(tree: FileTreeNode[] | (() => FileTreeNode[]), texts: Reco
   return { browser, root, section, specTree, click, row, calls, saved, bookmarked, state: () => state };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 10));
+/** Several turns, not one fixed wait: on a slow computer the search for specs pauses between its steps. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 4));
+};
 
 const specFiles: FileTreeNode[] = [
   { kind: 'dir', name: 'cart', path: 'cart', children: [

@@ -33,6 +33,135 @@ test('the type field sets the level, in any letter case and with a "Requirement"
   );
 });
 
+const STORY = '# Look up an order\n\nAs a clerk, I want to look up an order, so that I can pay it.\n';
+const CRITERIA = '\n## Acceptance Criteria\n\n- It works\n';
+
+test('a type that ends in "story" or "epic" sets the level', () => {
+  assert.deepEqual(
+    levelsOf({
+      'a.md': md('type: Technical User Story'),
+      'b.md': md('type: Data Story'),
+      'c.md': md('type: Business Epic'),
+      'd.md': md('type: Technical Specification'),
+      'e.md': md('type: User Story Map'),
+    }),
+    { 'a.md': 'story', 'b.md': 'story', 'c.md': 'epic' }
+  );
+});
+
+test('the file name ending also counts next to an unknown type', () => {
+  assert.deepEqual(
+    levelsOf({
+      'a.us.md': md('type: Requirement'), 'b.epic.md': md('type: Requirement'), 'c.story.md': '', 'd.user-story.md': '',
+      'e.gui.md': md('type: Requirement'),
+    }),
+    { 'a.us.md': 'story', 'b.epic.md': 'epic', 'c.story.md': 'story', 'd.user-story.md': 'story' }
+  );
+});
+
+test('an ID counts with any separator, and an epic folder is its second clue', () => {
+  assert.deepEqual(
+    levelsOf({
+      'a/US001-look.md': STORY,
+      'b/us_002.md': STORY,
+      'c/look.md': STORY.replace('# ', '# US-003: '),
+      'out/epic-01-pay/epic.md': '# Payments',
+      'out/epic-01-pay/us-001-look/us-001-look.md': '# Look',
+      'out/epic-02-ship/epic-02-ship.md': '# Shipping',
+      'd/us-004-look.md': '# Look',
+      'd2/epic-05-pay.md': '# Pay',
+    }),
+    {
+      'a/US001-look.md': 'story', 'b/us_002.md': 'story', 'c/look.md': 'story', 'out/epic-01-pay/epic.md': 'epic',
+      'out/epic-01-pay/us-001-look/us-001-look.md': 'story', 'out/epic-02-ship/epic-02-ship.md': 'epic',
+    }
+  );
+});
+
+test('a level word at the start or end of a name counts with a second clue', () => {
+  assert.deepEqual(
+    levelsOf({
+      'a/pay-us.md': STORY, 'a/us-pay.md': `# Pay${CRITERIA}`, 'a/pay_us.md': STORY, 'a/us_pay.md': md('type: Requirement', STORY),
+      'a/pay-story.md': STORY, 'a/[US] pay.md': STORY,
+      'b/pay-user-story.md': '# Pay', 'b/user_story_pay.md': '# Pay', 'b/pay (user story).md': '# Pay',
+      'c/pay-epic.md': '# Pay\n\nStatus: Draft\n', 'c/epic_ship.md': md('status: draft'),
+      'd/epic-pay/epic.md': '# Pay', 'd/epic-pay/us-look.md': '# Look',
+    }),
+    {
+      'a/pay-us.md': 'story', 'a/us-pay.md': 'story', 'a/pay_us.md': 'story', 'a/us_pay.md': 'story',
+      'a/pay-story.md': 'story', 'a/[US] pay.md': 'story',
+      'b/pay-user-story.md': 'story', 'b/user_story_pay.md': 'story', 'b/pay (user story).md': 'story',
+      'c/pay-epic.md': 'epic', 'c/epic_ship.md': 'epic',
+      'd/epic-pay/epic.md': 'epic', 'd/epic-pay/us-look.md': 'story',
+    }
+  );
+  assert.deepEqual(
+    levelsOf({
+      'about-us.md': md('status: published', '# About us'), 'us-market.md': '# US market', 'success-story.md': md('status: published'),
+      'virus.md': STORY, 'epic-pay.md': '# Pay', 'epic-design-rules.md': md('type: Architecture\nstatus: draft'),
+      'user-story-guide.md': '# Guide', 'user-story-template.md': STORY + CRITERIA,
+    }),
+    {}
+  );
+});
+
+test('features follow the same rules', () => {
+  assert.deepEqual(
+    levelsOf({
+      'a.md': md('type: Business Feature'), 'b.feature.md': md('type: Requirement'),
+      'c/feature_01.md': STORY, 'd/find.md': '# Feature: Find\n\nStatus: Draft\n',
+      'e/pay-feature.md': `# Pay${CRITERIA}`, 'e/feature_ship.md': STORY,
+      'out/epic-01-pay/feature-refund.md': '# Refund',
+      'out/feature-02-find/feature-02-find.md': '# Find', 'out/feature-02-find/us-look.md': '# Look',
+      'out/feature-sort/feature.md': '# Sort',
+    }),
+    {
+      'a.md': 'feature', 'b.feature.md': 'feature', 'c/feature_01.md': 'feature', 'd/find.md': 'feature',
+      'e/pay-feature.md': 'feature', 'e/feature_ship.md': 'feature', 'out/epic-01-pay/feature-refund.md': 'feature',
+      'out/feature-02-find/feature-02-find.md': 'feature', 'out/feature-02-find/us-look.md': 'story',
+      'out/feature-sort/feature.md': 'feature',
+    }
+  );
+  assert.deepEqual(
+    levelsOf({
+      'feature-flags.md': md('status: published', '# Feature flags'), 'feature-flags/feature-flags.md': '# Feature flags',
+      'x/find.md': '# Feature: Find\n\nSome text.\n', 'x/feature-comparison.md': md('type: Guide\nstatus: draft'),
+      // Next to bugs, a feature is a kind of work.
+      'work/a.md': md('type: bug'), 'work/b.md': md('type: New Feature'), 's/s.md': md('type: story'),
+    }),
+    { 'work/a.md': 'story', 's/s.md': 'story' }
+  );
+});
+
+test('the text shows a story or an epic without a type, ID or name ending', () => {
+  assert.deepEqual(
+    levelsOf({
+      'docs/look.md': STORY + CRITERIA,
+      'docs/typed.md': md('type: Requirement', STORY + CRITERIA),
+      'out/pay/pay.epic.md': '# Pay',
+      'out/pay/001-look.md': STORY,
+      'docs/pay.md': '# Epic: Payments\n\nStatus: Draft\n',
+    }),
+    { 'docs/look.md': 'story', 'docs/typed.md': 'story', 'out/pay/pay.epic.md': 'epic', 'out/pay/001-look.md': 'story', 'docs/pay.md': 'epic' }
+  );
+});
+
+test('a text that quotes stories is not a story', () => {
+  assert.deepEqual(
+    levelsOf({
+      'docs/look.md': STORY,
+      'docs/many.md': `${STORY}\nAs a buyer, I want to pay, so that I get it.\n${CRITERIA}`,
+      'docs/pay.gui.md': STORY + CRITERIA,
+      'docs/writing-guide.md': STORY + CRITERIA,
+      'docs/examples/look.md': STORY + CRITERIA,
+      'docs/prd.md': STORY + CRITERIA,
+      'docs/epic.md': '# Epic: Payments\n\nSome text.\n',
+      'docs/progress.md': md('type: story/progress', STORY + CRITERIA),
+    }),
+    {}
+  );
+});
+
 test('the file name ending sets the level when there is no type', () => {
   assert.deepEqual(
     levelsOf({ 'x/a.initiative.md': '', 'x/b.epic.md': '', 'x/c.feature.md': '', 'x/d.us.md': '', 'x/e.gui.md': '', 'x/us.md': '' }),
