@@ -87,6 +87,34 @@ test('standalone frames keep editor mode while embedded frames enter Present mod
   }
 });
 
+test('the automatic Present switch plays no animation, so the frame shows without a wait', () => {
+  for (const [settled, readyBeforeTimers] of [['1', true], [undefined, false]] as const) {
+    const dataset: Record<string, string> = settled ? { diagramSettled: settled } : {};
+    const timers: Array<() => void> = [];
+    const sent: string[] = [];
+    let markAtClick: string | undefined = 'no click';
+    const script = injectDiagramHostScript('<body></body>').match(/<script data-sb-host-script>([\s\S]*?)<\/script>/)![1];
+    runInNewContext(script, {
+      document: {
+        readyState: 'complete',
+        documentElement: { dataset },
+        body: { classList: { contains: () => false } },
+        getElementById: (id: string) => (id === 'btn-present' ? { click: () => (markAtClick = dataset.diagramSettled) } : null),
+        querySelectorAll: () => [],
+      },
+      window: { parent: { postMessage: (message: { type: string }) => sent.push(message.type) } },
+      addEventListener: () => {},
+      requestAnimationFrame: (callback: () => void) => callback(),
+      setTimeout: (callback: () => void) => timers.push(callback),
+    });
+    assert.equal(markAtClick, undefined);
+    assert.equal(sent.includes('sb-diagram-ready'), readyBeforeTimers);
+    timers.forEach((run) => run());
+    assert.deepEqual(sent.filter((type) => type === 'sb-diagram-ready'), ['sb-diagram-ready']);
+    assert.equal(dataset.diagramSettled, settled, 'later animations of the user play');
+  }
+});
+
 test('attachDiagramInteraction toggles selection classes and floating toolbar on click, outside click, and Escape', () => {
   class MiniClassList {
     private set = new Set<string>();

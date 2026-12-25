@@ -80,6 +80,9 @@ export function nextFocusState(
  * (dropping the "Esc to exit" toast that switch raises, since the user did not
  * ask for it), tells the host when to reveal the frame, and reports Esc presses that did
  * not just leave Present mode.
+ *
+ * A diagram animates only while its `diagramSettled` mark is set. Without the mark, the switch and the
+ * first fit take no time, so the frame shows at once. A diagram without the mark stays hidden for 320 ms.
  */
 function hostScript(startInPresentation: boolean, nonce?: string, embed = false): string {
   const nonceAttr = nonce && SAFE_NONCE.test(nonce) ? ` nonce="${nonce}"` : '';
@@ -92,7 +95,12 @@ wasPresent=!!(document.body&&document.body.classList.contains('presentation'));
 setTimeout(function(){if(!wasPresent)post('sb-diagram-escape');},0);},true);
 function go(){if(${embed})return;
 var b=document.getElementById('btn-present');
-if(${startInPresentation}&&b&&document.body&&!document.body.classList.contains('presentation')){b.click();document.querySelectorAll('.toast').forEach(function(n){n.remove();});setTimeout(function(){post('sb-diagram-ready');},320);}
+if(${startInPresentation}&&b&&document.body&&!document.body.classList.contains('presentation')){
+var ds=(document.documentElement||{}).dataset,still=!!ds&&ds.diagramSettled==='1';
+if(still)delete ds.diagramSettled;
+b.click();document.querySelectorAll('.toast').forEach(function(n){n.remove();});
+if(still)requestAnimationFrame(function(){requestAnimationFrame(function(){post('sb-diagram-ready');});});
+setTimeout(function(){if(still)ds.diagramSettled='1';else post('sb-diagram-ready');},320);}
 else post('sb-diagram-ready');}
 function reply(id,u,err){try{p.postMessage({type:'sb-snip-result',id:id,dataUrl:u||null,error:err},'*');}catch(x){}}
 function snip(d){try{

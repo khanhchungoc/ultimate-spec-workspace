@@ -13,8 +13,21 @@ fs.rmSync(path.join(root, 'out'), { recursive: true, force: true });
 /** @type {import('esbuild').BuildOptions} */
 const common = { absWorkingDir: root, bundle: true, target: 'es2022', charset: 'utf8', logLevel: 'info' };
 
+/** The files that `ui-core.js` always loads. The page names them, so the browser gets them together with it, not after it. */
+const manifest = JSON.parse(fs.readFileSync(path.join(root, '../ui-core/dist/.vite/manifest.json'), 'utf8'));
+const uiCoreChunks = new Set();
+const addImports = (key) => {
+  for (const next of manifest[key].imports ?? []) {
+    if (uiCoreChunks.has(manifest[next].file)) continue;
+    uiCoreChunks.add(manifest[next].file);
+    addImports(next);
+  }
+};
+addImports(Object.keys(manifest).find((key) => manifest[key].file === 'ui-core.js'));
+
 await build({
   ...common,
+  define: { UI_CORE_CHUNKS: JSON.stringify([...uiCoreChunks]) },
   entryPoints: { extension: 'src/extension.ts' },
   outdir: 'out',
   platform: 'node',

@@ -8,6 +8,7 @@ const destDir = path.resolve(__dirname, '../media');
 
 fs.rmSync(destDir, { recursive: true, force: true });
 fs.mkdirSync(destDir, { recursive: true });
-fs.cpSync(srcDir, destDir, { recursive: true });
+// The page does not need the build manifest (.vite).
+fs.cpSync(srcDir, destDir, { recursive: true, filter: (file) => path.basename(file) !== '.vite' });
 console.log('Copied ui-core bundle to packages/ide-ext/media/');
 

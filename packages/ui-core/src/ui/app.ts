@@ -2839,7 +2839,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const block = diagramBlocks[idx];
         const descriptor = block.diagram!;
         const initialContent = descriptor.source === 'fence' ? descriptor.code : undefined;
-        const handle = mountDiagramCard(placeholders[idx], descriptor, initialContent, {
+        // All frames share one process, so a diagram further down would hold up the one that shows.
+        const handle = mountLazyDiagramCard(placeholders[idx], descriptor, initialContent, {
           theme: resolveEffectiveTheme(),
           embedAssets: embedAssetsFor(basePath),
           onOpenSource: (p) => void adapter.openSourceFile?.(p, basePath),
@@ -2847,7 +2848,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
             : undefined,
           onCopyText: (t) => adapter.copyToClipboard(t),
-        });
+        }, { scrollMargin: '200px 0px' });
         handles.push(handle);
         if (descriptor.source === 'embed' && block.diagramPath && adapter.readTextFile) {
           void adapter
