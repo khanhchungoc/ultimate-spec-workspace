@@ -61,7 +61,7 @@ export function highlightElement(el: Element | null | undefined): void {
   );
 }
 
-/** Another file is on the page now: its text is readable from the first frame, and eases in to full strength. */
+/** Another file or page is in the tab now: its text is readable from the first frame, and eases in to full strength. */
 export function fadeInContent(el: Element): void {
   if (!isMotionEnabled() || typeof el.animate !== 'function') return;
   el.animate({ opacity: [0.4, 1] }, { duration: 180, easing: ENTER_EASING });

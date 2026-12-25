@@ -25,6 +25,35 @@ test.describe('@web demo', () => {
   });
 });
 
+test('@web demo: another page fades in, also from and to Home, but not the first page or the same one', async ({ page }) => {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.id === 'sb-doc') document.documentElement.dataset.fades = String(Number(document.documentElement.dataset.fades ?? 0) + 1);
+      return animate.call(this, frames, options);
+    };
+  });
+  const fades = () => page.evaluate(() => Number(document.documentElement.dataset.fades ?? 0));
+  await page.goto('/demo/');
+  const doc = page.locator('#sb-doc');
+  await expect(doc).toContainText('Welcome to the RoomFlow demo');
+  expect(await fades()).toBe(0);
+
+  await page.getByRole('button', { name: /home/i }).first().click();
+  await expect(doc.locator('.sb-home-sheet').first()).toBeVisible();
+  expect(await fades()).toBe(1);
+  await doc.locator('.sb-home-sheet').first().click();
+  await expect(doc).toContainText('Acceptance Criteria');
+  expect(await fades()).toBe(2);
+
+  await page.locator('.sb-tree-item[data-open-path="README.md"]').first().click();
+  await expect(doc).toContainText('Welcome to the RoomFlow demo');
+  expect(await fades()).toBe(3);
+  await page.locator('.sb-tree-item[data-open-path="README.md"]').first().click();
+  await page.waitForTimeout(300);
+  expect(await fades()).toBe(3);
+});
+
 // One demo for each spec framework: its page, its README, its board and one card.
 const demos = [
   { slug: 'bmad', card: 'Check in to a booking', opens: 'Verification' },

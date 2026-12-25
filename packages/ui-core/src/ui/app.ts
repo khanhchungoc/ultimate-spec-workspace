@@ -3347,8 +3347,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       lastReportedDirty = false;
       adapter.dirtyStateChanged?.(leaving);
     }
-    // Not for a reload of the same file, and not when the open file got a new name.
-    const isOtherFile = Boolean(session.activePath) && relPath !== session.activePath && !options?.keepsUnsavedText;
+    // Not at startup, not for a reload of the same page, and not when the open file got a new name.
+    const isOtherPage = startupSettled && relPath !== session.activePath && !options?.keepsUnsavedText;
     const fromBoard = session.activePath === BOARD_VIEW_PATH ? board.scope() : undefined;
     session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
@@ -3400,6 +3400,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       updateNavUi();
       renderDocument();
+      if (isOtherPage) fadeInContent(docEl);
       if (relPath === SEARCH_VIEW_PATH) {
         docEl.scrollTop = 0;
         for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
@@ -3534,7 +3535,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       );
       session.diagramHandles.push(handle);
-      if (isOtherFile) fadeInContent(docEl);
+      if (isOtherPage) fadeInContent(docEl);
       saveStatusEl.hidden = false;
       dirtyStatusEl.hidden = false;
       openSourceBtnEl.hidden = !adapter.openSourceFile;
@@ -3612,7 +3613,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rawDocBtnEl.hidden = true;
       await mountCodeFile(relPath, loadSeq);
       if (loadSeq !== activeLoadSeq) return;
-      if (isOtherFile) fadeInContent(docEl);
+      if (isOtherPage) fadeInContent(docEl);
       updateSaveUi();
       scheduleStickyUpdate();
       return;
@@ -3627,7 +3628,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
       renderNonMarkdownFile(relPath);
-      if (isOtherFile) fadeInContent(docEl);
+      if (isOtherPage) fadeInContent(docEl);
       scheduleStickyUpdate();
       return;
     }
@@ -3725,7 +3726,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rawDocBtnEl.setAttribute('aria-pressed', String(session.isRawDocMode));
     }
     renderDocument();
-    if (isOtherFile) fadeInContent(docEl);
+    if (isOtherPage) fadeInContent(docEl);
     if (options?.line && options.line > 0) {
       pendingBlockAnchor = null;
       scrollToLine(options.line, headingSlug);
