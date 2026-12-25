@@ -601,25 +601,30 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let drillBreadcrumbsExpanded = false;
   let drillCrumbsBuild: ((tail: number | null, peekFirst?: boolean) => string) | null = null;
   let drillSegmentCount = 0;
-  /** Keeps row 1 ancestors on one line with the root folder always shown before "…". */
+  /**
+   * Keeps the folder path within three lines, with the root folder always shown before "…".
+   * The expanded path shows every folder.
+   */
   function fitCrumbsIn(
     container: HTMLElement,
     build: ((tail: number | null, peekFirst?: boolean) => string) | null,
     expanded: boolean,
-    middleAncestorCount: number
+    tailCount: number // segments after the root folder
   ) {
-    const crumbsEl = container.querySelector<HTMLElement>('.sb-fb-drill-ancestors');
+    const crumbsEl = container.querySelector<HTMLElement>('.sb-fb-drill-path');
     const first = crumbsEl?.firstElementChild as HTMLElement | null | undefined;
-    if (!crumbsEl || !build || expanded || middleAncestorCount < 2) return;
+    if (!crumbsEl || !build || expanded || tailCount < 2) return;
     const lineH = first?.offsetHeight;
-    if (typeof crumbsEl.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
-    const tail = pickCrumbTail(middleAncestorCount, (t) => {
+    const rowEl = crumbsEl.parentElement; // the path has no box of its own: its crumbs wrap in the row
+    if (typeof rowEl?.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
+    const fits = () => rowEl.scrollHeight <= lineH * 3 + 6;
+    const tail = pickCrumbTail(tailCount, (t) => {
       crumbsEl.innerHTML = build(t);
-      return crumbsEl.scrollHeight <= lineH + 2;
+      return fits();
     });
-    if (tail !== null && tail < middleAncestorCount) {
+    if (tail !== null && tail < tailCount) {
       crumbsEl.innerHTML = build(tail + 1, true);
-      if (crumbsEl.scrollHeight <= lineH + 2) return;
+      if (fits()) return;
     }
     crumbsEl.innerHTML = build(tail);
   }
@@ -2357,44 +2362,38 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       : '';
 
     const renderCrumb = (item: { name: string; path: string; isLast: boolean; title?: string }, extraClass = '') =>
-      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}"${findDirNode(cachedTree, item.path)?.workspaceRoot ? ' data-workspace-root="1"' : ''} data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.title ?? item.path)}">${escapeHtml(item.name)}</button>`;
+      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current sb-fb-drill-current' : ''}${extraClass}"${findDirNode(cachedTree, item.path)?.workspaceRoot ? ' data-workspace-root="1"' : ''} data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.title ?? item.path)}">${escapeHtml(item.name)}</button>`;
     const sepHtml = `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`;
 
     // Back and Home keep the same place at every depth.
-    const barHtml = (rowClass: string, path: string, below = '') =>
+    const barHtml = (rowClass: string, path: string) =>
       `<div class="sb-fb-drill-bar ${rowClass}" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
       `<div class="sb-fb-drill-grid">${backBtnHtml}` +
-      `<div class="sb-fb-drill-row">${homeHtml}${path}${closeBtnHtml}</div>${below}</div></div>`;
+      `<div class="sb-fb-drill-row">${homeHtml}${path}${closeBtnHtml}</div></div></div>`;
 
     if (segments.length <= 1) {
       opts.setCrumbsBuild(() => '');
       opts.setSegmentCount(0);
-      return barHtml('is-single-row', atRoot ? '' : sepHtml + renderCrumb(segments[0], ' sb-fb-drill-current'));
+      return barHtml('is-single-row', atRoot ? '' : sepHtml + renderCrumb(segments[0]));
     }
-    const ancestors = segments.slice(0, -1);
-    const rootSeg = ancestors[0];
-    const middleAncestors = ancestors.slice(1);
-    const currentSeg = segments[segments.length - 1];
-    const buildAncestors = (tail: number | null, peekFirst = false) => {
+    const rootSeg = segments[0];
+    const rest = segments.slice(1);
+    const buildCrumbs = (tail: number | null, peekFirst = false) => {
       const rootHtml = renderCrumb(rootSeg, ' sb-fb-drill-root');
-      if (tail === null || tail >= middleAncestors.length) {
-        return rootHtml + middleAncestors.map((s) => sepHtml + renderCrumb(s)).join('');
+      if (tail === null || tail >= rest.length) {
+        return rootHtml + rest.map((s) => sepHtml + renderCrumb(s)).join('');
       }
-      const shown = middleAncestors.slice(-tail);
+      const shown = rest.slice(-tail);
       return (
         rootHtml +
         sepHtml +
         `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>` +
-        shown.map((s, idx) => sepHtml + renderCrumb(s, peekFirst && idx === 0 ? ' is-peek' : '')).join('')
+        shown.map((s, idx) => sepHtml + renderCrumb(s, peekFirst && idx === 0 && !s.isLast ? ' is-peek' : '')).join('')
       );
     };
-    opts.setCrumbsBuild(buildAncestors);
-    opts.setSegmentCount(middleAncestors.length);
-    return barHtml(
-      'is-two-row',
-      `${sepHtml}<div class="sb-fb-drill-crumbs sb-fb-drill-ancestors">${buildAncestors(null)}</div>`,
-      renderCrumb(currentSeg, ' sb-fb-drill-current')
-    );
+    opts.setCrumbsBuild(buildCrumbs);
+    opts.setSegmentCount(rest.length);
+    return barHtml('is-nested', `${sepHtml}<div class="sb-fb-drill-crumbs sb-fb-drill-path">${buildCrumbs(null)}</div>`);
   }
 
   function buildFolderDrillViewHtml(opts: {
