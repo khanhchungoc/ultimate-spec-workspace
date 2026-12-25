@@ -64,7 +64,7 @@ export interface SpecItem {
 }
 
 const LEVEL_BY_SUFFIX: Readonly<Record<string, SpecLevel>> = {
-  initiative: 'initiative', epic: 'epic', feature: 'feature', us: 'story',
+  initiative: 'initiative', epic: 'epic', feature: 'feature', us: 'story', story: 'story', 'user-story': 'story',
 };
 /** Next to these kinds of work, `feature` is also a kind of work and not a level. */
 const BESIDE_FEATURE_KINDS = ['bug', 'chore', 'enhancement', 'refactor'];
@@ -162,7 +162,8 @@ const isStatusFolder = (folder: string): boolean =>
 /** The type field of a file. `kind` has other meanings too, so it counts only with a known value. */
 export function typeOf(file: ParsedFile): string {
   const type = words(file.fields.text('type', 'issuetype', 'workitemtype')).replace(/^requirement /, '');
-  if (type) return type;
+  // `Technical User Story` is a story, `Business Epic` an epic and `New Feature` a feature.
+  if (type) return /^[^/]* (story|epic|feature)$/.exec(type)?.[1] ?? type;
   const kind = words(file.fields.text('kind'));
   return levelOfType(kind) || WORK_KINDS.has(kind) ? kind : '';
 }
@@ -186,6 +187,29 @@ const hasWorkField = (file: ParsedFile): boolean =>
 const hasEvidence = (file: ParsedFile): boolean =>
   nameId(file.path) !== null || headingId(file) !== null || hasWorkField(file) || factsOf(file).acceptance || factsOf(file).asAStory;
 
+/** The word at the start or end of a name: `us-pay`, `pay_us`, `pay (user story)` or `[Epic] Payments`. */
+const NAME_WORD_RE =
+  /^[[(]?(us|user[-_ ]?story|story|epic|feature)[\])]?[-_ ]+[^-_ ]|[^-_ ][-_ ]+[[(]?(us|user[-_ ]?story|story|epic|feature)[\])]?$/i;
+function nameWord(name: string): 'us' | 'userstory' | 'story' | 'epic' | 'feature' | undefined {
+  const match = NAME_WORD_RE.exec(name);
+  return (match?.[1] ?? match?.[2])?.toLowerCase().replace(/[-_ ]/g, '') as ReturnType<typeof nameWord>;
+}
+
+/** `epic-01-payments/` or `epic-payments/`. */
+const isEpicFolder = (folder: string): boolean => nameId(folder)?.level === 'epic' || nameWord(baseName(folder)) === 'epic';
+/** The same, or `feature-01-search/`. A folder such as `feature-flags/` needs the number. */
+const inEpicFolder = (path: string): boolean =>
+  foldersUp(parentDir(path)).some((folder) => isEpicFolder(folder) || nameId(folder)?.level === 'feature');
+
+/** The level of the main file of such a folder: `epic-payments/epic.md` or `feature-01-search/feature-01-search.md`. */
+function levelFromFolder(folder: string, stem: string): SpecLevel | undefined {
+  const name = stem.toLowerCase();
+  const same = name === baseName(folder).toLowerCase();
+  if (isEpicFolder(folder)) return same || name === 'epic' ? 'epic' : undefined;
+  const numbered = nameId(folder)?.level === 'feature';
+  return (numbered && same) || (name === 'feature' && (numbered || nameWord(baseName(folder)) === 'feature')) ? 'feature' : undefined;
+}
+
 /** The level from an ID in the name or heading. It needs a second clue. */
 function levelFromId(file: ParsedFile, hasSibling: () => boolean): SpecLevel | undefined {
   const named = nameId(file.path);
@@ -195,11 +219,40 @@ function levelFromId(file: ParsedFile, hasSibling: () => boolean): SpecLevel | u
   // The name and the heading agree when they give the same number.
   const number = named?.number ?? /^\d+(\.\d+)*/.exec(stemOf(file.path))?.[0];
   const agree = !!headed && !!number && (!named || named.level === headed.level) && plainNumber(number) === plainNumber(headed.number);
-  const second = agree || hasWorkField(file) || factsOf(file).acceptance || factsOf(file).asAStory || hasSibling();
+  const second = agree || hasWorkField(file) || factsOf(file).acceptance || factsOf(file).asAStory || inEpicFolder(file.path) || hasSibling();
   return second ? level : undefined;
 }
 /** `01.2` and `1.2` are the same number. */
 const plainNumber = (number: string): string => number.split('.').map(Number).join('.');
+
+const AS_A_STORY_RE = /\bas an?\b[^.!?]{1,200}?\bI want\b/gi;
+/** `# User Story: Pay an invoice`, `# Epic - Payments` or `# Feature: Search`. */
+const LEVEL_LABEL_RE = /^(user story|story|epic|feature)\s*[:–—-]\s*\S/i;
+
+/** The level of a file that only its text gives away. An unknown type, such as `Requirement`, does not matter here. */
+function levelFromText(file: ParsedFile, inEpic: boolean): SpecLevel | undefined {
+  const stem = stemOf(file.path);
+  // Lists, notes and files such as `pay.gui.md` quote the stories of other files.
+  if (ABOUT_NAME_RE.test(stem) || ABOUT_FOLDER_RE.test(parentDir(file.path)) || HOLDER_NAME_RE.test(stem) || LIST_NAME_RE.test(stem)) return undefined;
+  if (FOLDER_NOTE_RE.test(stem) || /\.[a-z][a-z-]*$/i.test(stem)) return undefined;
+  const { h1, acceptance, asAStory, links } = factsOf(file);
+  const label = LEVEL_LABEL_RE.exec(h1);
+  const word = nameWord(stem);
+  const group = label ? levelOfWord(label[1]) : word;
+  if (group === 'epic' || group === 'feature') {
+    // A status says little if the type names something else, such as `Architecture`, or for a name such as `feature-flags`.
+    const status = hasWorkField(file) && (label !== null || (group === 'epic' && !typeOf(file)));
+    const below = group === 'feature' && (asAStory || (inEpic && !typeOf(file)));
+    return status || below || acceptance || links.some((link) => link.section === 'story') ? group : undefined;
+  }
+  if (word === 'userstory' && !typeOf(file)) return 'story';
+  // `about-us` and `success-story` are normal names, so these words need a second clue.
+  if (word && (acceptance || (inEpic && !typeOf(file)))) return 'story';
+  if (!asAStory || !(acceptance || inEpic || label || word || (nameId(file.path) ?? headingId(file))?.level === 'story')) return undefined;
+  // A file with many stories is a list, not one story.
+  const stories = file.body.replace(/[*_]/g, '').match(AS_A_STORY_RE)?.length ?? 0;
+  return stories === 1 && outlineOf(file).items.length === 0 ? 'story' : undefined;
+}
 
 interface Found {
   level: SpecLevel;
@@ -313,12 +366,13 @@ function* findLevels(
       chosenByUser.add(path);
       continue;
     }
-    if (type && !typed && !kind) continue;
+    // The name ending is as clear as a type, so it also counts next to a type that is not known.
+    if (type && !typed && !kind && !suffix) continue;
 
     let level = typed ?? (kind ? 'story' : suffix ? LEVEL_BY_SUFFIX[suffix] : undefined);
     if (type === 'feature' && !build && featureIsKind(folder)) continue;
     if (!level && !type) {
-      const fromId = FOLDER_NOTE_RE.test(stem) ? undefined : levelFromId(file, () => (ids.get(folder) ?? 0) > 1);
+      const fromId = FOLDER_NOTE_RE.test(stem) ? undefined : levelFromFolder(folder, stem) ?? levelFromId(file, () => (ids.get(folder) ?? 0) > 1);
       level = fromId ?? groupLevel(folderLevel);
       if (level && LIST_NAME_RE.test(stem)) continue;
       if (level && !fromId) {
@@ -332,6 +386,19 @@ function* findLevels(
   }
 
   dropWeak(levels, weak, kept);
+
+  const epicFolders = new Set(
+    [...mains].filter(([, path]) => ['epic', 'feature'].includes(levels.get(path)?.level ?? '')).map(([folder]) => folder)
+  );
+  read = 0;
+  for (const file of kept) {
+    if (++read % STEP === 0) yield;
+    const type = typeOf(file);
+    if (levels.has(file.path) || type.includes('/') || levelOfType(type)) continue;
+    const inEpic = inEpicFolder(file.path) || foldersUp(parentDir(file.path)).some((folder) => epicFolders.has(folder));
+    const level = levelFromText(file, inEpic);
+    if (level) levels.set(file.path, { level, kind: null });
+  }
 
   // A plan, review or result next to a story belongs to that story.
   for (const [path] of levels) {
@@ -429,7 +496,7 @@ function findFolderItems(levels: ReadonlyMap<string, Found>, setup: SpecFolderSe
   return found;
 }
 
-const ID_IN_NAME_RE = /^((?:[a-z]+-)?\d+(?:\.\d+)*)(?=[-_.\s]|$)/i;
+const ID_IN_NAME_RE = /^((?:[a-z]+-|(?:us|epic|feature|story)_?)?\d+(?:\.\d+)*)(?=[-_.\s]|$)/i;
 /** Names that say nothing, so the folder gives the ID and title. */
 const GENERAL_NAME_RE = /^(initiative|epic|feature|story|index|readme)$/i;
 

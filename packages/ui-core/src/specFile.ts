@@ -23,7 +23,7 @@ const LEVEL_BY_WORD: Readonly<Record<string, SpecLevel>> = {
   feature: 'feature', features: 'feature',
   story: 'story', stories: 'story', 'user story': 'story', 'user stories': 'story',
 };
-export const SUFFIX_RE = /\.(initiative|epic|feature|us)$/i;
+export const SUFFIX_RE = /\.(initiative|epic|feature|us|story|user-story)$/i;
 // The length limit keeps a long line with many `[` fast.
 export const LINK_RE = /\[[^\]\n]{0,500}\]\(\s*(?:<([^>\n]+)>|([^)\s]+))[^)\n]*\)/g;
 
@@ -233,7 +233,7 @@ function readBody(file: ParsedFile): BodyFacts {
       if (heading.depth === 1) facts.h1 ||= name;
       else top = false;
       wanted = heading.depth === 2 && /^(status|priority):?$/i.test(name) ? (name.replace(':', '').toLowerCase() as 'status' | 'priority') : null;
-      if (/^acceptance criteria\b/i.test(name)) facts.acceptance = true;
+      if (/^(\w+ )?acceptance criteria\b/i.test(name)) facts.acceptance = true;
     } else if (short) {
       const line = raw.trim();
       if (line && wanted) {
@@ -282,22 +282,29 @@ export interface IdClue {
 const PREFIX_LEVELS: Readonly<Record<string, SpecLevel>> = {
   init: 'initiative', ep: 'epic', epic: 'epic', ft: 'feature', feat: 'feature', feature: 'feature', us: 'story', story: 'story',
 };
-const NAME_ID_RE = /^(init|ep|epic|ft|feat|feature|us|story)-(\d+(?:\.\d+)*)(?=[-_. ]|$)/i;
+/** The full words and `us` also count with another separator or none: `US001`, `epic_4`. */
+const NAME_ID_RE = /^(?:(init|ep|ft|feat)-|(epic|feature|us|story)[-_ ]?)(\d+(?:\.\d+)*)(?=[-_. ]|$)/i;
 /** `Story 1.1: Setup`, `Epic 1 Foundation`. The number is needed, so `Feature flags` is a normal title. */
 export const HEADING_ID_RE = /^(initiative|epic|feature|user story|story)[ \t]+(\d+(?:\.\d+)*)(?=[\s:.–—-]|$)/i;
 /** A quick test, so that most files are not read line by line. */
-const MAY_HAVE_HEADING_ID_RE = /^ {0,3}#[ \t]+[*`]*(?:initiative|epic|feature|user story|story)[ \t]+\d/im;
+const MAY_HAVE_HEADING_ID_RE = /^ {0,3}#[ \t]+[*`]*(?:(?:initiative|epic|feature|user story|story)[ \t]+|(?:epic|feature|us|story)[-_]?)\d/im;
 
 /** `US-01-login` is a story with the number 01. */
 export function nameId(path: string): IdClue | null {
-  const match = NAME_ID_RE.exec(stemOf(path));
-  return match ? { level: PREFIX_LEVELS[match[1].toLowerCase()], number: match[2] } : null;
+  return idClue(stemOf(path));
+}
+
+function idClue(name: string): IdClue | null {
+  const match = NAME_ID_RE.exec(name);
+  return match ? { level: PREFIX_LEVELS[(match[1] ?? match[2]).toLowerCase()], number: match[3] } : null;
 }
 
 export function headingId(file: ParsedFile): IdClue | null {
   if (!MAY_HAVE_HEADING_ID_RE.test(file.body)) return null;
-  const match = HEADING_ID_RE.exec(factsOf(file).h1);
-  return match ? { level: LEVEL_BY_WORD[words(match[1])], number: match[2] } : null;
+  const { h1 } = factsOf(file);
+  const match = HEADING_ID_RE.exec(h1);
+  // `# US-001: Setup` has a colon after the ID, so only the ID is read as a name.
+  return match ? { level: LEVEL_BY_WORD[words(match[1])], number: match[2] } : idClue(h1.split(/[\s:]/, 1)[0]);
 }
 
 // Items inside one file: headings and table rows.

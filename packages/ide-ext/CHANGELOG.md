@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Specs: epics, features and stories no longer need an exact `type` field. A type such as `Technical User Story` counts, and an unknown type no longer hides a file with a clear name, such as `pay.us.md`. IDs such as `US001` and `us_001` count, also in an `epic-01-…` folder. So do names such as `pay-user-story.md`, and `us-pay.md`, `pay_us.md`, `epic-pay.md` or `feature-pay.md` if the text or the folder also shows it. A file with one "As a …, I want …" sentence and acceptance criteria is a story, whatever its name.
 - The web app and the right-click menu of the VS Code Explorer now use the name **Ultimate Spec Explorer**, as everywhere else.
 - Spec board: a spec now always shows in the sheet over the board first, also from a title, an ID, a row of the list, and a "Depends on" ID. **Open** in the sheet opens the full page. Ctrl+click, a middle-click and Ctrl+Enter still open a new tab.
 - Spec board: in the list, a click on the empty space of a row now opens its item, and only the arrow opens and closes the row. Rows no longer have a **Visuals** button, so long names have more room. The status of a story is now a small dot, as in the sidebar.
