@@ -645,6 +645,43 @@ test.describe('@web spec board', () => {
     await expect(folder).toHaveText('room-booking');
   });
 
+  test('Home in the folder path stays in place, and goes to the top of the list after a scroll', async ({ page }) => {
+    const deep = 'requirements/output/epic-01-regional-margin-bi/stories/drafts';
+    const many = Array.from({ length: 60 }, (_, n) => [`requirements/f-${String(n).padStart(2, '0')}.md`, '# F']);
+    await openFolder(page, { [`${deep}/a.md`]: '# A', 'z/z.md': '# Z', ...Object.fromEntries(many) });
+    const files = page.locator('.sb-tree').first();
+    const home = files.locator('.sb-fb-drill-home');
+    const current = files.locator('.sb-fb-drill-crumb.is-current');
+    await expect(home).toHaveText(FOLDER);
+    const start = (await home.boundingBox())!;
+
+    // Scrolled at the root: the path shows the folder on screen, and Home still works.
+    await files.locator('[data-toggle-dir="requirements"]').click();
+    await expect(files.locator('[data-open-path="requirements/f-00.md"]')).toBeVisible();
+    await files.evaluate((el) => (el.scrollTop = 600));
+    await expect(current).toHaveText('requirements');
+    await home.click();
+    await expect(current).toHaveText(FOLDER);
+    expect(await files.evaluate((el) => el.scrollTop)).toBe(0);
+
+    for (const dir of ['requirements', 'requirements/output', 'requirements/output/epic-01-regional-margin-bi']) {
+      const row = files.locator(`.sb-tree-dir[data-toggle-dir="${dir}"]`);
+      // The list draws the row again after a click, so scripted clicks get no double-click event of their own.
+      await row.click();
+      await row.click();
+      await row.dispatchEvent('dblclick');
+      await expect(current).toHaveText(dir.split('/').pop()!);
+      await expect
+        .poll(async () => {
+          const box = await home.boundingBox();
+          return box && Math.abs(box.x - start.x) + Math.abs(box.y - start.y);
+        })
+        .toBeLessThan(2);
+    }
+    await home.click();
+    await expect(current).toHaveText(FOLDER);
+  });
+
   test('outline dots: the place on screen, the list over the text, and the keyboard', async ({ page }) => {
     const filler = 'Text.\n\n'.repeat(12);
     await openFolder(page, { 'guide.md': ['# Guide', '## One', '### Deep', '#### Deeper', '##### Too deep', '## Two', '## Three'].map((h) => `${h}\n\n${h === '## Two' ? '```mermaid\nflowchart LR\n  A --> B\n```\n\n' : ''}${filler}`).join('') });
