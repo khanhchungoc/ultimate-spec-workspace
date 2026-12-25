@@ -260,7 +260,7 @@ function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData, state: 
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
   const about = aboutHtml(node, data, state, data.about);
-  return `<div class="sb-bp-trail">${crumbs}<h1 class="sb-bp-h1">${icon}${title}${copyHtml(item)}${changeHtml(data, item)}</h1></div><div class="sb-bp-sub">${status}${urgent}${progressHtml(model, node)}${about ? '' : visualsHtml(data, item) + filesButtonHtml(data, item, state)}</div>${about || filesHtml(data, item, state)}`;
+  return `<div class="sb-bp-trail">${crumbs}<h1 class="sb-bp-h1">${icon}${title}${copyHtml(item)}${changeHtml(data, item)}</h1></div><div class="sb-bp-sub">${progressHtml(model, node)}${status}${urgent}${about ? '' : visualsHtml(data, item) + filesButtonHtml(data, item, state)}</div>${about || filesHtml(data, item, state)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
