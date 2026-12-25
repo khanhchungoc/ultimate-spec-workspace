@@ -21,7 +21,9 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: node --test scripts/run-scoped-tests.test.mjs
+      - run: node --test scripts/run-scoped-tests.test.mjs scripts/guardrails.test.mjs
+      - name: Check file sizes, shared code, names and plans
+        run: npm run check
       - name: Type-check all packages
         run: npm run typecheck
 

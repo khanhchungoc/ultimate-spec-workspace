@@ -1,7 +1,7 @@
 # Plan: Column mapper (choose the column of each status)
 
 Status: **Implemented** (2026-12-24).
-Related: [spec-board-spec.md](spec-board-spec.md) (Group statuses), [spec-board-mockup.html](spec-board-mockup.html) (working mockup, **Columns** button), [status-columns-from-colours-plan.md](status-columns-from-colours-plan.md) (better defaults).
+Related: [spec-board-spec.md](../spec-board-spec.md) (Group statuses), [spec-board-mockup.html](../spec-board-mockup.html) (working mockup, **Columns** button), [status-columns-from-colours-plan.md](status-columns-from-colours-plan.md) (better defaults).
 
 ## 1. Goal
 

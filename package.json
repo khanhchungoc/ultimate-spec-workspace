@@ -1,6 +1,6 @@
 {
   "name": "ultimate-spec-explorer",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "private": true,
   "repository": {
     "type": "git",
@@ -14,7 +14,8 @@
   ],
   "scripts": {
     "test": "npm test --workspace=packages/shared && npm test --workspace=packages/ui-core && npm test --workspace=packages/ide-ext && npm test --workspace=packages/web",
-    "test:changed": "node scripts/run-scoped-tests.mjs",
+    "check": "node scripts/guardrails.mjs",
+    "test:changed": "node scripts/guardrails.mjs && node scripts/run-scoped-tests.mjs",
     "test:e2e": "npm run test:e2e:demo && npm run test:e2e:web",
     "test:e2e:demo": "playwright test --config=e2e/playwright.config.ts",
     "test:e2e:web": "playwright test --config=e2e/web.config.ts",

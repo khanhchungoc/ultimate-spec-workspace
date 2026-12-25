@@ -102,7 +102,7 @@ export function startBrowser(appEl: HTMLElement, { store, workspaceKey, readOnly
     onThemeChange: (cb) => dark.addEventListener('change', () => cb(dark.matches ? 'dark' : 'light')),
     copyText: (text) => navigator.clipboard.writeText(text),
     showingFile: (file) => {
-      document.title = file ? `${file.split('/').pop()} · Ultimate Spec Browser` : 'Ultimate Spec Browser';
+      document.title = file ? `${file.split('/').pop()} · Ultimate Spec Explorer` : 'Ultimate Spec Explorer';
       if (readAddress().path !== file) history.pushState(null, '', addressFor(file));
       openTabs.setActivePath(file);
     },

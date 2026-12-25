@@ -1,6 +1,6 @@
 # Welcome to the RoomFlow demo
 
-This page is **Ultimate Spec Browser** with sample files. RoomFlow is an invented product: a small app to book meeting rooms and welcome visitors.
+This page is **Ultimate Spec Explorer** with sample files. RoomFlow is an invented product: a small app to book meeting rooms and welcome visitors.
 
 > You can change every file here. The changes stay in this browser tab, and a page reload brings the original files back.
 
