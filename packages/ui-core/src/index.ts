@@ -45,6 +45,7 @@ import './styles/access-history.css';
 import './styles/search-page.css';
 import './styles/board-page.css';
 import './styles/spec-folders-page.css';
+import './styles/spec-template-slots.css';
 import './styles/outline-dots.css';
 export type {
   ExternalChangeEvent,

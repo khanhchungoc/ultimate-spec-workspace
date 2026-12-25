@@ -1,0 +1,127 @@
+/* Example template slots: Start here highlight, searchable full-path dropdown, two-line picked card. */
+.sb-sfp-slot.is-start {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--sb-accent) 55%, var(--sb-border));
+  background: color-mix(in srgb, var(--sb-accent) 4%, var(--sb-bg));
+}
+
+.sb-sfp-start-badge {
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-sfp-combo {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
+.sb-sfp-combo .sb-sfp-slot-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.sb-sfp-suggest {
+  position: absolute;
+  top: calc(100% + var(--space-4));
+  left: 0;
+  right: 0;
+  z-index: 10;
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--sb-popover-border);
+  border-radius: var(--radius-md);
+  background: var(--sb-pop-bg);
+  box-shadow: var(--sb-pop-shadow);
+}
+
+.sb-sfp-suggest[hidden] {
+  display: none;
+}
+
+.sb-sfp-suggest-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-6) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-sfp-suggest-item:hover,
+.sb-sfp-suggest-item[aria-selected='true'] {
+  background: var(--sb-action-hover);
+}
+
+.sb-sfp-suggest-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--sb-ft-folder);
+}
+
+.sb-sfp-suggest-text {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sb-sfp-suggest-name {
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.sb-sfp-suggest-dir {
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+}
+
+.sb-sfp-suggest-empty {
+  padding: var(--space-8);
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.sb-sfp-slot-picked-text {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sb-sfp-slot-picked-name {
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-sfp-slot-picked-dir {
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+}
+
+.sb-sfp-slot-link {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sb-accent) 10%, transparent);
+  color: var(--sb-accent);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}

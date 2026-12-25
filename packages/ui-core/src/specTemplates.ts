@@ -138,16 +138,16 @@ export function extractTemplateRule(
     const folderPattern = generalizeFolderPath(parent);
     if (nameGen.pattern) {
       enabledClues.push('fileName');
-      summaryParts.push(`folders matching "${nameGen.label}"`);
+      summaryParts.push(`folders like "${nameGen.label}"`);
     }
     if (folderPattern) {
       enabledClues.push('folderPattern');
-      summaryParts.push(`inside "${folderPattern}"`);
+      summaryParts.push(`inside "${baseName(folderPattern)}"`);
     }
     const unsure = !nameGen.strong;
     const summary = summaryParts.length > 0
       ? `Matches ${summaryParts.join(' ')}`
-      : `Matches sibling folders at the same depth as "${name}"`;
+      : `Matches sibling folders like "${name}"`;
     return {
       examplePath,
       exampleKind: 'folder',
@@ -174,19 +174,18 @@ export function extractTemplateRule(
     summaryParts.push(`files like "${nameGen.label}"`);
     if (nameGen.strong) strongSignals++;
   }
-  if (folderPattern) {
-    enabledClues.push('folderPattern');
-    summaryParts.push(`in "${folderPattern}"`);
-    strongSignals++;
-  }
   if (fmType) {
     enabledClues.push('frontmatterType');
-    summaryParts.push(`frontmatter type "${fmType}"`);
+    summaryParts.push(`type "${fmType}"`);
     strongSignals += 2;
+  }
+  if (folderPattern) {
+    enabledClues.push('folderPattern');
+    summaryParts.push(`in "${baseName(folderPattern)}"`);
+    strongSignals++;
   }
   if (fmKeys.length >= 2) {
     enabledClues.push('frontmatterKeys');
-    summaryParts.push(`fields (${fmKeys.slice(0, 3).join(', ')})`);
     strongSignals++;
   }
   if (headingPrefix) {
@@ -197,7 +196,7 @@ export function extractTemplateRule(
 
   const unsure = strongSignals < 2;
   const summary = summaryParts.length > 0
-    ? `Matches ${summaryParts.join(' · ')}`
+    ? `Matches ${summaryParts.slice(0, 2).join(' · ')}`
     : `Matches Markdown files like "${baseName(examplePath)}"`;
 
   return {
