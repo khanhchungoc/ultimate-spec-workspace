@@ -52,6 +52,21 @@ test('@web demo: another page fades in, also from and to Home, but not the first
   await page.locator('.sb-tree-item[data-open-path="README.md"]').first().click();
   await page.waitForTimeout(300);
   expect(await fades()).toBe(3);
+
+  // The board is one page, but each item on it counts as another one.
+  const spec = (name: string) => page.locator('.sb-tree-item[data-spec-key]', { hasText: name }).locator('.sb-tree-item-label').first();
+  await spec('Room Booking').click();
+  await expect(page.locator('.sb-bp h1')).toContainText('Room Booking');
+  expect(await fades()).toBe(4);
+  await spec('Visitor Check-in').click();
+  await expect(page.locator('.sb-bp h1')).toContainText('Visitor Check-in');
+  expect(await fades()).toBe(5);
+  await spec('Visitor Check-in').click();
+  await page.waitForTimeout(300);
+  expect(await fades()).toBe(5);
+  await page.locator('#sb-nav-back').click();
+  await expect(page.locator('.sb-bp h1')).toContainText('Room Booking');
+  expect(await fades()).toBe(6);
 });
 
 // One demo for each spec framework: its page, its README, its board and one card.

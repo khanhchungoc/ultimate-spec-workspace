@@ -3400,7 +3400,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       updateNavUi();
       renderDocument();
-      if (isOtherPage) fadeInContent(docEl);
+      const isOtherBoard = isBoard && fromBoard !== undefined && fromBoard !== board.scope();
+      if (isOtherPage || isOtherBoard) fadeInContent(docEl);
       if (relPath === SEARCH_VIEW_PATH) {
         docEl.scrollTop = 0;
         for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
