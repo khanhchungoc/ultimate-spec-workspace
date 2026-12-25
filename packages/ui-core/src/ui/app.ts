@@ -12903,6 +12903,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (startupSettled) board.openFolders(dir, mode);
     else startupFolders = { dir, mode };
   });
+  adapter.onOfferSpecExample?.((path) => board.offerExample(path));
   adapter.onSettingsChanged?.((next) => {
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
     session.settings = {

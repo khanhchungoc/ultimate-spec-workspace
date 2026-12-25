@@ -1,127 +1,283 @@
-/* Example template slots: Start here highlight, searchable full-path dropdown, two-line picked card. */
-.sb-sfp-slot.is-start {
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--sb-accent) 55%, var(--sb-border));
-  background: color-mix(in srgb, var(--sb-accent) 4%, var(--sb-bg));
-}
-
-.sb-sfp-start-badge {
-  padding: 1px var(--space-8);
-  border-radius: var(--radius-pill);
-  background: var(--sb-accent);
-  color: var(--sb-accent-fg);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-}
-
-.sb-sfp-combo {
-  position: relative;
-  flex: 1 1 220px;
-  min-width: 160px;
-}
-
-.sb-sfp-combo .sb-sfp-slot-input {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.sb-sfp-suggest {
-  position: absolute;
-  top: calc(100% + var(--space-4));
-  left: 0;
-  right: 0;
-  z-index: 10;
-  max-height: 240px;
-  overflow: auto;
-  padding: var(--space-4);
-  border: 1px solid var(--sb-popover-border);
+/* Spec folders page: one row for each example, and the picker that opens below it. */
+.sb-sfp-slots {
+  margin-top: var(--space-12);
+  border: 1px solid var(--sb-border);
   border-radius: var(--radius-md);
-  background: var(--sb-pop-bg);
-  box-shadow: var(--sb-pop-shadow);
 }
 
-.sb-sfp-suggest[hidden] {
-  display: none;
+.sb-sfp-slot + .sb-sfp-slot {
+  border-top: 1px solid var(--sb-border);
 }
 
-.sb-sfp-suggest-item {
+.sb-sfp-slot.is-drag-over {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--sb-accent) 10%, transparent);
+}
+
+.sb-sfp-slot-head {
+  display: flex;
+  align-items: center;
+  padding-inline-end: var(--space-8);
+}
+
+.sb-sfp-slot-main {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  width: 100%;
-  padding: var(--space-6) var(--space-8);
+  min-height: 52px;
+  padding: var(--space-8) var(--space-12);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--sb-fg);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
-.sb-sfp-suggest-item:hover,
-.sb-sfp-suggest-item[aria-selected='true'] {
-  background: var(--sb-action-hover);
+.sb-sfp-slot-main:hover {
+  background: var(--sb-hover);
 }
 
-.sb-sfp-suggest-icon {
-  flex: none;
-  display: inline-flex;
-  color: var(--sb-ft-folder);
+.sb-sfp-slot-main:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
 }
 
-.sb-sfp-suggest-text {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.sb-sfp-suggest-name {
-  color: var(--sb-fg);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-}
-
-.sb-sfp-suggest-dir {
-  color: var(--sb-muted);
-  font-size: var(--text-xs);
-}
-
-.sb-sfp-suggest-empty {
-  padding: var(--space-8);
-  color: var(--sb-muted);
-  font-size: var(--text-xs);
+/* All names start at the same place. */
+.sb-sfp-slot-main .sb-sfp-badge {
+  width: 58px;
+  box-sizing: border-box;
   text-align: center;
 }
 
-.sb-sfp-slot-picked-text {
+.sb-sfp-slot-text {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  line-height: var(--leading-snug);
 }
 
-.sb-sfp-slot-picked-name {
+.sb-sfp-slot-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  color: var(--sb-secondary);
+  font-size: var(--text-md);
+}
+
+.sb-sfp-slot-name.is-picked {
   color: var(--sb-fg);
-  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
-.sb-sfp-slot-picked-dir {
+.sb-sfp-slot-sub {
   color: var(--sb-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
-.sb-sfp-slot-link {
+.sb-sfp-slot-arrow,
+.sb-sfp-slot-icon,
+.sb-sfp-picker-icon {
+  flex: none;
   display: inline-flex;
-  align-self: flex-start;
-  padding: var(--space-2) var(--space-8);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--sb-accent) 10%, transparent);
+  color: var(--sb-muted);
+}
+
+.sb-sfp-slot-icon.is-folder,
+.sb-sfp-picker-icon.is-folder {
+  color: var(--sb-ft-folder);
+}
+
+/* What the example finds. It starts below the name. */
+.sb-sfp-slot-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+  padding: 0 var(--space-12) var(--space-12) calc(58px + var(--space-12) + var(--space-8));
+  color: var(--sb-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+.sb-sfp-slot-finds {
+  overflow-wrap: anywhere;
+}
+
+.sb-sfp-slot-count {
+  color: var(--sb-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-sfp-tune-btn {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--sb-accent);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-sfp-tune-btn:hover {
+  text-decoration: underline;
+}
+
+.sb-sfp-tune-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+}
+
+.sb-sfp-clues {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sb-sfp-clues legend {
+  padding: 0 0 var(--space-4);
+}
+
+.sb-sfp-clues label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 24px;
+  color: var(--sb-fg);
+}
+
+.sb-sfp-clues input {
+  margin: 0;
+  accent-color: var(--sb-accent);
+}
+
+.sb-sfp .sb-sfp-links,
+.sb-sfp .sb-sfp-slot-error {
+  margin: var(--space-8) 0 0;
+  color: var(--sb-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.sb-sfp .sb-sfp-slot-error {
+  color: var(--sb-danger);
+}
+
+.sb-sfp .sb-sfp-slot-error:empty {
+  margin: 0;
+}
+
+/* Picker */
+.sb-sfp-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-12) var(--space-12);
+  /* The save bar covers the bottom of the page. */
+  scroll-margin-bottom: 72px;
+}
+
+.sb-sfp-picker .sb-page-search {
+  flex: none;
+}
+
+.sb-sfp-picker-open {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.sb-sfp-picker-list {
+  max-height: 280px;
+  overflow: auto;
+}
+
+.sb-sfp-picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 28px;
+  padding-inline-end: var(--space-8);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.sb-sfp-picker-row:hover {
+  background: var(--sb-hover);
+}
+
+.sb-sfp-picker-row[aria-selected='true'] {
+  font-weight: var(--weight-semibold);
+}
+
+.sb-sfp-picker-row.is-active {
+  background: var(--sb-action-hover);
+  box-shadow: inset 2px 0 0 var(--sb-accent);
+}
+
+.sb-sfp-picker-arrow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--sb-muted);
+}
+
+.sb-sfp-picker-arrow[data-toggle]:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-sfp-picker-kinds {
+  align-self: flex-start;
+}
+
+.sb-sfp-picker-text {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-block: var(--space-4);
+  line-height: var(--leading-snug);
+}
+
+.sb-sfp-picker-name,
+.sb-sfp-picker-dir {
+  display: block;
+}
+
+.sb-sfp-picker-title {
+  margin-inline-start: var(--space-8);
+  color: var(--sb-secondary);
+}
+
+.sb-sfp-picker-title,
+.sb-sfp-picker-dir {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.sb-sfp-picker-dir {
+  color: var(--sb-muted);
+}
+
+.sb-sfp .sb-sfp-picker-note {
+  margin: 0;
+  color: var(--sb-secondary);
+  font-size: var(--text-sm);
+}
+
+.sb-sfp-picker-note:empty {
+  display: none;
 }

@@ -155,7 +155,7 @@ export function levelRows(
       (best, level) => ((counts.get(level) ?? 0) > (best ? counts.get(best)! : 0) ? level : best),
       null
     );
-    return { folder, files: paths.length, examples: names.slice(0, 2), guess, saved: own(setup.levels, folder) ?? null };
+    return { folder, files: new Set([...paths, ...found.map((clue) => clue.path)]).size, examples: names.slice(0, 2), guess, saved: own(setup.levels, folder) ?? null };
   });
   const rank = (row: LevelRow): number => (row.guess || row.saved ? 0 : 1);
   return rows.sort((a, b) => rank(a) - rank(b) || a.folder.localeCompare(b.folder));

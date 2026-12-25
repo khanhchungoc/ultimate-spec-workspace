@@ -1,7 +1,6 @@
 /**
- * Interactive example-file and example-folder template slots for Step 2 of the Spec folders wizard.
- * Highlights Story as the recommended starting point, supports sidebar drag-and-drop,
- * searchable full-path picking (no 80-char datalist truncation), and unsure-only clue toggles.
+ * The examples of the Spec folders page: one row for each spec level. A press on a row opens the picker below it.
+ * A file or folder from the Files list can also be dropped on a row.
  */
 import {
   SPEC_LEVELS,
@@ -11,45 +10,62 @@ import {
   type TemplateClueKind,
 } from '../../../shared/src/specs.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import type { ParsedFile } from '../specFile.ts';
-import { extractTemplateRule, inferParentRules } from '../specTemplates.ts';
+import { factsOf, type ParsedFile } from '../specFile.ts';
+import { cluesOf, describeRule, extractTemplateRule, fitExamples, inferParentRules } from '../specTemplates.ts';
 import { baseName, parentDir } from './fileManage.ts';
 import { iconSvg } from './icons.ts';
+import { middleTruncatePath } from './searchShared.ts';
+import { createExamplePicker, type ExampleOption } from './specExamplePicker.ts';
 
-export interface TemplatePickOption {
-  path: string;
-  kind: 'file' | 'folder';
-}
+export type SpecTemplates = Partial<Record<SpecLevel, SpecTemplateRule>>;
 
 export interface TemplateSlotsHost {
-  options: readonly TemplatePickOption[];
-  parsedFiles: readonly ParsedFile[];
-  /** Currently open Markdown file path (if any), for one-click "Use open file". */
+  /** The Markdown files below `base`, and their folders. Asked again when needed: files can come in later. */
+  options(): readonly ExampleOption[];
+  /** The folder with all specs, '' for the workspace. */
+  base(): string;
+  /** The number of folders that the file list did not read. */
+  unreadFolders?(): number;
+  /** The parsed Markdown files. A rule can only learn from a file that was read. */
+  readFiles(): Promise<readonly ParsedFile[]>;
+  /** The Markdown file that was open before this page. */
   openFilePath?: string;
-  initialTemplates?: Readonly<Partial<Record<SpecLevel, SpecTemplateRule>>>;
+  initialTemplates?: Readonly<SpecTemplates>;
   initialParentRules?: readonly LearnedParentRule[];
-  onChange(templates: Partial<Record<SpecLevel, SpecTemplateRule>>, parentRules: LearnedParentRule[]): void;
+  onChange(templates: SpecTemplates, parentRules: LearnedParentRule[]): void;
+}
+
+export interface TemplateSlotsController {
+  /** How many specs each level has now. Null: not known yet. */
+  setCounts(counts: Readonly<Partial<Record<SpecLevel, number>>> | null): void;
+  clear(): void;
+  /** Resolves when no example is being learned any more. */
+  settled(): Promise<void>;
+  isPicking(): boolean;
+  closePicker(): void;
+  assign(level: SpecLevel, option: ExampleOption): Promise<void>;
+  /** The files of the workspace are not the same any more. */
+  filesChanged(): void;
 }
 
 const DRAG_PATH_MIME = 'application/x-spec-browser-paths';
-const SUGGEST_CAP = 12;
 
 const LEVEL_META: Record<SpecLevel, { title: string; hint: string }> = {
-  initiative: { title: 'Initiative', hint: 'Top-level theme or program (optional)' },
-  epic: { title: 'Epic', hint: 'Major capability or milestone (optional)' },
-  feature: { title: 'Feature', hint: 'Functional area or deliverable (optional)' },
-  story: { title: 'Story', hint: 'User story, task, or ticket (optional)' },
+  initiative: { title: 'Initiative', hint: 'A theme or program' },
+  epic: { title: 'Epic', hint: 'A large goal with several features or stories' },
+  feature: { title: 'Feature', hint: 'One function of the product' },
+  story: { title: 'Story', hint: 'A user story, task or ticket' },
 };
 
 const CLUE_LABELS: Record<TemplateClueKind, string> = {
-  fileName: 'Name pattern',
-  folderPattern: 'Folder path',
-  frontmatterType: 'Frontmatter type',
-  frontmatterKeys: 'Frontmatter fields',
-  headingPrefix: 'Heading prefix',
+  fileName: 'Name',
+  folderPattern: 'Location',
+  frontmatterType: 'Type field',
+  frontmatterKeys: 'Other fields',
+  headingPrefix: 'Start of the title',
 };
 
-/** Parses a dropped path from the Files sidebar drag payload. */
+/** Parses a dropped path from the Files list. */
 export function extractDroppedSpecPath(dt: DataTransfer | null): string | null {
   if (!dt) return null;
   const rawJson = dt.getData(DRAG_PATH_MIME);
@@ -67,290 +83,309 @@ export function extractDroppedSpecPath(dt: DataTransfer | null): string | null {
   return plain || null;
 }
 
-function availableCluesOf(rule: SpecTemplateRule): TemplateClueKind[] {
-  const list: TemplateClueKind[] = [];
-  if (rule.fileNamePattern) list.push('fileName');
-  if (rule.folderPattern) list.push('folderPattern');
-  if (rule.frontmatterType) list.push('frontmatterType');
-  if (rule.frontmatterKeys?.length) list.push('frontmatterKeys');
-  if (rule.headingPrefix) list.push('headingPrefix');
-  return list;
+/** The option for a dropped path. The path can be absolute, as from the Explorer of VS Code. Null: it is no option. */
+export function findDroppedOption(raw: string, options: readonly ExampleOption[]): ExampleOption | null {
+  let path = raw.replace(/\\/g, '/');
+  if (path.startsWith('file:')) {
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      return null;
+    }
+  }
+  const absolute = /^(file:|\/|[a-z]:\/)/i.test(path);
+  path = path.replace(/^\/+|\/+$/g, '');
+  const exact = options.find((option) => option.path === path);
+  if (exact || !absolute) return exact ?? null;
+  return options
+    .filter((option) => path.endsWith(`/${option.path}`))
+    .reduce<ExampleOption | null>((best, option) => (best && best.path.length >= option.path.length ? best : option), null);
 }
 
-function attachSearchPicker(
-  doc: Document,
-  pickerRow: HTMLElement,
-  options: readonly TemplatePickOption[],
-  levelTitle: string,
-  onPick: (path: string) => void
-): void {
-  const wrap = doc.createElement('div');
-  wrap.className = 'sb-sfp-combo';
-
-  const input = doc.createElement('input');
-  input.type = 'search';
-  input.className = 'sb-sfp-slot-input';
-  input.placeholder = `Search ${levelTitle.toLowerCase()} file or folder…`;
-  input.setAttribute('aria-label', `Example file or folder for ${levelTitle}`);
-  input.setAttribute('aria-autocomplete', 'list');
-  input.autocomplete = 'off';
-  input.spellcheck = false;
-
-  const list = doc.createElement('div');
-  list.className = 'sb-sfp-suggest';
-  list.setAttribute('role', 'listbox');
-  list.hidden = true;
-
-  let activeIdx = -1;
-  let currentMatches: readonly TemplatePickOption[] = [];
-
-  const closeList = () => {
-    list.hidden = true;
-    activeIdx = -1;
-  };
-
-  const renderMatches = () => {
-    const q = input.value.trim().toLowerCase();
-    currentMatches = (q ? options.filter((o) => o.path.toLowerCase().includes(q)) : options).slice(0, SUGGEST_CAP);
-    if (currentMatches.length === 0) {
-      list.innerHTML = `<div class="sb-sfp-suggest-empty">No matching files or folders</div>`;
-      list.hidden = false;
-      activeIdx = -1;
-      return;
-    }
-    list.innerHTML = '';
-    currentMatches.forEach((opt, idx) => {
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sb-sfp-suggest-item';
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', String(idx === activeIdx));
-      const base = baseName(opt.path);
-      const dir = parentDir(opt.path);
-      btn.innerHTML =
-        `<span class="sb-sfp-suggest-icon" aria-hidden="true">${iconSvg(opt.kind === 'folder' ? 'folder' : 'file', 13)}</span>` +
-        `<span class="sb-sfp-suggest-text">` +
-        `<span class="sb-sfp-suggest-name sb-truncate">${escapeHtml(base)}</span>` +
-        (dir ? `<span class="sb-sfp-suggest-dir sb-truncate">${escapeHtml(dir)}</span>` : '') +
-        `</span>` +
-        `<span class="sb-sfp-slot-kind">${opt.kind === 'folder' ? 'Folder' : 'File'}</span>`;
-      btn.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        closeList();
-        onPick(opt.path);
-      });
-      list.appendChild(btn);
-    });
-    list.hidden = false;
-  };
-
-  const highlightActive = () => {
-    const items = list.querySelectorAll<HTMLElement>('.sb-sfp-suggest-item');
-    items.forEach((el, i) => el.setAttribute('aria-selected', String(i === activeIdx)));
-  };
-
-  input.addEventListener('focus', () => renderMatches());
-  input.addEventListener('input', () => {
-    activeIdx = -1;
-    renderMatches();
-  });
-  input.addEventListener('blur', () => closeList());
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' && currentMatches.length > 0) {
-      e.preventDefault();
-      if (list.hidden) renderMatches();
-      activeIdx = (activeIdx + 1) % currentMatches.length;
-      highlightActive();
-    } else if (e.key === 'ArrowUp' && currentMatches.length > 0) {
-      e.preventDefault();
-      activeIdx = activeIdx <= 0 ? currentMatches.length - 1 : activeIdx - 1;
-      highlightActive();
-    } else if (e.key === 'Escape') {
-      closeList();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (activeIdx >= 0 && currentMatches[activeIdx]) {
-        const chosen = currentMatches[activeIdx].path;
-        closeList();
-        onPick(chosen);
-      } else if (input.value.trim()) {
-        closeList();
-        onPick(input.value);
-      }
-    }
-  });
-
-  wrap.append(input, list);
-  pickerRow.appendChild(wrap);
+export interface SpecDropOptions {
+  options(): readonly ExampleOption[];
+  onPick(option: ExampleOption): void;
+  /** `name` is what to call the dropped thing in a message. */
+  onError(name: string): void;
 }
 
-/** Mounts the 4 drag-and-drop example template slots into `container`. */
-export function mountSpecTemplateSlots(container: HTMLElement, host: TemplateSlotsHost): {
-  getState(): { templates: Partial<Record<SpecLevel, SpecTemplateRule>>; parentRules: LearnedParentRule[] };
-  clearAll(): void;
-} {
+/** Lets `el` take a file or folder from the Files list. */
+export function acceptSpecDrop(el: HTMLElement, req: SpecDropOptions): void {
+  el.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    el.classList.add('is-drag-over');
+  });
+  el.addEventListener('dragleave', (e) => {
+    // Also fires when the pointer goes from one part of the row to the next.
+    if (!el.contains(e.relatedTarget as Node | null)) el.classList.remove('is-drag-over');
+  });
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    el.classList.remove('is-drag-over');
+    const raw = extractDroppedSpecPath(e.dataTransfer);
+    const option = raw && findDroppedOption(raw, req.options());
+    if (option) req.onPick(option);
+    else req.onError(raw ? `“${baseName(raw.replace(/\\/g, '/'))}”` : 'This');
+  });
+}
+
+/** Mounts one row for each level into `container`. */
+export function mountSpecTemplateSlots(container: HTMLElement, host: TemplateSlotsHost): TemplateSlotsController {
   const doc = container.ownerDocument;
-  const optionMap = new Map(host.options.map((o) => [o.path, o.kind]));
-  const templates: Partial<Record<SpecLevel, SpecTemplateRule>> = { ...(host.initialTemplates ?? {}) };
+  let templates: SpecTemplates = { ...(host.initialTemplates ?? {}) };
   let parentRules: LearnedParentRule[] = [...(host.initialParentRules ?? [])];
+  let counts: Readonly<Partial<Record<SpecLevel, number>>> | null = null;
+  let picking: SpecLevel | null = null;
+  let tuning: SpecLevel | null = null;
 
   const grid = doc.createElement('div');
   grid.className = 'sb-sfp-slots';
+  const linksEl = doc.createElement('p');
+  linksEl.className = 'sb-sfp-links';
+  const errorEl = doc.createElement('p');
+  errorEl.className = 'sb-sfp-slot-error';
+  errorEl.setAttribute('role', 'alert');
+  container.innerHTML = '';
+  container.append(grid, errorEl, linksEl);
 
-  const notify = () => {
-    parentRules = inferParentRules(templates, host.parsedFiles);
-    renderSlots();
-    host.onChange({ ...templates }, [...parentRules]);
-  };
+  const focusIn = (level: SpecLevel, selector: string): void =>
+    grid.querySelector<HTMLElement>(`[data-sfp-slot="${level}"] ${selector}`)?.focus();
 
-  const assignExample = (level: SpecLevel, rawPath: string) => {
-    const clean = rawPath.trim().replace(/^\/+|\/+$/g, '');
-    if (!clean) return;
-    const knownKind = optionMap.get(clean);
-    const kind: 'file' | 'folder' = knownKind ?? (/\.(md|markdown)$/i.test(clean) ? 'file' : 'folder');
-    templates[level] = extractTemplateRule(clean, kind, host.parsedFiles);
-    notify();
-  };
+  let picker: ReturnType<typeof createExamplePicker> | null = null;
+  let titles: ReadonlyMap<string, string> = new Map();
+  /** One change after the other, so none is lost. */
+  let queue: Promise<void> = Promise.resolve();
+  /** Goes up with `clear`: a change from before it does not count. */
+  let round = 0;
 
-  function renderSlots(): void {
-    grid.innerHTML = '';
-    const hasAnyPicked = SPEC_LEVELS.some((lvl) => Boolean(templates[lvl]));
+  type Make = (files: readonly ParsedFile[], rule: SpecTemplateRule | undefined) => SpecTemplateRule | null;
 
-    for (const level of SPEC_LEVELS) {
-      const rule = templates[level];
-      const meta = LEVEL_META[level];
-      const parentRule = parentRules.find((r) => r.childLevel === level);
-      const isStart = level === 'story' && !hasAnyPicked;
-
-      const card = doc.createElement('div');
-      card.className = `sb-sfp-slot is-${level}${rule ? ' is-filled' : ''}${isStart ? ' is-start' : ''}`;
-      card.dataset.sfpSlot = level;
-
-      const head = doc.createElement('div');
-      head.className = 'sb-sfp-slot-head';
-      head.innerHTML =
-        `<span class="sb-sfp-badge is-${level}">${escapeHtml(meta.title)}</span>` +
-        (isStart ? `<span class="sb-sfp-start-badge">Start here</span>` : '') +
-        `<span class="sb-sfp-slot-hint">${escapeHtml(meta.hint)}</span>`;
-      card.appendChild(head);
-
-      if (rule) {
-        const picked = doc.createElement('div');
-        picked.className = 'sb-sfp-slot-picked';
-        const base = baseName(rule.examplePath);
-        const dir = parentDir(rule.examplePath);
-        picked.innerHTML =
-          `<span class="sb-sfp-slot-picked-icon" aria-hidden="true">${iconSvg(rule.exampleKind === 'folder' ? 'folder' : 'file', 14)}</span>` +
-          `<span class="sb-sfp-slot-picked-text" title="${escapeHtml(rule.examplePath)}">` +
-          `<span class="sb-sfp-slot-picked-name sb-truncate">${escapeHtml(base)}</span>` +
-          (dir ? `<span class="sb-sfp-slot-picked-dir sb-truncate">${escapeHtml(dir)}</span>` : '') +
-          `</span>` +
-          `<span class="sb-sfp-slot-kind">${rule.exampleKind === 'folder' ? 'Folder' : 'File'}</span>`;
-        const clearBtn = doc.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.className = 'sb-icon-btn is-sm sb-sfp-slot-clear';
-        clearBtn.title = `Remove ${meta.title} example`;
-        clearBtn.setAttribute('aria-label', `Remove ${meta.title} example`);
-        clearBtn.innerHTML = iconSvg('close', 12);
-        clearBtn.addEventListener('click', () => {
-          delete templates[level];
-          notify();
-        });
-        picked.appendChild(clearBtn);
-        card.appendChild(picked);
-
-        const summary = doc.createElement('p');
-        summary.className = 'sb-sfp-slot-summary';
-        summary.textContent = rule.summary;
-        card.appendChild(summary);
-
-        if (parentRule) {
-          const linkNote = doc.createElement('span');
-          linkNote.className = 'sb-sfp-slot-link';
-          linkNote.textContent = `↳ ${parentRule.summary}`;
-          card.appendChild(linkNote);
-        }
-
-        // Only show clue toggle chips when the extractor is unsure.
-        if (rule.unsure) {
-          const clues = availableCluesOf(rule);
-          if (clues.length > 0) {
-            const tuneWrap = doc.createElement('div');
-            tuneWrap.className = 'sb-sfp-slot-tune';
-            const tuneLabel = doc.createElement('span');
-            tuneLabel.className = 'sb-sfp-slot-tune-label';
-            tuneLabel.textContent = 'Unsure match — adjust clues:';
-            tuneWrap.appendChild(tuneLabel);
-
-            const active = new Set<TemplateClueKind>(rule.enabledClues ?? []);
-            for (const clue of clues) {
-              const chip = doc.createElement('button');
-              chip.type = 'button';
-              chip.className = 'sb-sfp-clue-chip';
-              chip.setAttribute('aria-pressed', String(active.has(clue)));
-              chip.textContent = CLUE_LABELS[clue];
-              chip.addEventListener('click', () => {
-                const next = new Set(rule.enabledClues ?? []);
-                if (next.has(clue)) next.delete(clue);
-                else next.add(clue);
-                templates[level] = { ...rule, enabledClues: [...next] };
-                notify();
-              });
-              tuneWrap.appendChild(chip);
-            }
-            card.appendChild(tuneWrap);
-          }
-        }
-      } else {
-        const dropText = doc.createElement('p');
-        dropText.className = 'sb-sfp-slot-drop';
-        dropText.textContent = isStart
-          ? 'Recommended first step: drag a story file from the sidebar here, or search below'
-          : 'Drag a file or folder from the sidebar here, or search below';
-        card.appendChild(dropText);
-
-        const pickerRow = doc.createElement('div');
-        pickerRow.className = 'sb-sfp-slot-picker';
-        attachSearchPicker(doc, pickerRow, host.options, meta.title, (pickedPath) => assignExample(level, pickedPath));
-
-        if (host.openFilePath) {
-          const openBtn = doc.createElement('button');
-          openBtn.type = 'button';
-          openBtn.className = 'sb-btn sb-btn-compact sb-sfp-use-open';
-          openBtn.textContent = 'Use open file';
-          openBtn.title = host.openFilePath;
-          openBtn.addEventListener('click', () => assignExample(level, host.openFilePath!));
-          pickerRow.appendChild(openBtn);
-        }
-        card.appendChild(pickerRow);
-      }
-
-      // Drag-and-drop support directly from the Files sidebar.
-      card.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        card.classList.add('is-drag-over');
-      });
-      card.addEventListener('dragleave', () => card.classList.remove('is-drag-over'));
-      card.addEventListener('drop', (e) => {
-        e.preventDefault();
-        card.classList.remove('is-drag-over');
-        const dropped = extractDroppedSpecPath(e.dataTransfer);
-        if (dropped) assignExample(level, dropped);
-      });
-
-      grid.appendChild(card);
-    }
+  function change(level: SpecLevel, make: Make): Promise<void> {
+    const mine = round;
+    queue = queue.then(async () => {
+      const files = await host.readFiles().catch(() => []);
+      if (mine !== round) return;
+      const before = { ...templates };
+      const rule = make(files, templates[level]);
+      if (rule) templates[level] = rule;
+      else delete templates[level];
+      templates = fitExamples(templates, before);
+      parentRules = inferParentRules(templates, files);
+      counts = null;
+      render();
+      host.onChange({ ...templates }, [...parentRules]);
+    });
+    return queue;
   }
 
-  container.innerHTML = '';
-  container.appendChild(grid);
-  renderSlots();
+  async function assign(level: SpecLevel, option: ExampleOption): Promise<void> {
+    picking = null;
+    tuning = null;
+    errorEl.textContent = '';
+    await change(level, (files) => extractTemplateRule(option.path, option.kind, files));
+    focusIn(level, '.sb-sfp-slot-main');
+  }
+
+  const titledOptions = (): ExampleOption[] => host.options().map((option) => ({ ...option, title: titles.get(option.path) }));
+
+  /** The titles come from the text of the files, so the search has them a little later than the names. */
+  async function readTitles(): Promise<void> {
+    const files = await host.readFiles().catch(() => []);
+    titles = new Map(files.map((file) => [file.path, file.fields.text('title') || factsOf(file).h1]));
+    picker?.refresh();
+  }
+
+  const countText = (level: SpecLevel): string => {
+    const count = counts?.[level] ?? 0;
+    return !counts ? '' : count === 0 ? 'None found' : `${count} found`;
+  };
+
+  function openPicker(level: SpecLevel | null): void {
+    picking = level;
+    errorEl.textContent = '';
+    render();
+    if (level) void readTitles();
+  }
+
+  function mainHtml(level: SpecLevel, rule: SpecTemplateRule | undefined): string {
+    const { title, hint } = LEVEL_META[level];
+    const badge = `<span class="sb-sfp-badge is-${level}">${title}</span>`;
+    const arrow = `<span class="sb-sfp-slot-arrow" aria-hidden="true">${iconSvg(picking === level ? 'chevron-down' : 'chevron-right', 14)}</span>`;
+    if (!rule) {
+      return `${badge}<span class="sb-sfp-slot-text"><span class="sb-sfp-slot-name">Choose an example…</span><span class="sb-sfp-slot-sub">${hint}</span></span>${arrow}`;
+    }
+    const dir = parentDir(rule.examplePath);
+    return (
+      `${badge}<span class="sb-sfp-slot-text">` +
+      `<span class="sb-sfp-slot-name is-picked"><span class="sb-sfp-slot-icon${rule.exampleKind === 'folder' ? ' is-folder' : ''}" aria-hidden="true">${iconSvg(rule.exampleKind, 14)}</span>` +
+      `<span class="sb-truncate">${escapeHtml(baseName(rule.examplePath))}</span></span>` +
+      (dir ? `<span class="sb-sfp-slot-sub sb-truncate">${escapeHtml(middleTruncatePath(dir, 60))}</span>` : '') +
+      `</span>${arrow}`
+    );
+  }
+
+  /** What the example finds, and the clues to turn off. */
+  function ruleRow(level: SpecLevel, rule: SpecTemplateRule): HTMLElement {
+    const box = doc.createElement('div');
+    box.className = 'sb-sfp-slot-rule';
+    const text = doc.createElement('span');
+    text.className = 'sb-sfp-slot-finds';
+    text.textContent = describeRule(rule);
+    const count = doc.createElement('span');
+    count.className = 'sb-sfp-slot-count';
+    count.dataset.sfpCount = level;
+    count.textContent = countText(level);
+    box.append(text, count);
+
+    const clues = cluesOf(rule);
+    if (clues.length < 2) return box;
+    const active = new Set<TemplateClueKind>(rule.enabledClues ?? []);
+    const tune = doc.createElement('button');
+    tune.type = 'button';
+    tune.className = 'sb-sfp-tune-btn';
+    tune.textContent = 'Adjust';
+    tune.setAttribute('aria-label', `Adjust what the ${LEVEL_META[level].title} example finds`);
+    tune.setAttribute('aria-expanded', String(tuning === level));
+    tune.addEventListener('click', () => {
+      tuning = tuning === level ? null : level;
+      render();
+      focusIn(level, '.sb-sfp-tune-btn');
+    });
+    box.append(tune);
+    if (tuning !== level) return box;
+
+    const set = doc.createElement('fieldset');
+    set.className = 'sb-sfp-clues';
+    const legend = doc.createElement('legend');
+    legend.textContent = 'Must be the same as in the example:';
+    set.append(legend);
+    for (const clue of clues) {
+      const label = doc.createElement('label');
+      const check = doc.createElement('input');
+      check.type = 'checkbox';
+      check.checked = active.has(clue);
+      check.dataset.clue = clue;
+      // Without any clue, only the example itself is found.
+      check.disabled = check.checked && active.size === 1;
+      check.addEventListener('change', () => {
+        const on = check.checked;
+        void change(level, (_files, now = rule) => {
+          const next = clues.filter((one) => (one === clue ? on : now.enabledClues?.includes(one)));
+          return { ...now, enabledClues: next.length > 0 ? next : now.enabledClues };
+        }).then(() => focusIn(level, `[data-clue="${clue}"]`));
+      });
+      // Enter would save the page.
+      check.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+      label.append(check, doc.createTextNode(CLUE_LABELS[clue]));
+      set.append(label);
+    }
+    box.append(set);
+    return box;
+  }
+
+  function slotCard(level: SpecLevel): { card: HTMLElement; start?: () => void } {
+    const rule = templates[level];
+    const { title } = LEVEL_META[level];
+    const card = doc.createElement('div');
+    card.className = 'sb-sfp-slot';
+    card.dataset.sfpSlot = level;
+    acceptSpecDrop(card, {
+      options: host.options,
+      onPick: (option) => void assign(level, option),
+      onError: (name) => {
+        errorEl.textContent = `${name} is not a Markdown file, or a folder with Markdown files, in ${host.base() ? `“${baseName(host.base())}”` : 'this workspace'}.`;
+      },
+    });
+
+    const head = doc.createElement('div');
+    head.className = 'sb-sfp-slot-head';
+    const main = doc.createElement('button');
+    main.type = 'button';
+    main.className = 'sb-sfp-slot-main';
+    main.title = rule?.examplePath ?? '';
+    main.setAttribute('aria-expanded', String(picking === level));
+    main.innerHTML = mainHtml(level, rule);
+    main.addEventListener('click', () => {
+      openPicker(picking === level ? null : level);
+      if (picking !== level) focusIn(level, '.sb-sfp-slot-main');
+    });
+    head.append(main);
+    if (rule) {
+      const clear = doc.createElement('button');
+      clear.type = 'button';
+      clear.className = 'sb-icon-btn is-lg sb-sfp-slot-clear';
+      clear.title = `Remove the ${title} example`;
+      clear.setAttribute('aria-label', clear.title);
+      clear.innerHTML = iconSvg('close', 14);
+      clear.addEventListener('click', () => void change(level, () => null).then(() => focusIn(level, '.sb-sfp-slot-main')));
+      head.append(clear);
+    }
+    card.append(head);
+
+    if (picking === level) {
+      const openFile = host.options().find(({ path }) => path === host.openFilePath);
+      picker = createExamplePicker(doc, {
+        id: `sb-sfp-pick-${level}`,
+        label: `Search an example for ${title}`,
+        base: host.base(),
+        options: titledOptions,
+        unread: host.unreadFolders?.() ?? 0,
+        current: rule?.examplePath,
+        quick: openFile && { label: `Use the open file: ${baseName(openFile.path)}`, title: openFile.path, onPick: () => void assign(level, openFile) },
+        onPick: (option) => void assign(level, option),
+        onClose: () => {
+          openPicker(null);
+          focusIn(level, '.sb-sfp-slot-main');
+        },
+      });
+      main.setAttribute('aria-controls', picker.el.id);
+      card.append(picker.el);
+      return { card, start: picker.start };
+    }
+    if (rule) card.append(ruleRow(level, rule));
+    return { card };
+  }
+
+  function render(): void {
+    grid.innerHTML = '';
+    picker = null;
+    for (const level of SPEC_LEVELS) {
+      const { card, start } = slotCard(level);
+      grid.append(card);
+      start?.();
+    }
+    linksEl.hidden = parentRules.length === 0;
+    linksEl.textContent = parentRules.map((rule) => `${rule.summary}.`).join(' ');
+  }
+
+  render();
 
   return {
-    getState: () => ({ templates: { ...templates }, parentRules: [...parentRules] }),
-    clearAll: () => {
+    setCounts(next) {
+      counts = next;
+      for (const el of Array.from(grid.querySelectorAll<HTMLElement>('[data-sfp-count]'))) {
+        el.textContent = countText(el.dataset.sfpCount as SpecLevel);
+      }
+    },
+    settled: () => queue,
+    isPicking: () => picking !== null,
+    closePicker() {
+      if (picking) openPicker(null);
+    },
+    assign,
+    filesChanged() {
+      if (picking) void readTitles();
+    },
+    clear() {
+      round++;
       for (const level of SPEC_LEVELS) delete templates[level];
-      notify();
+      parentRules = [];
+      picking = null;
+      tuning = null;
+      errorEl.textContent = '';
+      render();
     },
   };
 }

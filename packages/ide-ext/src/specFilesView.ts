@@ -57,6 +57,8 @@ export interface SpecFilesViewDeps {
   openBoard(scope: string): void;
   /** Open the Spec Folders configuration page in the main spec browser tab. */
   openSpecFolders(dir: string, mode: 'ask' | 'setup' | 'change'): void;
+  /** Tell an open Spec Folders page what was dragged out of the sidebar. The page only uses paths that it knows. */
+  offerSpecExample(path: string): void;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
   removeWorkspaceFolder(dirPath?: string): Promise<void>;
@@ -202,6 +204,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             case 'openSpecFolders':
               deps.openSpecFolders(String(msg.dir ?? '').slice(0, 2000), msg.mode === 'ask' || msg.mode === 'setup' ? msg.mode : 'change');
               return reply(true);
+            case 'offerSpecExample': return deps.offerSpecExample(String(msg.path ?? '').slice(0, 2000)), reply(true);
             case 'getSettings':
               return reply(true, await deps.getSettings());
             case 'saveSettings':

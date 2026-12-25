@@ -807,7 +807,10 @@ test.describe('@web spec board', () => {
     await specs.getByRole('button', { name: 'Set up specs…' }).click();
     const sfp = page.locator('.sb-sfp');
     await expect(sfp.locator('h1')).toHaveText('Set up spec folders');
+    // Most setups need no exceptions, so the folder list is closed.
     const notes = sfp.getByLabel('Spec folder rule for work/notes');
+    await expect(notes).toBeHidden();
+    await sfp.getByText('Exceptions', { exact: true }).click();
     await expect(notes).toHaveValue('auto');
     await expect(sfp.getByRole('status')).toHaveText('0 specs');
     await notes.selectOption('story');
@@ -1119,8 +1122,8 @@ test.describe('@web spec board', () => {
       async ({ folder, path, text }) => {
         let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
         const parts = path.split('/');
-        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
-        const writable = await (await dir.getFileHandle(parts.at(-1)!)).createWritable();
+        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true });
+        const writable = await (await dir.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
         await writable.write(text);
         await writable.close();
       },
@@ -1169,6 +1172,8 @@ test.describe('@web spec board', () => {
     await page.getByRole('button', { name: 'Specs actions' }).click();
     await page.getByRole('menuitem', { name: 'Configure spec folders…' }).click();
     await expect(sfp.locator('h1')).toHaveText('Configure spec folders');
+    await expect(sfp.locator('.sb-sfp-scope')).toContainText('work');
+    await sfp.getByText('Exceptions', { exact: true }).click();
     await expect(sfp.getByLabel('Spec folder rule for work/story')).toHaveValue('story');
     await sfp.getByLabel('Spec folder rule for work/story').selectOption('auto');
     await expect(sfp.getByRole('status')).toHaveText('1 spec');
@@ -1178,6 +1183,169 @@ test.describe('@web spec board', () => {
     await expect(specs.locator('[data-spec-key="work/epic/booking/booking.md"]')).toBeVisible();
     await expect(specs.locator('[data-spec-key="work/story/pick-a-date.md"]')).toHaveCount(0);
     expect(errors).toEqual([]);
+  });
+
+  test('Spec folders: pick an example with the tree, the search and a drop', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const base = 'PolicyService/.agent-artifacts/api-specifications';
+    await openFolder(page, {
+      'README.md': '# Read me\n',
+      ...Object.fromEntries(
+        ['v1', 'v2', 'v3'].flatMap((v) => [
+          [`${base}/policy-service-${v}/policy-service-${v}.md`, `# Policy Service ${v}\n`],
+          [`${base}/policy-service-${v}/apis/index.md`, '# API Specifications Index\n'],
+          [`${base}/policy-service-${v}/apis/renewal.md`, '# Renewal Sequence Diagram\n'],
+        ])
+      ),
+    });
+    await page.getByRole('button', { name: 'Set up specs…' }).click();
+    const sfp = page.locator('.sb-sfp');
+    await sfp.getByRole('radio', { name: 'From my examples' }).check();
+    await expect(sfp.locator('.sb-sfp-preview-empty')).toContainText('Choose an example');
+
+    const slot = (level: string) => sfp.locator(`[data-sfp-slot="${level}"]`);
+    const main = (level: string) => slot(level).locator('.sb-sfp-slot-main');
+    const rows = sfp.getByRole('treeitem');
+    await main('epic').click();
+    await expect(sfp.getByRole('combobox', { name: 'Search an example for Epic' })).toBeFocused();
+    // An arrow opens the folder and the list stays. A press on the name picks it.
+    await sfp.getByRole('treeitem', { name: 'PolicyService', exact: true }).locator('[data-toggle]').click();
+    await sfp.getByRole('treeitem', { name: '.agent-artifacts' }).locator('[data-toggle]').click();
+    await sfp.getByRole('treeitem', { name: 'api-specifications' }).locator('[data-toggle]').click();
+    await sfp.getByRole('treeitem', { name: 'policy-service-v1' }).click();
+    await expect(rows).toHaveCount(0);
+    await expect(main('epic')).toBeFocused();
+    await expect(slot('epic')).toContainText('Every folder in .agent-artifacts/api-specifications');
+    await expect(slot('epic').locator('[data-sfp-count]')).toHaveText('3 found');
+
+    // Text that matches nothing cannot be picked. Escape clears it, then closes the picker.
+    await main('story').click();
+    await page.keyboard.type('no such file');
+    await page.keyboard.press('Enter');
+    await expect(slot('story')).toContainText('No Markdown file or folder matches');
+    await page.keyboard.press('Escape');
+    await expect(rows.first()).toBeVisible();
+    // The search covers all folders, and the titles inside the files. Files come first.
+    await page.keyboard.type('sequence');
+    await expect(rows).toHaveCount(3);
+    await sfp.getByRole('combobox', { name: /^Search an example/ }).fill('policy');
+    await expect(rows.first()).toContainText('policy-service-v1.md');
+    await sfp.getByRole('button', { name: /^Files \d+$/ }).click();
+    await expect(rows.locator('.is-folder')).toHaveCount(0);
+    await sfp.getByRole('button', { name: /^All \d+$/ }).click();
+    await sfp.getByRole('combobox', { name: /^Search an example/ }).fill('renewal v2');
+    await expect(rows).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(main('story')).toContainText('renewal.md');
+    // One example finds the stories of every version.
+    await expect(slot('story').locator('[data-sfp-count]')).toHaveText('6 found');
+
+    // Drops: only a known path counts.
+    const drop = (level: string, path: string) =>
+      slot(level).evaluate((el, text) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.setData('text/plain', text);
+        el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+      }, path);
+    await drop('feature', 'hello');
+    const alert = sfp.locator('.sb-sfp-templates-wrap').getByRole('alert');
+    await expect(alert).toContainText('not a Markdown file');
+    await drop('feature', `${base}/policy-service-v1/apis`);
+    await expect(main('feature')).toContainText('apis');
+    await expect(alert).toBeEmpty();
+    await sfp.getByRole('button', { name: 'Remove the Feature example' }).click();
+    await expect(main('feature')).toContainText('Choose an example');
+
+    await sfp.getByRole('button', { name: 'Open as Specs' }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    // The sidebar uses the examples too.
+    await expect(allSpecs(page)).toHaveAttribute('title', /0 of 6 closed/);
+    await page.getByRole('button', { name: 'Specs actions' }).click();
+    await page.getByRole('menuitem', { name: 'Configure spec folders…' }).click();
+    await expect(sfp.getByRole('radio', { name: 'From my examples' })).toBeChecked();
+    await expect(slot('epic')).toContainText('policy-service-v1');
+    // Nothing sticks out when the page is narrow.
+    await page.setViewportSize({ width: 560, height: 900 });
+    await sfp.getByRole('radio', { name: 'Automatic' }).check();
+    const form = sfp.locator('.sb-sfp-form');
+    expect(await form.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Spec folders: one folder holds all specs, and a real drag from the file list fills an example', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await openFolder(page, {
+      'README.md': '# Read me\n',
+      'product/items/one.md': '# One\n',
+      'product/items/two.md': '# Two\n',
+      'archive/items/old.md': '# Old\n',
+    });
+    await page.getByRole('button', { name: 'Set up specs…' }).click();
+    const sfp = page.locator('.sb-sfp');
+    const scope = sfp.locator('.sb-sfp-scope');
+    const rows = sfp.getByRole('treeitem');
+    await expect(scope).toContainText('Whole workspace');
+    await scope.locator('.sb-sfp-slot-main').click();
+    // Only folders, and the arrow keys work.
+    await expect(rows).toHaveText(['archive', 'product']);
+    await page.keyboard.type('prod');
+    await page.keyboard.press('Enter');
+    await expect(scope).toContainText('product');
+    await expect(scope).toContainText('Other folders are ignored');
+    await expect(scope.locator('.sb-sfp-slot-main')).toBeFocused();
+
+    await sfp.getByRole('radio', { name: 'From my examples' }).check();
+    const story = sfp.locator('[data-sfp-slot="story"]');
+    await story.locator('.sb-sfp-slot-main').click();
+    // The examples start inside the folder.
+    await expect(rows).toHaveText(['items', 'one.mdOne', 'two.mdTwo']);
+    await page.keyboard.press('Escape');
+
+    const file = (path: string) => page.locator(`#app .sb-tree-item[data-open-path="${path}"]`).first();
+    for (const dir of ['product', 'product/items', 'archive', 'archive/items']) {
+      await page.locator(`#app .sb-tree-dir[data-toggle-dir="${dir}"]`).first().click();
+    }
+    await file('archive/items/old.md').dragTo(story);
+    await expect(sfp.getByRole('alert').filter({ hasText: 'in “product”' })).toBeVisible();
+    await file('product/items/one.md').dragTo(story);
+    await expect(story).toContainText('one.md');
+    await expect(sfp.getByRole('status').first()).toHaveText('2 specs');
+
+    await sfp.getByRole('button', { name: 'Open as Specs' }).click();
+    await expect(allSpecs(page)).toHaveAttribute('title', /0 of 2 closed/);
+    await expect(page.locator('.sb-fb-specs .sb-fb-specs-folder')).toHaveText('product');
+
+    // Back to the whole workspace: the old file counts too.
+    await page.getByRole('button', { name: 'Specs actions' }).click();
+    await page.getByRole('menuitem', { name: 'Configure spec folders…' }).click();
+    await scope.locator('.sb-sfp-slot-main').click();
+    await scope.getByRole('button', { name: 'Use the whole workspace' }).click();
+    await expect(scope).toContainText('Whole workspace');
+    await sfp.getByRole('button', { name: 'Save & apply' }).click();
+    await expect(page.locator('.sb-fb-specs .sb-fb-specs-folder')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test('Spec folders: files that come in after the page opened can be found and picked', async ({ page }) => {
+    await openFolder(page, { 'README.md': '# Read me\n', 'one/a.md': '# A\n' });
+    await page.getByRole('button', { name: 'Set up specs…' }).click();
+    const sfp = page.locator('.sb-sfp');
+    await sfp.getByRole('radio', { name: 'From my examples' }).check();
+    const story = sfp.locator('[data-sfp-slot="story"]');
+    await story.locator('.sb-sfp-slot-main').click();
+    await page.keyboard.type('late');
+    await expect(sfp.getByRole('treeitem')).toHaveCount(0);
+    await writeFile(page, 'other/late.md', '# Came later\n');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(sfp.getByRole('treeitem')).toHaveCount(1, { timeout: 20_000 });
+    // The choices, the picker and the text in it stay when files change.
+    await expect(sfp.getByRole('radio', { name: 'From my examples' })).toBeChecked();
+    await expect(sfp.getByRole('combobox', { name: /^Search an example/ })).toHaveValue('late');
+    await expect(sfp.getByRole('treeitem')).toContainText('Came later');
+    await page.keyboard.press('Enter');
+    await expect(story.locator('[data-sfp-count]')).toHaveText('1 found');
   });
 
   test('the arrow and the icon open a branch, and open branches are kept', async ({ page }) => {

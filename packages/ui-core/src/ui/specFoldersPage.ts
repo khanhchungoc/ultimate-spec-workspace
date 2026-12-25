@@ -1,7 +1,6 @@
 /**
- * Full-page 3-step Spec Folders wizard rendered inside the main Spec Browser tab.
- * Step 1: Include/ignore folders. Step 2: Automatic detection toggle or drag-and-drop example templates.
- * Step 3: Review learned parent-child links and save to local settings + `.spec-explorer.yaml`.
+ * The Spec folders page, shown inside the main Spec Browser tab: the folder with all specs, how they are found
+ * (automatically or from examples), exceptions, and a live preview. Saves to the settings and to `.spec-explorer.yaml`.
  */
 import {
   SPEC_CONFIG_FILE,
@@ -9,35 +8,43 @@ import {
   type LearnedParentRule,
   type SpecLevel,
   type SpecLevelsMode,
-  type SpecTemplateRule,
 } from '../../../shared/src/specs.ts';
 import type { SpecItem } from '../specBoard.ts';
-import { type LevelChoice, type LevelChoices, type LevelRow } from '../specClues.ts';
+import type { LevelChoices, LevelRow } from '../specClues.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { ParsedFile } from '../specFile.ts';
 import { iconSvg } from './icons.ts';
-import { mountSpecTemplateSlots, type TemplatePickOption } from './specTemplateSlots.ts';
+import type { ExampleOption } from './specExamplePicker.ts';
+import { LEVEL_LABELS, mountSpecFolderTree } from './specFolderTree.ts';
+import { mountSpecScopeStep, showSpecOffer } from './specScopeStep.ts';
+import { findDroppedOption, mountSpecTemplateSlots, type SpecTemplates } from './specTemplateSlots.ts';
 
 export interface SpecFoldersDraft {
+  /** The folder with all specs, '' for the whole workspace. */
+  dir: string;
   choices: LevelChoices;
   autoDetect: boolean;
-  templates: Partial<Record<SpecLevel, SpecTemplateRule>>;
+  templates: SpecTemplates;
   parentRules: LearnedParentRule[];
 }
 
 export interface SpecFoldersPageRequest {
-  rows: readonly LevelRow[];
+  /** The folders below `dir` for the list of exceptions. */
+  rows(dir: string): readonly LevelRow[];
   mode: SpecLevelsMode;
-  /** Picked folder scope, or '' for the whole workspace. */
+  /** The folder with all specs at first, '' for the whole workspace. */
   dir: string;
   /** Initial detection mode (default true = Automatic). */
   initialAutoDetect?: boolean;
-  initialTemplates?: Readonly<Partial<Record<SpecLevel, SpecTemplateRule>>>;
+  initialTemplates?: Readonly<SpecTemplates>;
   initialParentRules?: readonly LearnedParentRule[];
-  /** Candidate files and folders for the Step 2 example template picker. */
-  pickOptions?: readonly TemplatePickOption[];
-  parsedFiles?: readonly ParsedFile[];
-  /** Currently open Markdown file path (if any), for "Use open file". */
+  /** All Markdown files of the workspace, and their folders. */
+  pickOptions?(): readonly ExampleOption[];
+  /** The number of folders that the file list did not read. */
+  unreadFolders?(): number;
+  /** Reads the files that are not read yet, and returns all of them parsed. */
+  readFiles?(): Promise<readonly ParsedFile[]>;
+  /** The Markdown file that was open before this page. */
   openFilePath?: string;
   /** Returns the spec items that the current draft would show. */
   preview(draft: SpecFoldersDraft): Promise<readonly SpecItem[]>;
@@ -46,33 +53,15 @@ export interface SpecFoldersPageRequest {
 }
 
 export interface SpecFoldersPageController {
+  /** Files came or went. False: the user did nothing here yet, so the page can be made again. */
+  filesChanged(): boolean;
+  /** A file or folder was dragged here from the VS Code sidebar. Asks what to use it for. */
+  offer(path: string): void;
   destroy(): void;
 }
 
-export interface SpecFolderNode {
-  path: string;
-  /** Path segment below `above`. Empty intermediate folders with one child are joined. */
-  name: string;
-  depth: number;
-  row: LevelRow | null;
-  above: SpecFolderNode | null;
-  below: SpecFolderNode[];
-}
-
-type FilterMode = 'all' | 'active' | 'modified';
-type WizardStep = 1 | 2 | 3;
-
-const TOP_FILES_LABEL = 'Top-level files';
-const PREVIEW_CAP = 35;
+const PREVIEW_CAP = 100;
 const DEBOUNCE_MS = 160;
-const AUTO_COLLAPSE_FROM = 18;
-
-const LEVEL_LABELS: Record<SpecLevel, string> = {
-  initiative: 'Initiatives',
-  epic: 'Epics',
-  feature: 'Features',
-  story: 'Stories',
-};
 
 const LEVEL_SINGULAR: Record<SpecLevel, string> = {
   initiative: 'Initiative',
@@ -80,66 +69,6 @@ const LEVEL_SINGULAR: Record<SpecLevel, string> = {
   feature: 'Feature',
   story: 'Story',
 };
-
-/** Builds the folder hierarchy from flat level rows, joining empty single-child parents. */
-export function buildSpecFolderNodes(rows: readonly LevelRow[]): SpecFolderNode[] {
-  const make = (path: string, row: LevelRow | null): SpecFolderNode => ({
-    path,
-    name: '',
-    depth: 0,
-    row,
-    above: null,
-    below: [],
-  });
-  const root = make('', null);
-  const byPath = new Map<string, SpecFolderNode>([['', root]]);
-  const at = (path: string): SpecFolderNode => {
-    let node = byPath.get(path);
-    if (!node) {
-      byPath.set(path, (node = make(path, null)));
-      at(path.slice(0, Math.max(0, path.lastIndexOf('/')))).below.push(node);
-    }
-    return node;
-  };
-  for (const row of rows) if (row.folder) at(row.folder).row = row;
-
-  const out: SpecFolderNode[] = [];
-  const visit = (node: SpecFolderNode, above: SpecFolderNode | null): void => {
-    while (!node.row && node.below.length === 1) node = node.below[0];
-    node.above = above;
-    node.depth = above ? above.depth + 1 : 0;
-    node.name = above ? node.path.slice(above.path.length + 1) : node.path;
-    out.push(node);
-    visitChildren(node, node);
-  };
-  const visitChildren = (node: SpecFolderNode, above: SpecFolderNode | null): void =>
-    node.below
-      .sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true }))
-      .forEach((child) => visit(child, above));
-
-  visitChildren(root, null);
-  const top = rows.find((row) => !row.folder);
-  if (top) out.push({ ...make('', top), name: TOP_FILES_LABEL });
-  return out;
-}
-
-/** Returns the nearest ancestor folder set to `ignore`, or null if none is ignored. */
-export function findIgnoredAncestor(
-  node: SpecFolderNode,
-  valueOf: (path: string) => LevelChoice
-): SpecFolderNode | null {
-  for (let up = node.above; up; up = up.above) {
-    if (valueOf(up.path) === 'ignore') return up;
-  }
-  return null;
-}
-
-/** Formats the Automatic option label so users know what auto-detection currently sees. */
-export function formatAutoOptionLabel(row: LevelRow | null): string {
-  if (!row) return 'Automatic';
-  if (row.guess) return `Automatic (${LEVEL_LABELS[row.guess]})`;
-  return 'Automatic (not specs)';
-}
 
 /** Counts detected items by level in hierarchy order. */
 export function summarizeSpecCounts(items: readonly Pick<SpecItem, 'level'>[]): { level: SpecLevel; count: number }[] {
@@ -149,52 +78,10 @@ export function summarizeSpecCounts(items: readonly Pick<SpecItem, 'level'>[]): 
   })).filter((entry) => entry.count > 0);
 }
 
-/** Initial dropdown value for a folder node based on mode and saved/guessed state. */
-export function initialFolderChoice(node: SpecFolderNode, mode: SpecLevelsMode): LevelChoice {
-  const row = node.row;
-  if (!row) return 'auto';
-  if (mode === 'change') return row.saved ?? 'auto';
-  if (row.saved) return row.saved;
-  if (row.guess) return row.guess;
-  return mode === 'setup' ? 'auto' : 'story';
-}
-
-function pageHeading(mode: SpecLevelsMode): { title: string; subtitle: string; primaryLabel: string } {
-  if (mode === 'setup') {
-    return {
-      title: 'Set up spec folders',
-      subtitle: `Choose which folders to include and how to detect specs. Saving updates the Specs sidebar, Spec Board, and ${SPEC_CONFIG_FILE} without editing your Markdown files.`,
-      primaryLabel: 'Open as Specs',
-    };
-  }
-  if (mode === 'ask') {
-    return {
-      title: 'Open folder as Specs',
-      subtitle: `Confirm what each folder holds so Ultimate Spec Explorer can organize the Specs sidebar and Spec Board. No Markdown files are edited or moved.`,
-      primaryLabel: 'Open as Specs',
-    };
-  }
-  return {
-    title: 'Configure spec folders',
-    subtitle: `Exclude noise folders or teach Ultimate Spec Explorer with example files and folders. Saving updates the Specs sidebar, Spec Board, and ${SPEC_CONFIG_FILE}.`,
-    primaryLabel: 'Save & apply',
-  };
-}
-
-function buildSelectOptions(doc: Document, node: SpecFolderNode): HTMLOptionElement[] {
-  const options: [LevelChoice, string][] = [['auto', formatAutoOptionLabel(node.row)]];
-  if (node.row) {
-    for (const level of SPEC_LEVELS) options.push([level, LEVEL_LABELS[level]]);
-    if (node.path !== '') options.push(['ignore', 'Ignore']);
-  } else {
-    options.push(['ignore', 'Ignore folder & subfolders']);
-  }
-  return options.map(([value, label]) => {
-    const opt = doc.createElement('option');
-    opt.value = value;
-    opt.textContent = label;
-    return opt;
-  });
+function pageHeading(mode: SpecLevelsMode): { title: string; primaryLabel: string } {
+  if (mode === 'setup') return { title: 'Set up spec folders', primaryLabel: 'Open as Specs' };
+  if (mode === 'ask') return { title: 'Open folder as Specs', primaryLabel: 'Open as Specs' };
+  return { title: 'Configure spec folders', primaryLabel: 'Save & apply' };
 }
 
 /** Flattens detected items into parent-before-child display order with indentation depth. */
@@ -224,183 +111,107 @@ function orderPreviewTree(items: readonly SpecItem[]): { item: SpecItem; depth: 
   return out;
 }
 
-function renderPreviewBody(
-  previewBodyEl: HTMLElement,
-  items: readonly SpecItem[] | null,
-  allIgnored: boolean,
-  allAuto: boolean,
-  autoDetect: boolean,
-  mode: SpecLevelsMode
-): void {
-  if (!items) {
-    previewBodyEl.innerHTML =
-      `<div class="sb-sfp-preview-empty"><p>Could not preview specs right now. You can still save your settings.</p></div>`;
-    return;
-  }
-  if (items.length === 0) {
-    const msg = allIgnored
-      ? 'All folders are ignored. The Specs sidebar and Spec Board will be empty.'
-      : !autoDetect
-        ? 'Pick at least one example file or folder in Step 2 (or assign a folder in Step 1) to preview your specs.'
-        : mode === 'setup' && allAuto
-          ? 'Choose a spec level for at least one folder — or turn Automatic off in Step 2 to pick an example file.'
-          : 'No specs found with these settings.';
-    previewBodyEl.innerHTML = `<div class="sb-sfp-preview-empty"><p>${escapeHtml(msg)}</p></div>`;
-    return;
-  }
+function emptyPreviewText(allIgnored: boolean, allAuto: boolean, autoDetect: boolean, hasExamples: boolean): string {
+  if (allIgnored) return 'All folders are ignored, so there are no specs.';
+  if (!autoDetect) return hasExamples ? 'Nothing matches your examples.' : 'Choose an example to see your specs here.';
+  return allAuto ? 'No specs found. Choose “From my examples”, or set a type for a folder in “Exceptions”.' : 'No specs found with these settings.';
+}
 
-  const counts = summarizeSpecCounts(items);
-  const chipsHtml = counts
+/** `empty` is the text for a list without specs. */
+function renderPreviewBody(previewBodyEl: HTMLElement, items: readonly SpecItem[] | null, empty: string): void {
+  if (!items || items.length === 0) {
+    const text = items ? empty : 'The preview is not available now. You can still save.';
+    previewBodyEl.innerHTML = `<p class="sb-sfp-preview-empty">${escapeHtml(text)}</p>`;
+    return;
+  }
+  const counts = summarizeSpecCounts(items)
     .map(({ level, count }) => {
       const label = count === 1 ? LEVEL_SINGULAR[level] : LEVEL_LABELS[level];
-      return `<span class="sb-sfp-chip is-${level}"><span class="sb-sfp-dot is-${level}" aria-hidden="true"></span><strong>${count}</strong> ${escapeHtml(label)}</span>`;
+      return `<span class="sb-sfp-count"><span class="sb-sfp-dot is-${level}" aria-hidden="true"></span>${count} ${label}</span>`;
     })
     .join('');
-
-  const ordered = orderPreviewTree(items);
-  const shown = ordered.slice(0, PREVIEW_CAP);
-  const listHtml = shown
+  const rows = orderPreviewTree(items)
+    .slice(0, PREVIEW_CAP)
     .map(({ item, depth }) => {
-      const folderTag = item.path === null ? `<span class="sb-sfp-item-folder" aria-hidden="true">${iconSvg('folder', 12)}</span>` : '';
-      const pathText = `<span class="sb-sfp-item-path sb-truncate">${escapeHtml(item.path ?? item.key)}</span>`;
-      const indent = depth > 0 ? ` style="margin-inline-start: calc(${depth} * var(--space-12))"` : '';
+      const folder = item.path === null ? `<span class="sb-sfp-item-folder" aria-hidden="true">${iconSvg('folder', 13)}</span>` : '';
       return (
-        `<li class="sb-sfp-preview-item${depth > 0 ? ' is-child' : ''}"${indent}>` +
-        `<span class="sb-sfp-badge is-${item.level}">${escapeHtml(LEVEL_SINGULAR[item.level])}</span>` +
-        `<span class="sb-sfp-item-text">` +
-        `<span class="sb-sfp-item-title sb-truncate">${folderTag}${escapeHtml(item.title)}</span>` +
-        pathText +
-        `</span>` +
-        `</li>`
+        `<li class="sb-sfp-preview-item" title="${escapeHtml(item.path ?? item.key)}" style="padding-inline-start: calc(${depth} * var(--space-16))">` +
+        `<span class="sb-sfp-badge is-${item.level}">${LEVEL_SINGULAR[item.level]}</span>${folder}` +
+        `<span class="sb-sfp-item-title sb-truncate">${escapeHtml(item.title)}</span></li>`
       );
     })
     .join('');
-
-  const moreHtml =
-    items.length > PREVIEW_CAP
-      ? `<p class="sb-sfp-preview-more">… and ${items.length - PREVIEW_CAP} more specs</p>`
-      : '';
-
-  previewBodyEl.innerHTML =
-    `<div class="sb-sfp-chips">${chipsHtml}</div>` +
-    `<ul class="sb-sfp-preview-list">${listHtml}</ul>` +
-    moreHtml;
+  const more = items.length > PREVIEW_CAP ? `<p class="sb-sfp-preview-more">${items.length - PREVIEW_CAP} more</p>` : '';
+  previewBodyEl.innerHTML = `<div class="sb-sfp-counts">${counts}</div><ul class="sb-sfp-preview-list" role="list">${rows}</ul>${more}`;
 }
 
-function buildWizardTemplate(copy: ReturnType<typeof pageHeading>, dir: string): string {
-  const scopeBadge = dir
-    ? `<span class="sb-sfp-scope" title="${escapeHtml(dir)}">${iconSvg('folder', 13)}<span class="sb-truncate">${escapeHtml(dir)}</span></span>`
-    : '';
+function buildPageTemplate(copy: ReturnType<typeof pageHeading>): string {
+  const mode = (value: string, title: string, text: string): string =>
+    `<label class="sb-sfp-mode"><input type="radio" name="sb-sfp-mode" value="${value}" class="sb-sfp-mode-${value}" />` +
+    `<span><strong>${title}</strong><span class="sb-sfp-mode-text">${text}</span></span></label>`;
   return (
     `<header class="sb-page-header sb-sfp-header">` +
-    `<div class="sb-page-title-row"><h1 class="sb-page-title">${escapeHtml(copy.title)}</h1>${scopeBadge}</div>` +
-    `<p class="sb-sfp-subtitle">${escapeHtml(copy.subtitle)}</p>` +
-    `<nav class="sb-sfp-stepper" aria-label="Setup steps">` +
-    `<button type="button" class="sb-sfp-step" data-sfp-step="1" aria-current="step"><span class="sb-sfp-step-num">1</span><span>Choose folders</span></button>` +
-    `<button type="button" class="sb-sfp-step" data-sfp-step="2"><span class="sb-sfp-step-num">2</span><span>Detection mode</span></button>` +
-    `<button type="button" class="sb-sfp-step" data-sfp-step="3"><span class="sb-sfp-step-num">3</span><span>Review &amp; save</span></button>` +
-    `</nav>` +
+    `<div class="sb-page-title-row"><h1 class="sb-page-title">${escapeHtml(copy.title)}</h1></div>` +
     `</header>` +
     `<form class="sb-sfp-form" novalidate>` +
     `<div class="sb-sfp-layout">` +
-    `<section class="sb-sfp-main" aria-label="Spec folder configuration">` +
-    `<div class="sb-sfp-panel" data-sfp-panel="1">` +
-    `<div class="sb-sfp-panel-head"><h2>Step 1: Include or ignore folders</h2><p>Ignore folders that hold notes, logs, or templates. This applies in both Automatic and Custom template modes.</p></div>` +
-    `<search class="sb-page-controls sb-sfp-toolbar">` +
-    `<div class="sb-page-search">` +
-    `<span class="sb-page-search-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
-    `<input type="search" class="sb-page-search-input sb-sfp-filter" placeholder="Filter folders by name or path…" aria-label="Filter folders" autocomplete="off" spellcheck="false" />` +
-    `<button type="button" class="sb-icon-btn is-sm sb-sfp-filter-clear" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>` +
-    `</div>` +
-    `<div class="sb-seg sb-sfp-tabs" role="group" aria-label="Filter folder list">` +
-    `<button type="button" class="sb-seg-btn" data-sfp-tab="all" aria-pressed="true">All</button>` +
-    `<button type="button" class="sb-seg-btn" data-sfp-tab="active" aria-pressed="false">Specs</button>` +
-    `<button type="button" class="sb-seg-btn" data-sfp-tab="modified" aria-pressed="false">Modified</button>` +
-    `</div>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-sfp-expand-toggle">Expand all</button>` +
-    `</search>` +
-    `<ul class="sb-sfp-tree"></ul>` +
-    `<p class="sb-sfp-empty" hidden>No folders match this filter.</p>` +
-    `<div class="sb-sfp-step-nav"><span></span><button type="button" class="sb-btn sb-sfp-next" data-sfp-goto="2">Next: Detection mode →</button></div>` +
-    `</div>` +
-    `<div class="sb-sfp-panel" data-sfp-panel="2" hidden>` +
-    `<div class="sb-sfp-panel-head"><h2>Step 2: Choose how specs are detected</h2><p>Keep Automatic detection on, or turn it off to pick example files or folders from your workspace.</p></div>` +
-    `<div class="sb-sfp-auto-card">` +
-    `<div class="sb-sfp-auto-copy"><strong>Automatic detection</strong><span>Detects specs from file names, headings, and folder names inside your included folders.</span></div>` +
-    `<button type="button" class="sb-sfp-switch" role="switch" aria-checked="true" aria-label="Automatic detection"><span class="sb-sfp-switch-thumb" aria-hidden="true"></span></button>` +
-    `</div>` +
-    `<p class="sb-sfp-auto-note">Automatic detection is on. Turn it off if your workspace uses custom filenames, custom fields, or folder-only parents.</p>` +
-    `<div class="sb-sfp-templates-wrap" hidden></div>` +
-    `<div class="sb-sfp-step-nav">` +
-    `<button type="button" class="sb-btn" data-sfp-goto="1">← Back to folders</button>` +
-    `<button type="button" class="sb-btn sb-sfp-next" data-sfp-goto="3">Next: Review &amp; save →</button>` +
-    `</div>` +
-    `</div>` +
-    `<div class="sb-sfp-panel" data-sfp-panel="3" hidden>` +
-    `<div class="sb-sfp-panel-head"><h2>Step 3: Review &amp; save</h2><p>Check the summary below and the Live spec preview on the right before saving.</p></div>` +
-    `<div class="sb-sfp-review"></div>` +
-    `<div class="sb-sfp-step-nav"><button type="button" class="sb-btn" data-sfp-goto="2">← Back to detection</button><span></span></div>` +
-    `</div>` +
+    `<div class="sb-sfp-main">` +
+    `<div class="sb-sfp-offer" role="group" aria-label="Dragged from the file list" hidden></div>` +
+    `<section class="sb-sfp-section">` +
+    `<h2 class="sb-sfp-section-title">1. Where are your specs?</h2>` +
+    `<div class="sb-sfp-scope-wrap"></div>` +
     `</section>` +
-    `<aside class="sb-sfp-preview" aria-label="Live spec preview">` +
-    `<div class="sb-sfp-preview-head"><h2 class="sb-sfp-preview-title">Live spec preview</h2><span class="sb-sfp-preview-status" role="status" aria-live="polite">Checking…</span></div>` +
+    `<fieldset class="sb-sfp-section">` +
+    `<legend class="sb-sfp-section-title">2. How to find them</legend>` +
+    `<div class="sb-sfp-modes">` +
+    mode('auto', 'Automatic', 'From the names and content of files and folders.') +
+    mode('examples', 'From my examples', 'You show one of each type. The rest is found by similarity.') +
+    `</div>` +
+    `<div class="sb-sfp-templates-wrap" hidden></div>` +
+    `</fieldset>` +
+    `<details class="sb-sfp-section sb-sfp-exceptions"></details>` +
+    `</div>` +
+    `<aside class="sb-sfp-preview" aria-label="Preview">` +
+    `<div class="sb-sfp-preview-head"><h2 class="sb-sfp-section-title">Preview</h2><span class="sb-sfp-preview-status" role="status">Checking…</span></div>` +
     `<div class="sb-sfp-preview-body"></div>` +
-    `<p class="sb-sfp-preview-note">Saves to local settings and <code>${SPEC_CONFIG_FILE}</code> at the workspace root so your team can share it. Your Markdown files are not modified.</p>` +
     `</aside>` +
     `</div>` +
     `<footer class="sb-sfp-footer">` +
-    `<div class="sb-sfp-footer-left"><span class="sb-sfp-rules-summary"></span><button type="button" class="sb-btn sb-btn-compact sb-sfp-reset-all" hidden>Reset all to Automatic</button></div>` +
-    `<div class="sb-sfp-footer-actions"><button type="button" class="sb-btn sb-sfp-cancel">Cancel</button><button type="submit" class="sb-btn sb-sfp-save">${escapeHtml(copy.primaryLabel)}</button></div>` +
+    `<p class="sb-sfp-footer-note">Saved in <code>${SPEC_CONFIG_FILE}</code> for your team. Your Markdown files do not change.</p>` +
+    `<div class="sb-sfp-footer-actions"><button type="button" class="sb-btn sb-sfp-reset-all" hidden>Reset to automatic</button><button type="button" class="sb-btn sb-sfp-cancel">Cancel</button><button type="submit" class="sb-btn primary sb-sfp-save">${escapeHtml(copy.primaryLabel)}</button></div>` +
     `</footer>` +
     `</form>`
   );
 }
 
-/** Mounts the Spec Folders 3-step wizard page into `container` (the main document area). */
+/** Mounts the Spec Folders page into `container` (the main document area). */
 export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPageRequest): SpecFoldersPageController {
   const doc = container.ownerDocument;
   const copy = pageHeading(req.mode);
   const change = req.mode === 'change';
-  const nodes = buildSpecFolderNodes(req.rows);
 
   const page = doc.createElement('div');
   page.className = 'sb-page sb-sfp';
-  page.innerHTML = buildWizardTemplate(copy, req.dir);
+  page.innerHTML = buildPageTemplate(copy);
   container.innerHTML = '';
   container.appendChild(page);
 
   const q = <T extends HTMLElement>(sel: string) => page.querySelector(sel) as T;
   const formEl = q<HTMLFormElement>('.sb-sfp-form');
-  const filterEl = q<HTMLInputElement>('.sb-sfp-filter');
-  const filterClearEl = q<HTMLButtonElement>('.sb-sfp-filter-clear');
-  const tabBtns = Array.from(page.querySelectorAll<HTMLButtonElement>('[data-sfp-tab]'));
-  const stepBtns = Array.from(page.querySelectorAll<HTMLButtonElement>('[data-sfp-step]'));
-  const panels = Array.from(page.querySelectorAll<HTMLElement>('[data-sfp-panel]'));
-  const gotoBtns = Array.from(page.querySelectorAll<HTMLButtonElement>('[data-sfp-goto]'));
-  const expandToggleEl = q<HTMLButtonElement>('.sb-sfp-expand-toggle');
-  const treeEl = q<HTMLUListElement>('.sb-sfp-tree');
-  const emptyEl = q<HTMLParagraphElement>('.sb-sfp-empty');
-  const autoSwitchEl = q<HTMLButtonElement>('.sb-sfp-switch');
-  const autoNoteEl = q<HTMLElement>('.sb-sfp-auto-note');
+  const autoRadioEl = q<HTMLInputElement>('.sb-sfp-mode-auto');
+  const examplesRadioEl = q<HTMLInputElement>('.sb-sfp-mode-examples');
+  const exceptionsEl = q<HTMLDetailsElement>('.sb-sfp-exceptions');
+  const offerEl = q<HTMLElement>('.sb-sfp-offer');
   const templatesWrapEl = q<HTMLElement>('.sb-sfp-templates-wrap');
-  const reviewEl = q<HTMLElement>('.sb-sfp-review');
   const previewStatusEl = q<HTMLElement>('.sb-sfp-preview-status');
   const previewBodyEl = q<HTMLElement>('.sb-sfp-preview-body');
-  const rulesSummaryEl = q<HTMLElement>('.sb-sfp-rules-summary');
   const resetAllEl = q<HTMLButtonElement>('.sb-sfp-reset-all');
   const cancelBtn = q<HTMLButtonElement>('.sb-sfp-cancel');
   const saveBtn = q<HTMLButtonElement>('.sb-sfp-save');
 
-  const open = new Set<SpecFolderNode>();
-  for (const node of nodes) {
-    if (nodes.length >= AUTO_COLLAPSE_FROM && !node.row?.guess && !node.row?.saved) continue;
-    for (let up = node.above; up; up = up.above) open.add(up);
-  }
-
-  let step: WizardStep = 1;
-  let filterMode: FilterMode = 'all';
+  let dir = req.dir;
   let autoDetect = req.initialAutoDetect !== false;
-  let templates: Partial<Record<SpecLevel, SpecTemplateRule>> = { ...(req.initialTemplates ?? {}) };
+  let templates: SpecTemplates = { ...(req.initialTemplates ?? {}) };
   let parentRules: LearnedParentRule[] = [...(req.initialParentRules ?? [])];
   let destroyed = false;
   let submitting = false;
@@ -409,254 +220,53 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingPreview: Promise<void> = Promise.resolve();
 
-  const entries = nodes.map((node, index) => {
-    const li = doc.createElement('li');
-    li.className = node.row ? 'sb-sfp-row' : 'sb-sfp-row is-group';
-    li.style.paddingInlineStart = `calc(${node.depth} * var(--space-16) + var(--space-8))`;
-
-    const arrow = node.below.length > 0 ? doc.createElement('button') : null;
-    if (arrow) {
-      arrow.type = 'button';
-      arrow.className = 'sb-sfp-arrow';
-      arrow.setAttribute('aria-label', `Toggle subfolders in ${node.path}`);
-      arrow.addEventListener('click', () => {
-        if (!open.delete(node)) open.add(node);
-        syncRows();
-      });
-      li.appendChild(arrow);
-    } else {
-      const spacer = doc.createElement('span');
-      spacer.className = 'sb-sfp-arrow';
-      spacer.setAttribute('aria-hidden', 'true');
-      li.appendChild(spacer);
-    }
-
-    const icon = doc.createElement('span');
-    icon.className = 'sb-sfp-folder-icon';
-    icon.setAttribute('aria-hidden', 'true');
-    icon.innerHTML = iconSvg(node.path === '' ? 'file' : 'folder', 14);
-    li.appendChild(icon);
-
-    const info = doc.createElement('div');
-    info.className = 'sb-sfp-info';
-    info.id = `sb-sfp-info-${index}`;
-    const nameEl = doc.createElement('div');
-    nameEl.className = 'sb-sfp-name sb-truncate';
-    nameEl.textContent = node.name;
-    nameEl.title = node.path || TOP_FILES_LABEL;
-    const metaEl = doc.createElement('div');
-    metaEl.className = 'sb-sfp-meta sb-truncate';
-    if (node.row) {
-      const fileCount = `${node.row.files} ${node.row.files === 1 ? 'file' : 'files'}`;
-      const examples = node.row.examples.length ? ` · ${node.row.examples.join(', ')}` : '';
-      metaEl.textContent = `${fileCount}${examples}`;
-      metaEl.title = [node.path, ...node.row.examples].filter(Boolean).join('\n');
-    } else {
-      metaEl.textContent = 'Folder group (applies Ignore to all subfolders)';
-      metaEl.title = node.path;
-    }
-    const inheritedTag = doc.createElement('span');
-    inheritedTag.className = 'sb-sfp-inherited';
-    inheritedTag.hidden = true;
-    info.append(nameEl, metaEl, inheritedTag);
-    li.appendChild(info);
-
-    const controls = doc.createElement('div');
-    controls.className = 'sb-sfp-row-controls';
-    const select = doc.createElement('select');
-    select.className = 'sb-select sb-sfp-select';
-    select.setAttribute('aria-label', `Spec folder rule for ${node.path || TOP_FILES_LABEL}`);
-    select.setAttribute('aria-describedby', info.id);
-    for (const opt of buildSelectOptions(doc, node)) select.appendChild(opt);
-    select.value = initialFolderChoice(node, req.mode);
-    const resetBtn = doc.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'sb-icon-btn is-sm sb-sfp-row-reset';
-    resetBtn.title = 'Reset to Automatic';
-    resetBtn.setAttribute('aria-label', `Reset ${node.path || TOP_FILES_LABEL} to Automatic`);
-    resetBtn.innerHTML = iconSvg('close', 12);
-    resetBtn.hidden = select.value === 'auto';
-    resetBtn.addEventListener('click', () => {
-      select.value = 'auto';
-      onDraftChange(DEBOUNCE_MS);
-      select.focus();
-    });
-    controls.append(select, resetBtn);
-    li.appendChild(controls);
-    treeEl.appendChild(li);
-
-    select.addEventListener('change', () => onDraftChange(DEBOUNCE_MS));
-    return { node, li, arrow, select, resetBtn, inheritedTag };
-  });
-
-  const entryByPath = new Map(entries.map((entry) => [entry.node.path, entry]));
-  const valueOf = (path: string): LevelChoice => (entryByPath.get(path)?.select.value as LevelChoice) ?? 'auto';
-
-  const currentChoices = (): LevelChoices =>
-    Object.fromEntries(entries.map(({ node, select }) => [node.path, select.value as LevelChoice]));
-
   const currentDraft = (): SpecFoldersDraft => ({
-    choices: currentChoices(),
+    dir,
+    choices: tree.choices(),
     autoDetect,
     templates: autoDetect ? {} : { ...templates },
     parentRules: autoDetect ? [] : [...parentRules],
   });
 
-  const countCustomRules = (): number =>
-    entries.filter(({ select }) => select.value !== 'auto').length +
-    (autoDetect ? 0 : Object.keys(templates).length);
+  const allOptions = (): readonly ExampleOption[] => req.pickOptions?.() ?? [];
 
-  const allIgnored = (): boolean => {
-    const fileEntries = entries.filter(({ node }) => node.row !== null);
-    return (
-      fileEntries.length > 0 &&
-      fileEntries.every(({ node, select }) => select.value === 'ignore' || findIgnoredAncestor(node, valueOf) !== null)
-    );
-  };
+  const tree = mountSpecFolderTree(exceptionsEl, {
+    mode: req.mode,
+    autoDetect,
+    // The guesses come from the saved specs. Those that examples found say nothing about Automatic.
+    hasGuesses: autoDetect,
+    onChange: () => onDraftChange(DEBOUNCE_MS),
+  });
+  // This page then opened to ask about these folders.
+  exceptionsEl.open = req.mode === 'ask';
+
+  const scope = mountSpecScopeStep(q<HTMLElement>('.sb-sfp-scope-wrap'), {
+    dir,
+    folders: () => allOptions().filter(({ kind }) => kind === 'folder'),
+    unreadFolders: () => req.unreadFolders?.() ?? 0,
+    onPick(next) {
+      dir = next;
+      slotsCtrl.closePicker();
+      tree.setRows(req.rows(dir));
+      onDraftChange(0);
+    },
+  });
 
   const slotsCtrl = mountSpecTemplateSlots(templatesWrapEl, {
-    options: req.pickOptions ?? [],
-    parsedFiles: req.parsedFiles ?? [],
+    options: () => (dir ? allOptions().filter(({ path }) => path.startsWith(`${dir}/`)) : allOptions()),
+    base: () => dir,
+    unreadFolders: req.unreadFolders,
+    readFiles: async () => (await req.readFiles?.()) ?? [],
     openFilePath: req.openFilePath,
     initialTemplates: templates,
     initialParentRules: parentRules,
     onChange(nextTemplates, nextParents) {
       templates = nextTemplates;
       parentRules = nextParents;
+      if (destroyed) return;
       onDraftChange(DEBOUNCE_MS);
     },
   });
-
-  function syncStep(): void {
-    for (const btn of stepBtns) {
-      const s = Number(btn.dataset.sfpStep) as WizardStep;
-      btn.setAttribute('aria-current', s === step ? 'step' : 'false');
-      btn.classList.toggle('is-done', s < step);
-    }
-    for (const panel of panels) {
-      panel.hidden = Number(panel.dataset.sfpPanel) !== step;
-    }
-    if (step === 3) renderReview();
-  }
-
-  function syncAutoMode(): void {
-    autoSwitchEl.setAttribute('aria-checked', String(autoDetect));
-    autoNoteEl.hidden = !autoDetect;
-    templatesWrapEl.hidden = autoDetect;
-  }
-
-  function renderReview(): void {
-    const ignoredCount = entries.filter(({ select }) => select.value === 'ignore').length;
-    const assignedCount = entries.filter(({ select }) => select.value !== 'auto' && select.value !== 'ignore').length;
-    const pickedTemplates = SPEC_LEVELS.flatMap((lvl) => (templates[lvl] ? [{ lvl, rule: templates[lvl]! }] : []));
-    const parentHtml =
-      !autoDetect && parentRules.length > 0
-        ? `<ul>${parentRules.map((r) => `<li>${escapeHtml(r.summary)}</li>`).join('')}</ul>`
-        : `<p class="sb-sfp-review-muted">${autoDetect ? 'Using built-in parent-child detection.' : 'No parent-child link inferred yet (pick two related levels in Step 2, or built-in linking will be used).'}</p>`;
-    const templateHtml =
-      !autoDetect && pickedTemplates.length > 0
-        ? `<ul>${pickedTemplates.map(({ lvl, rule }) => `<li><strong>${LEVEL_SINGULAR[lvl]}:</strong> ${escapeHtml(rule.examplePath)} — ${escapeHtml(rule.summary)}</li>`).join('')}</ul>`
-        : `<p class="sb-sfp-review-muted">${autoDetect ? 'Automatic detection is enabled.' : 'No example files or folders picked yet.'}</p>`;
-
-    reviewEl.innerHTML =
-      `<div class="sb-sfp-review-card">` +
-      `<h3>Folders</h3>` +
-      `<p>${ignoredCount} ignored · ${assignedCount} manual folder ${assignedCount === 1 ? 'override' : 'overrides'}</p>` +
-      `<h3>Detection mode</h3>` +
-      `<p>${autoDetect ? 'Automatic detection (On)' : 'Custom example templates (Automatic Off)'}</p>` +
-      templateHtml +
-      `<h3>Parent-child relationships</h3>` +
-      parentHtml +
-      `<h3>Config file</h3>` +
-      `<p>Saves to local settings and <code>${SPEC_CONFIG_FILE}</code> at the workspace root so teammates share this setup.</p>` +
-      `</div>`;
-  }
-
-  function syncRows(): void {
-    const query = filterEl.value.trim().toLowerCase();
-    filterClearEl.hidden = !query;
-    const customFolders = entries.filter(({ select }) => select.value !== 'auto').length;
-    const activeCount = entries.filter(({ node, select }) => Boolean(node.row?.guess) || select.value !== 'auto').length;
-    const labels: Record<FilterMode, string> = {
-      all: `All (${entries.length})`,
-      active: `Specs (${activeCount})`,
-      modified: `Modified (${customFolders})`,
-    };
-    for (const btn of tabBtns) {
-      const m = btn.dataset.sfpTab as FilterMode;
-      btn.textContent = labels[m];
-      btn.setAttribute('aria-pressed', String(m === filterMode));
-    }
-
-    const matched = new Set<SpecFolderNode>();
-    const filtering = query !== '' || filterMode !== 'all';
-    if (filtering) {
-      for (const { node, select } of entries) {
-        const label = (node.path || TOP_FILES_LABEL).toLowerCase();
-        const textOk = !query || label.includes(query);
-        const tabOk =
-          filterMode === 'all' ||
-          (filterMode === 'modified' && select.value !== 'auto') ||
-          (filterMode === 'active' && (Boolean(node.row?.guess) || select.value !== 'auto'));
-        if (!textOk || !tabOk) continue;
-        for (let up: SpecFolderNode | null = node; up; up = up.above) matched.add(up);
-      }
-    }
-
-    const isAncestorOpen = (node: SpecFolderNode): boolean =>
-      !node.above || (open.has(node.above) && isAncestorOpen(node.above));
-
-    let visibleCount = 0;
-    const expandable = entries.filter(({ arrow }) => arrow !== null);
-    const allExpanded = expandable.length > 0 && expandable.every(({ node }) => open.has(node));
-    expandToggleEl.hidden = expandable.length === 0;
-    expandToggleEl.textContent = allExpanded ? 'Collapse all' : 'Expand all';
-
-    for (const { node, li, arrow, select, resetBtn, inheritedTag } of entries) {
-      const ignoredBy = findIgnoredAncestor(node, valueOf);
-      const isCustom = select.value !== 'auto';
-      li.classList.toggle('is-custom', isCustom && !ignoredBy);
-      li.classList.toggle('is-ignored', select.value === 'ignore');
-      li.classList.toggle('is-inherited-ignore', Boolean(ignoredBy));
-      select.disabled = Boolean(ignoredBy);
-      resetBtn.hidden = !isCustom || Boolean(ignoredBy);
-      if (ignoredBy) {
-        inheritedTag.textContent = `Ignored by ${ignoredBy.name}`;
-        inheritedTag.hidden = false;
-      } else {
-        inheritedTag.textContent = '';
-        inheritedTag.hidden = true;
-      }
-
-      const show = filtering ? matched.has(node) : isAncestorOpen(node);
-      li.hidden = !show;
-      if (show) visibleCount++;
-      if (arrow) {
-        const expanded = filtering ? node.below.some((child) => matched.has(child)) : open.has(node);
-        arrow.disabled = filtering;
-        arrow.setAttribute('aria-expanded', String(expanded));
-        arrow.innerHTML = iconSvg(expanded ? 'chevron-down' : 'chevron-right', 14);
-      }
-    }
-
-    emptyEl.hidden = visibleCount > 0 || entries.length === 0;
-    if (entries.length === 0) {
-      emptyEl.textContent = 'No Markdown folders found in this workspace.';
-      emptyEl.hidden = false;
-    } else if (visibleCount === 0) {
-      emptyEl.textContent =
-        filterMode === 'modified' && customFolders === 0
-          ? 'No custom folder rules yet. All folders use Automatic.'
-          : 'No folders match this filter.';
-    }
-
-    const totalCustom = countCustomRules();
-    rulesSummaryEl.textContent =
-      totalCustom === 0 && autoDetect
-        ? 'All folders use Automatic detection'
-        : `${totalCustom} custom ${totalCustom === 1 ? 'rule' : 'rules'}${autoDetect ? '' : ' · Custom templates'}`;
-    resetAllEl.hidden = totalCustom === 0 && autoDetect;
-  }
 
   const setBlocked = (blocked: boolean): void => saveBtn.setAttribute('aria-disabled', String(blocked));
 
@@ -671,72 +281,48 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
     }
     if (mine !== seq || destroyed) return;
     foundCount = items?.length ?? 0;
-    const ignored = allIgnored();
-    const allAuto = entries.every(({ select }) => select.value === 'auto') && autoDetect;
+    const ignored = tree.allIgnored();
+    slotsCtrl.setCounts(items && Object.fromEntries(summarizeSpecCounts(items).map(({ level, count }) => [level, count])));
     previewStatusEl.textContent = !items
       ? 'Preview unavailable'
       : items.length === 0
         ? '0 specs'
         : `${items.length} ${items.length === 1 ? 'spec' : 'specs'}`;
-    renderPreviewBody(previewBodyEl, items, ignored, allAuto, autoDetect, req.mode);
+    renderPreviewBody(previewBodyEl, items, emptyPreviewText(ignored, tree.allAuto(), autoDetect, Object.keys(templates).length > 0));
     setBlocked(Boolean(items) && foundCount === 0 && !ignored && !change);
   }
 
   function onDraftChange(wait: number): void {
     seq++;
     if (timer) clearTimeout(timer);
-    syncRows();
-    syncAutoMode();
-    if (step === 3) renderReview();
-    if (!change) saveBtn.textContent = allIgnored() ? 'Save' : copy.primaryLabel;
+    resetAllEl.hidden = autoDetect && tree.allAuto();
+    if (!change) saveBtn.textContent = tree.allIgnored() ? 'Save' : copy.primaryLabel;
     previewStatusEl.textContent = 'Updating…';
     timer = setTimeout(() => {
       pendingPreview = runPreview();
     }, wait);
   }
 
-  for (const btn of stepBtns) {
-    btn.addEventListener('click', () => {
-      step = Number(btn.dataset.sfpStep) as WizardStep;
-      syncStep();
-      page.scrollIntoView?.({ block: 'start' });
-    });
+  function syncMode(): void {
+    autoRadioEl.checked = autoDetect;
+    examplesRadioEl.checked = !autoDetect;
+    templatesWrapEl.hidden = autoDetect;
   }
-  for (const btn of gotoBtns) {
-    btn.addEventListener('click', () => {
-      step = Number(btn.dataset.sfpGoto) as WizardStep;
-      syncStep();
-      page.scrollIntoView?.({ block: 'start' });
-    });
-  }
-  autoSwitchEl.addEventListener('click', () => {
-    autoDetect = !autoDetect;
+
+  const setMode = (auto: boolean): void => {
+    autoDetect = auto;
+    syncMode();
+    tree.setAutoDetect(auto);
     onDraftChange(0);
-  });
-  filterEl.addEventListener('input', () => syncRows());
-  filterClearEl.addEventListener('click', () => {
-    filterEl.value = '';
-    syncRows();
-    filterEl.focus();
-  });
-  for (const btn of tabBtns) {
-    btn.addEventListener('click', () => {
-      filterMode = btn.dataset.sfpTab as FilterMode;
-      syncRows();
-    });
-  }
-  expandToggleEl.addEventListener('click', () => {
-    const expandable = entries.filter(({ arrow }) => arrow !== null);
-    const allExpanded = expandable.every(({ node }) => open.has(node));
-    open.clear();
-    if (!allExpanded) expandable.forEach(({ node }) => open.add(node));
-    syncRows();
-  });
+  };
+  autoRadioEl.addEventListener('change', () => setMode(true));
+  examplesRadioEl.addEventListener('change', () => setMode(false));
   resetAllEl.addEventListener('click', () => {
-    for (const { select } of entries) select.value = 'auto';
-    autoDetect = true;
-    slotsCtrl.clearAll();
-    onDraftChange(0);
+    tree.reset();
+    templates = {};
+    parentRules = [];
+    slotsCtrl.clear();
+    setMode(true);
   });
   cancelBtn.addEventListener('click', () => {
     if (!submitting) req.onCancel();
@@ -748,6 +334,7 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
       submitting = true;
       saveBtn.disabled = true;
       try {
+        await slotsCtrl.settled();
         for (let mine = -1; mine !== seq && !destroyed; ) {
           mine = seq;
           if (timer) {
@@ -765,13 +352,29 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
     })();
   });
 
-  syncStep();
-  syncAutoMode();
-  syncRows();
+  syncMode();
+  tree.setRows(req.rows(dir));
   setBlocked(!change);
   onDraftChange(0);
 
   return {
+    filesChanged() {
+      // The first preview is not a change of the user.
+      if (seq <= 1 && !submitting && !slotsCtrl.isPicking() && !scope.isPicking() && !tree.isFiltering() && offerEl.hidden) return false;
+      slotsCtrl.filesChanged();
+      scope.filesChanged();
+      if (!submitting) onDraftChange(DEBOUNCE_MS);
+      return true;
+    },
+    offer(path) {
+      const option = findDroppedOption(path, allOptions());
+      if (!option) return;
+      showSpecOffer(offerEl, option, LEVEL_SINGULAR, (level) => {
+        if (level === null) return scope.pick(option.path);
+        if (autoDetect) setMode(false);
+        void slotsCtrl.assign(level, option);
+      });
+    },
     destroy() {
       destroyed = true;
       if (timer) clearTimeout(timer);
