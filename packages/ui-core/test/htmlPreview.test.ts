@@ -282,10 +282,10 @@ test('mountHtmlPage: inline source toggle and external mode', () => {
   const { container, iframe, calls } = setup();
   const btn = container.find((e) => e.getAttribute('aria-label') === 'View source')!;
   const src = container.find((e) => e.className === 'sb-html-page-source')!;
-  assert.equal(src.innerHTML, '<pre>24</pre>');
   btn.fire('click');
   assert.equal(iframe.hidden, true);
   assert.equal(src.hidden, false);
+  assert.equal(src.innerHTML, '<pre>24</pre>');
   assert.equal(btn.textContent, 'Preview');
   btn.fire('click');
   assert.equal(iframe.hidden, false);
@@ -295,6 +295,28 @@ test('mountHtmlPage: inline source toggle and external mode', () => {
   const ext = setup({ sourceMode: 'external', openInTextEditorLabel: 'Open in text editor' });
   ext.container.find((e) => e.getAttribute('aria-label') === 'Open in text editor')!.fire('click');
   assert.equal(ext.calls.ed, 1);
+});
+
+test('mountHtmlPage: highlights the source only while it shows', async () => {
+  const highlighted: string[] = [];
+  const { handle, container } = setup({
+    renderSourceHtml: (text: string) => {
+      highlighted.push(text);
+      return text;
+    },
+  });
+  const toggle = container.find((e) => e.getAttribute('aria-label') === 'View source')!;
+  await handle.updateContent('<p>two</p>');
+  assert.deepEqual(highlighted, []);
+  toggle.fire('click');
+  assert.deepEqual(highlighted, ['<p>two</p>']);
+  await handle.updateContent('<p>three</p>');
+  assert.deepEqual(highlighted, ['<p>two</p>', '<p>three</p>']);
+  toggle.fire('click');
+  await handle.updateContent('<p>four</p>');
+  assert.equal(highlighted.length, 2);
+  toggle.fire('click');
+  assert.equal(highlighted[2], '<p>four</p>');
 });
 
 test('mountHtmlPage: updateContent re-renders and embeds assets', async () => {
