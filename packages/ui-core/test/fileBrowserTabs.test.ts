@@ -1769,6 +1769,19 @@ const specTexts = {
   'pay/b.epic.md': '---\nid: EP-2\n---\n# Pay\n',
 };
 
+test('a saved setting that has nothing to do with specs does not draw the file list again', async () => {
+  const h = specsBrowser(specFiles, specTexts, {});
+  await h.browser.reload();
+  await settle();
+  const rows = () => h.root.querySelector('.sb-tree-inner');
+  const before = rows();
+  assert.ok(before);
+  h.browser.setSpecState!({ ...h.state() });
+  assert.equal(rows(), before);
+  h.browser.setSpecState!({ ...h.state(), specFolders: { roots: ['cart'] } });
+  assert.notEqual(rows(), before);
+});
+
 test('specs show while files change all the time, also a spec that changes during its read', async () => {
   const reads: (() => void)[] = [];
   const h = specsBrowser(specFiles, specTexts, {

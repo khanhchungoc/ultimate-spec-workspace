@@ -5,6 +5,7 @@ import {
 } from '../markdown/linkSlicer.ts';
 import { wantsNewTab } from './contextMenu.ts';
 import { iconSvg } from './icons.ts';
+import { isMotionEnabled } from './motion.ts';
 import { escapeHtml, isSafeLocalFileUrl, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
@@ -314,8 +315,7 @@ export function createLinkActionController(
     if (closing) {
       closing.classList?.remove?.('is-open');
       const win = doc.defaultView;
-      const reducedMotion = win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-      const canAnimate = !immediate && !reducedMotion && typeof win?.getComputedStyle === 'function';
+      const canAnimate = !immediate && isMotionEnabled() && typeof win?.getComputedStyle === 'function';
       if (!canAnimate) {
         closing.remove();
       } else {

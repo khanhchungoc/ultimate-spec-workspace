@@ -4204,6 +4204,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     setSpecState(state) {
       const choices = (v: FileBrowserSpecState) => JSON.stringify([v.specFolders, v.specStatuses]);
       const same = choices(state) === choices(specState);
+      // Any saved setting comes back here. A redraw would cut off the motion of a folder that opens or closes.
+      if (same && state.specsOpen === specState.specsOpen && state.specsHeight === specState.specsHeight) return;
       const statusesChanged = JSON.stringify(state.specStatuses) !== JSON.stringify(specState.specStatuses);
       specState = state;
       if (!specSection) return;

@@ -5,7 +5,7 @@ import {
 } from '../markdown/comments.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
-import { pulseElement } from './motion.ts';
+import { highlightElement, isMotionEnabled, jumpBehavior } from './motion.ts';
 
 const IGNORE_TEXT_SELECTOR =
   '.sb-block-gutter, .sb-collapse-btn, .sb-comment-body-badge, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu';
@@ -1113,12 +1113,9 @@ export function createCommentsController(
       scrollContainer.clientHeight
     );
     if (nextScrollTop !== null) {
-      const reducedMotion =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       scrollContainer.scrollTo({
         top: nextScrollTop,
-        behavior: reducedMotion ? 'auto' : 'smooth',
+        behavior: isMotionEnabled() ? 'smooth' : 'auto',
       });
     }
   };
@@ -1134,8 +1131,8 @@ export function createCommentsController(
         `.sb-comment-card[data-comment-id="${CSS.escape(commentId)}"]`
       ) as HTMLElement | null;
       if (!card) return;
-      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      pulseElement(card);
+      card.scrollIntoView({ behavior: jumpBehavior(card), block: 'nearest' });
+      highlightElement(card);
       setHoveredComment(commentId);
     });
   };
