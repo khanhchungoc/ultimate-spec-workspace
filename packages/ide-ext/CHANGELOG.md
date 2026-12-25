@@ -6,6 +6,7 @@
 - Menus, the selection bar, the link box, the find bar, the notes panel and the full-screen table now ease in when they open. They still close at once.
 - Spec board: the stories and files inside a card now slide open and closed.
 - The page behind the sheet at the bottom now gets dark and light again gradually, and the sheet stays solid while it slides.
+- If you open the sheet at the bottom again while the old one still slides away, screen readers and the keyboard now find only the new sheet.
 - Jumps in a long document no longer scroll for more than a second: a far target shows at once, and a tint marks it. Before, the mark was over before the target was on the screen.
 - Web app: a folder in the file list now also closes smoothly, and the list is no longer drawn twice.
 - Short messages such as "Saved" slide in and fade out.

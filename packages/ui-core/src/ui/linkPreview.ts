@@ -314,6 +314,9 @@ export function createLinkActionController(
     setModalScrollLock(false);
     if (closing) {
       closing.classList?.remove?.('is-open');
+      // Until it is removed, only the eye may find it: a new sheet can open during the motion.
+      closing.inert = true;
+      closing.setAttribute('aria-hidden', 'true'); // Playwright does not read `inert`.
       const win = doc.defaultView;
       const canAnimate = !immediate && isMotionEnabled() && typeof win?.getComputedStyle === 'function';
       if (!canAnimate) {
