@@ -601,7 +601,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let drillBreadcrumbsExpanded = false;
   let drillCrumbsBuild: ((tail: number | null, peekFirst?: boolean) => string) | null = null;
   let drillSegmentCount = 0;
-  /** Keeps row 1 ancestors on one line with the root folder always shown before "…". */
+  /**
+   * Keeps row 1 ancestors on one line with the root folder always shown before "…".
+   * `is-fitted` then shortens long names instead of wrapping; `is-expanded` wraps the full path.
+   */
   function fitCrumbsIn(
     container: HTMLElement,
     build: ((tail: number | null, peekFirst?: boolean) => string) | null,
@@ -610,7 +613,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   ) {
     const crumbsEl = container.querySelector<HTMLElement>('.sb-fb-drill-ancestors');
     const first = crumbsEl?.firstElementChild as HTMLElement | null | undefined;
-    if (!crumbsEl || !build || expanded || middleAncestorCount < 2) return;
+    if (!crumbsEl || !build) return;
+    crumbsEl.classList.toggle('is-expanded', expanded);
+    crumbsEl.classList.remove('is-fitted'); // measure with wrapping on
+    if (expanded) return;
+    if (middleAncestorCount < 2) {
+      crumbsEl.classList.add('is-fitted');
+      return;
+    }
     const lineH = first?.offsetHeight;
     if (typeof crumbsEl.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
     const tail = pickCrumbTail(middleAncestorCount, (t) => {
@@ -619,9 +629,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     });
     if (tail !== null && tail < middleAncestorCount) {
       crumbsEl.innerHTML = build(tail + 1, true);
-      if (crumbsEl.scrollHeight <= lineH + 2) return;
+      if (crumbsEl.scrollHeight <= lineH + 2) {
+        crumbsEl.classList.add('is-fitted');
+        return;
+      }
     }
     crumbsEl.innerHTML = build(tail);
+    crumbsEl.classList.add('is-fitted');
   }
   function fitDrillCrumbs() {
     fitCrumbsIn(treeEl, drillCrumbsBuild, drillBreadcrumbsExpanded, drillSegmentCount);

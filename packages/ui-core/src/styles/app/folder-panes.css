@@ -194,6 +194,33 @@
   max-width: 96px;
 }
 
+/* One line: long names shorten, "…" keeps its width. */
+.sb-fb-drill-ancestors.is-fitted {
+  flex-wrap: nowrap;
+}
+
+.sb-fb-drill-ancestors .sb-fb-drill-ellipsis {
+  flex-shrink: 0;
+}
+
+/* Full path: it flows on from Home and uses the whole width on each line. */
+.sb-fb-drill-row:has(> .sb-fb-drill-ancestors.is-expanded) {
+  flex-wrap: wrap;
+}
+
+.sb-fb-drill-ancestors.is-expanded {
+  display: contents;
+}
+
+.sb-fb-drill-ancestors.is-expanded .sb-fb-drill-crumb {
+  max-width: 100%;
+}
+
+/* Below the top folder, Home is only its icon, so that the folder names get the room. */
+.sb-fb-drill-bar.is-two-row .sb-fb-drill-home-label {
+  display: none;
+}
+
 /* A narrow list keeps the room for the folders: the icon and its tooltip stay. */
 @container (max-width: 240px) {
   .sb-fb-drill-home:not(.is-current) .sb-fb-drill-home-label {
