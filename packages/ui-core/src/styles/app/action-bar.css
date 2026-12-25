@@ -606,10 +606,6 @@
   .sb-col-handle-btn::before {
     inset: -11px -10px;
   }
-
-  .sb-diagram-resize-handle {
-    height: 18px;
-  }
 }
 
 @media (forced-colors: active) {

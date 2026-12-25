@@ -44,7 +44,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Bookmarks, Home | `core/bookmarks.ts`, `core/ui/bookmarksPane.ts`, `homePage.ts`, `storyMap.ts` |
 | Spec board | `core/ui/specBoardView.ts` (`createSpecBoard`: reads the specs, opens the board), `boardPage.ts`, `specColumns.ts`, `core/specView.ts`; Specs section of the file list: `core/ui/specSection.ts` |
 | Framework detection (Spec Kit, BMAD, ...) | `core/specFrameworks.ts` (`FRAMEWORKS` table), `specBoard.ts` (`detectSpecs`), `specFile.ts`, `specBmad.ts`, `specSidecars.ts` |
-| Diagrams, wireframes | `core/diagrams/diagramRouter.ts`, `diagramInteraction.ts`, `ultimateDiagram/renderer.ts`, `core/markdown/asciiWireframe.ts` |
+| Diagrams, wireframes | `core/diagrams/diagramRouter.ts`, `diagramInteraction.ts` (click, resize grip), `diagramEmbed.ts` (Edit, Fit, size and look of a diagram in the page), `ultimateDiagram/renderer.ts`, `core/markdown/asciiWireframe.ts` |
 | HTML preview | `core/diagrams/htmlPreview.ts`, `core/diagrams/pageAssets.ts` (local files of a page), `packages/web/public/preview-frame.html` |
 | File previews (PDF, Office, image, text) | `core/previews/previewRouter.ts`, `previewTypes.ts`; text and code: `core/ui/codeFileView.ts` |
 | Export and import HTML | `core/ui/htmlExchange.ts` (`createHtmlExchange`), `core/export/htmlExporter.ts`, `exportViewerScript.ts`, `htmlCommentImport.ts` |

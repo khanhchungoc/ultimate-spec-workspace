@@ -344,7 +344,12 @@ img.sb-review-noted,
   }
 }
 
+/* The strip keeps its space, so that the page does not move when Citation Mode starts. */
 .sb-root.sb-review-mode .sb-diagram-resize-handle {
+  visibility: hidden;
+}
+
+.sb-root.sb-review-mode .sb-diagram-edit-btn {
   display: none;
 }
 

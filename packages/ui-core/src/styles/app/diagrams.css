@@ -26,7 +26,6 @@
 }
 
 .sb-diagram-lazy-placeholder {
-  min-height: 400px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -429,51 +428,62 @@
   min-height: 100%;
 }
 
+/* Resize strip: a row of its own below the diagram, so that its grip is always in view and covers nothing. */
+.sb-diagram-card:has(> .sb-diagram-resize-handle):not(.sb-diagram-fullscreen) {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-diagram-card:has(> .sb-diagram-resize-handle):not(.sb-diagram-fullscreen) > :is(iframe, .sb-diagram-viewport) {
+  flex: none;
+}
+
 .sb-diagram-resize-handle {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 10px;
-  cursor: ns-resize;
-  z-index: 15;
+  order: 1;
+  flex: none;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--sb-muted);
+  cursor: ns-resize;
   touch-action: none;
 }
 
 .sb-diagram-resize-handle::after {
   content: "";
-  width: 36px;
-  height: 3px;
-  border-radius: var(--radius-pill, 999px);
-  background: var(--sb-border, rgba(128, 128, 128, 0.4));
-  opacity: 0;
-  transition: opacity var(--dur-fast, 120ms) var(--curve-out, ease),
-              background var(--dur-fast, 120ms) var(--curve-out, ease);
+  box-sizing: border-box;
+  width: 56px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  /* Two grip lines */
+  background:
+    linear-gradient(currentColor, currentColor) center 3px / 20px 1px no-repeat,
+    linear-gradient(currentColor, currentColor) center calc(100% - 3px) / 20px 1px no-repeat,
+    var(--sb-surface);
+  transition: background-color var(--dur-fast) var(--curve-out);
 }
 
-.sb-diagram-card:hover .sb-diagram-resize-handle::after {
-  opacity: 1;
-}
-
-.sb-diagram-resize-handle:hover::after,
-.sb-diagram-resize-handle:focus-visible::after,
-.sb-diagram-card.is-resizing .sb-diagram-resize-handle::after {
-  opacity: 1;
-  background: var(--sb-accent, #3b82f6);
+.sb-diagram-resize-handle:hover,
+.sb-diagram-resize-handle:focus-visible,
+.sb-diagram-card.is-resizing .sb-diagram-resize-handle {
+  color: var(--sb-accent);
 }
 
 .sb-diagram-resize-handle:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -2px;
+  outline: none;
 }
 
-@media (hover: none) {
-  .sb-diagram-resize-handle::after {
-    opacity: 1;
-  }
+.sb-diagram-resize-handle:focus-visible::after {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+}
+
+/* The full-screen button shares the strip, so it no longer covers the diagram. */
+.sb-diagram-card:not(.sb-diagram-fullscreen):has(> .sb-diagram-resize-handle) > .sb-diagram-fullscreen-btn {
+  bottom: 2px;
+  height: 24px;
 }
 
 .sb-diagram-card.is-resizing iframe,
@@ -484,4 +494,93 @@
 
 .sb-diagram-fullscreen .sb-diagram-resize-handle {
   display: none;
+}
+
+/* Embed view (diagramEmbed.ts): the drawing is part of the page. No frame around it, and the controls wait in the resize strip. */
+.sb-diagram-card.sb-diagram-embed {
+  container-type: inline-size;
+  border: 0;
+  border-radius: 0;
+}
+
+.sb-diagram-card.sb-diagram-embed iframe.sb-diagram-ultimate-iframe {
+  border-radius: 0;
+  max-height: none;
+}
+
+.sb-diagram-embed > .sb-diagram-floating-toolbar {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-diagram-embed:is(:hover, :focus-within, .is-diagram-active, .sb-diagram-fullscreen) > .sb-diagram-floating-toolbar {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sb-diagram-embed > .sb-diagram-floating-toolbar {
+    opacity: 1;
+  }
+}
+
+.sb-diagram-embed .sb-diagram-fullscreen-btn {
+  position: static;
+  height: 24px;
+  background: transparent;
+  border: 0;
+  opacity: 1;
+}
+
+.sb-diagram-embed .sb-diagram-fullscreen-btn:hover {
+  background: var(--sb-action-hover);
+}
+
+.sb-diagram-embed .sb-diagram-actions .sb-btn {
+  border-color: transparent;
+}
+
+.sb-diagram-card.sb-diagram-embed.sb-diagram-fullscreen {
+  outline: none;
+}
+
+/* The editor needs the whole window, also beside a docked file list. */
+.sb-root .sb-diagram-card.sb-diagram-embed.is-diagram-editing {
+  left: 0;
+}
+
+.sb-diagram-embed.is-diagram-editing .sb-diagram-fullscreen-btn {
+  color: var(--sb-accent-fg);
+  background: var(--sb-accent);
+}
+
+.sb-diagram-embed .sb-diagram-shield-hint {
+  bottom: 8px;
+}
+
+/* A narrow column has no room for the grip in the middle and the buttons beside it. */
+@container (max-width: 640px) {
+  .sb-diagram-embed > .sb-diagram-resize-handle {
+    justify-content: flex-start;
+  }
+}
+
+/* Full screen: the controls get a bar of their own above the diagram. */
+.sb-diagram-embed.sb-diagram-fullscreen > .sb-diagram-floating-toolbar {
+  position: static;
+  flex: none;
+  order: -1;
+  justify-content: flex-end;
+  height: 40px;
+  padding: 0 var(--space-12);
+  background: var(--sb-surface);
+  border-bottom: 1px solid var(--sb-border);
+  border-radius: 0;
 }

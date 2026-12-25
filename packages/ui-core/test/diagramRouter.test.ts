@@ -106,7 +106,18 @@ class MockElement {
     return this.attributes.get(name) ?? null;
   }
 
+  prepend(...nodes: MockElement[]): void {
+    for (const n of nodes) n.remove();
+    this.children = [...nodes, ...this.children];
+    for (const n of nodes) n.parentNode = this;
+  }
+
+  append(...nodes: MockElement[]): void {
+    for (const n of nodes) this.appendChild(n);
+  }
+
   appendChild(child: MockElement): MockElement {
+    child.remove();
     child.parentNode = this;
     this.children.push(child);
     return child;
@@ -679,6 +690,87 @@ function restore(setup: ReturnType<typeof setupHosted>) {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+const EMBED_HTML = VALID_HTML.replace('<html>', '<html><head><meta name="diagram-host-views" content="full embed"></head>');
+const byClass = (s: ReturnType<typeof setupHosted>, cls: string) =>
+  (s.host as unknown as MockElement).findAll((e) => e.classList.contains(cls))[0];
+
+test('embed view: the hello asks for it, and Edit, Done switch between the editor and the figure', () => {
+  const s = setupHosted('html', { standalone: false, onSaveHtmlDiagram: () => {} });
+  try {
+    s.handle.updateContent(EMBED_HTML);
+    const m = mounted(s);
+    m.load();
+    assert.equal(m.posted[0].view, 'embed');
+    assert.deepEqual(m.posted[1], { type: 'set-theme', theme: 'light' });
+
+    const card = byClass(s, 'sb-diagram-card');
+    const edit = byClass(s, 'sb-diagram-edit-btn');
+    const fullscreen = byClass(s, 'sb-diagram-fullscreen-btn');
+    assert.equal(card.classList.contains('sb-diagram-embed'), true);
+    assert.equal(edit.hidden, false);
+
+    edit.click();
+    assert.deepEqual(m.posted.at(-1), { type: 'diagram-set-view', view: 'full' });
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
+    assert.equal(fullscreen.textContent, 'Done');
+    // Escape in the editor closes a menu or a label there, never the editor
+    m.send({ type: 'sb-diagram-escape' });
+    assert.equal(card.classList.contains('is-diagram-editing'), true);
+    // A page that loads again while the editor is open opens as the editor
+    m.load();
+    assert.equal(m.posted.filter((p) => p.type === 'diagram-host-hello').at(-1)!.view, 'full');
+
+    fullscreen.click();
+    assert.deepEqual(m.posted.filter((p) => p.type === 'diagram-set-view').at(-1), { type: 'diagram-set-view', view: 'embed' });
+    assert.equal(card.classList.contains('is-diagram-editing'), false);
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
+
+    // A file saved before the skill had the view goes back to the old preview
+    s.handle.updateContent(VALID_HTML);
+    m.load();
+    assert.equal('view' in m.posted.at(-1)!, false);
+    assert.equal(card.classList.contains('sb-diagram-embed'), false);
+    assert.equal(fullscreen.parentNode, card);
+  } finally {
+    restore(s);
+  }
+});
+
+test('embed view: no Edit button where a diagram cannot be saved', () => {
+  const s = setupHosted('html', { standalone: false });
+  try {
+    s.handle.updateContent(EMBED_HTML);
+    assert.equal(byClass(s, 'sb-diagram-edit-btn').hidden, true);
+    assert.equal(byClass(s, 'sb-diagram-fit-btn').hidden, false);
+  } finally {
+    restore(s);
+  }
+});
+
+test('embed view: diagram-size sets the frame height and Fit takes back a height set by hand', () => {
+  const s = setupHosted('html', { standalone: false });
+  try {
+    s.handle.updateContent(EMBED_HTML);
+    const m = mounted(s);
+    m.load();
+    assert.equal(m.iframe.style.visibility, 'hidden');
+    m.send({ type: 'diagram-size', width: 'wide', height: 200, padX: 16, padY: 16 });
+    assert.equal(m.iframe.style.visibility, 'hidden');
+    m.send({ type: 'diagram-size', width: 200, height: 100, padX: 16, padY: 16 });
+    assert.equal(m.iframe.style.height, '116px');
+    assert.equal(m.iframe.style.visibility, '');
+
+    const handle = byClass(s, 'sb-diagram-resize-handle');
+    handle.dispatchEvent('keydown', { key: 'ArrowUp', stopPropagation: () => {} });
+    assert.equal(m.iframe.style.height, '92px');
+    byClass(s, 'sb-diagram-fit-btn').click();
+    assert.equal(m.iframe.style.height, '116px');
+    assert.deepEqual(m.posted.at(-1), { type: 'diagram-fit', animate: true });
+  } finally {
+    restore(s);
+  }
+});
 
 test('Escape from the diagram frame exits fullscreen, but foreign frames cannot', () => {
   const s = setupHosted('html', { standalone: false });

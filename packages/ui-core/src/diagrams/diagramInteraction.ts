@@ -7,6 +7,8 @@
  * clicks elsewhere, presses Esc, or leaves while focus is elsewhere.
  */
 
+import { embedFrameHeight, MIN_EMBED_HEIGHT, parseEmbedSize, supportsEmbedView, type EmbedSize } from './diagramEmbed.ts';
+
 export interface DiagramFocusState {
   active: boolean;
   dragging: boolean;
@@ -79,7 +81,7 @@ export function nextFocusState(
  * ask for it), tells the host when to reveal the frame, and reports Esc presses that did
  * not just leave Present mode.
  */
-function hostScript(startInPresentation: boolean, nonce?: string): string {
+function hostScript(startInPresentation: boolean, nonce?: string, embed = false): string {
   const nonceAttr = nonce && SAFE_NONCE.test(nonce) ? ` nonce="${nonce}"` : '';
   return `<script data-sb-host-script${nonceAttr}>(function(){
 var s=document.currentScript;if(s)s.remove();
@@ -88,7 +90,8 @@ var wasPresent=false;
 addEventListener('keydown',function(e){if(e.key!=='Escape')return;
 wasPresent=!!(document.body&&document.body.classList.contains('presentation'));
 setTimeout(function(){if(!wasPresent)post('sb-diagram-escape');},0);},true);
-function go(){var b=document.getElementById('btn-present');
+function go(){if(${embed})return;
+var b=document.getElementById('btn-present');
 if(${startInPresentation}&&b&&document.body&&!document.body.classList.contains('presentation')){b.click();document.querySelectorAll('.toast').forEach(function(n){n.remove();});setTimeout(function(){post('sb-diagram-ready');},320);}
 else post('sb-diagram-ready');}
 function reply(id,u,err){try{p.postMessage({type:'sb-snip-result',id:id,dataUrl:u||null,error:err},'*');}catch(x){}}
@@ -120,7 +123,8 @@ im.onerror=function(){reply(d.id,null,'Frame could not be rendered to an image')
 im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }catch(e){reply(d.id,null,String(e&&e.message||e));}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-snip-capture'||e.source!==p)return;snip(d);});
-function size(){try{var st=document.getElementById('stage'),k=st&&st.firstElementChild,v=document.getElementById('viewport');
+function size(){if(${embed})return;
+try{var st=document.getElementById('stage'),k=st&&st.firstElementChild,v=document.getElementById('viewport');
 if(!k||!v)return;
 var vr=v.getBoundingClientRect(),d=document.querySelector('.dock-area'),band=0;
 if(d&&typeof getComputedStyle==='function'&&getComputedStyle(d).display!=='none')band=Math.max(0,vr.bottom-d.getBoundingClientRect().top);
@@ -271,7 +275,9 @@ export function injectDiagramHostScript(
   startInPresentation = true,
   nonce?: string
 ): string {
-  const extra = diagramCanvasStyle(canvasBackground) + hostScript(startInPresentation, nonce);
+  // A page with the embed view shows itself and reports its size by the host contract.
+  const embed = startInPresentation && supportsEmbedView(html);
+  const extra = diagramCanvasStyle(canvasBackground) + hostScript(startInPresentation, nonce, embed);
   const idx = html.toLowerCase().lastIndexOf('</body>');
   return idx < 0 ? html + extra : html.slice(0, idx) + extra + html.slice(idx);
 }
@@ -394,6 +400,9 @@ export interface DiagramInteraction {
   setDragging(dragging: boolean): void;
   /** Re-measure the shield after the target element changed or resized. */
   sync(): void;
+  activate(): void;
+  /** Forgets a height that the user set by hand and fits the frame to its diagram again. */
+  resetSize(): void;
   destroy(): void;
 }
 
@@ -503,7 +512,8 @@ export function attachDiagramInteraction(
     card.classList.toggle('is-diagram-selected', state.active);
     shield.classList.toggle('is-off', state.active);
     if (toolbar) {
-      toolbar.hidden = !state.active;
+      // The embed view shows its toolbar on hover and keyboard focus too, so that one is hidden by CSS only.
+      toolbar.hidden = !state.active && !card.classList.contains('sb-diagram-embed');
       toolbar.classList.toggle('is-visible', state.active);
     }
     options?.onActiveChange?.(state.active);
@@ -659,25 +669,29 @@ export function attachDiagramInteraction(
     if (card.contains(e.target as Node)) apply('focus-in');
     else if (state.active) apply('focus-out');
   };
-  let lastSize: { contentW?: number; contentH: number; chrome: number; unscaled?: boolean } | null = null;
+  type FrameSize = { contentW?: number; contentH: number; chrome: number; unscaled?: boolean; embed?: EmbedSize };
+  let lastSize: FrameSize | null = null;
   let userResized = false;
 
   const postRefit = (target: HTMLIFrameElement | null) => {
     try {
-      target?.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
+      target?.contentWindow?.postMessage({ type: lastSize?.embed ? 'diagram-fit' : 'sb-diagram-refit' }, '*');
     } catch {
       // Frame gone; nothing to refit.
     }
   };
 
-  const applyFit = (
-    size: { contentW?: number; contentH: number; chrome: number; unscaled?: boolean },
-    target: HTMLIFrameElement
-  ): boolean => {
+  const applyFit = (size: FrameSize, target: HTMLIFrameElement): boolean => {
     if (card.classList.contains('sb-diagram-fullscreen')) return false;
     const parentWidth = card.parentElement?.clientWidth ?? 0;
     const maxWidth = (parentWidth > 0 ? parentWidth : card.clientWidth) || undefined;
     const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || undefined;
+    if (size.embed) {
+      const height = `${embedFrameHeight(size.embed, target.clientWidth || maxWidth || MIN_FRAME_WIDTH, viewportHeight)}px`;
+      if (userResized || target.style.height === height) return false;
+      target.style.height = height;
+      return true;
+    }
     const fit = iframeFitSize(size.contentW, size.contentH, size.chrome, {
       maxWidth,
       viewportHeight,
@@ -703,7 +717,7 @@ export function attachDiagramInteraction(
     return Math.max(1200, Math.floor(vpH * 1.5));
   };
   const clampManualHeight = (h: number) =>
-    Math.max(MIN_MANUAL_HEIGHT, Math.min(maxManualHeight(), Math.round(h)));
+    Math.max(lastSize?.embed ? MIN_EMBED_HEIGHT : MIN_MANUAL_HEIGHT, Math.min(maxManualHeight(), Math.round(h)));
   const getCurrentHeight = (target: HTMLElement): number => {
     const inline = parseFloat(target.style.height || '');
     if (Number.isFinite(inline) && inline > 0) return inline;
@@ -800,12 +814,20 @@ export function attachDiagramInteraction(
     const target = getTarget() as HTMLIFrameElement | null;
     if (!target || e.source !== target.contentWindow) return;
     const type = (e.data as { type?: string } | null)?.type;
-    if (type === 'sb-diagram-escape') {
+    if (type === 'sb-diagram-escape' || type === 'diagram-escape') {
+      if (card.classList.contains('is-diagram-editing')) return; // Escape belongs to the editor; Done closes it
       apply('escape');
       options?.onFrameEscape?.();
     }
     else if (type === 'sb-diagram-ready') target.style.visibility = '';
-    else if (type === 'sb-diagram-size' && options?.fitFrame) {
+    else if (type === 'diagram-size' && options?.fitFrame) {
+      const embed = parseEmbedSize(e.data);
+      if (!embed) return;
+      lastSize = { contentH: embed.height, chrome: 0, embed };
+      applyFit(lastSize, target);
+      sync();
+      target.style.visibility = '';
+    } else if (type === 'sb-diagram-size' && options?.fitFrame) {
       const { contentW, contentH, chrome, unscaled } = e.data as {
         contentW?: unknown;
         contentH?: unknown;
@@ -971,6 +993,8 @@ export function attachDiagramInteraction(
       apply(dragging ? 'drag-start' : 'drag-end');
     },
     sync,
+    activate: () => apply('activate'),
+    resetSize: resetManualHeight,
     destroy() {
       ro?.disconnect();
       classObserver?.disconnect();
