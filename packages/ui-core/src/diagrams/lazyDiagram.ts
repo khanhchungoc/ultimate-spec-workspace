@@ -16,6 +16,8 @@ export interface LazyDiagramMountHandle extends DiagramMountHandle {
 export interface LazyDiagramMountOptions {
   eager?: boolean;
   rootMargin?: string;
+  /** Like `rootMargin`, for a box that scrolls inside the page: `rootMargin` has no effect there. */
+  scrollMargin?: string;
 }
 
 const DEFAULT_PLACEHOLDER_HEIGHT_PX = 400;
@@ -104,7 +106,7 @@ export function mountLazyDiagramCard(
           mountInner();
         }
       },
-      { rootMargin: options?.rootMargin ?? DEFAULT_PRELOAD_ROOT_MARGIN }
+      { rootMargin: options?.rootMargin ?? DEFAULT_PRELOAD_ROOT_MARGIN, scrollMargin: options?.scrollMargin } as IntersectionObserverInit
     );
     observer.observe(currentHost);
   };

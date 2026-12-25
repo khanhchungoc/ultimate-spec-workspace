@@ -11,6 +11,8 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     cssCodeSplit: false,
+    // Read by packages/ide-ext/scripts/bundle.mjs.
+    manifest: true,
     rollupOptions: {
       input: {
         'ui-core': path.resolve(__dirname, 'src/index.ts'),

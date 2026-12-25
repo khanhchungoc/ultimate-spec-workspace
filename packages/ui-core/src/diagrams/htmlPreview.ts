@@ -873,8 +873,12 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
     }
   };
 
+  let sourceInView: string | null = null;
+  /** Only while it shows: highlighting the source of a large page takes longer than the preview itself. */
   function updateSourceView() {
-    if (opts.sourceMode === 'inline') sourceView.innerHTML = opts.renderSourceHtml(source);
+    if (!showingSource || sourceInView === source) return;
+    sourceInView = source;
+    sourceView.innerHTML = opts.renderSourceHtml(source);
   }
 
   async function render(html: string): Promise<void> {
@@ -988,6 +992,7 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
       return;
     }
     showingSource = !showingSource;
+    updateSourceView();
     sourceView.hidden = !showingSource;
     iframe.hidden = showingSource;
     setLabel(sourceBtn, showingSource ? 'Preview' : opts.openInTextEditorLabel);
