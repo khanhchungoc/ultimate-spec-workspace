@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SpecItem } from '../src/specBoard.ts';
 import { ALL_SPECS, buildSpecModel } from '../src/specView.ts';
-import { boardOptions, createBoardPage, renderBoardPageHtml } from '../src/ui/boardPage.ts';
+import { boardOptions, nextExpand, createBoardPage, renderBoardPageHtml } from '../src/ui/boardPage.ts';
 import type { BoardPageData, BoardPageState } from '../src/ui/boardPage.ts';
 
 function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
@@ -14,7 +14,7 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
 const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], before: {}, ...state });
+  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -387,9 +387,9 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], before: {}, scrollTop: 40 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], scrollTop: 40 });
   page.update(all);
-  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], before: {}, scrollTop: 0 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], scrollTop: 0 });
   // All specs: the epic is one card, and its stories open inside it.
   dom.type('input', 'query', '');
   const results = () => dom.parts.get('.sb-bp-results')!.innerHTML;
@@ -412,10 +412,6 @@ test('controller: search, open, more, sort, scope change', () => {
   dom.click({ 'data-bp-toggle': epic.key });
   assert.equal(rows(), 18);
   dom.click({ 'data-bp-toggle': epic.key });
-  assert.equal(rows(), 2);
-  dom.click({ 'data-bp-expand': '' });
-  assert.deepEqual(page.getState().expanded, [epic.key]);
-  dom.click({ 'data-bp-expand': '' });
   assert.equal(rows(), 2);
 
   page.destroy();
@@ -550,30 +546,19 @@ test('the sort by last update shows only if the times can be read', () => {
   assert.deepEqual(calls, ['priority', 'id', 'title', 'updated', 'blocked', 'columns']);
 });
 
-test('one button: collapse all, back to what was open, then expand all, in both views', () => {
+test('one menu entry: it closes all rows if one is open, else it opens all, in both views', () => {
   const two = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Two' });
   const d = data([epic, two, item('a.md', { parent: epic.key }), item('b.md', { parent: two.key })]);
   for (const view of ['board', 'list'] as const) {
     const key = (one: string): string => (view === 'board' ? `items ${one}` : one);
-    const dom = fakeContainer();
-    const page = createBoardPage(dom.element as unknown as HTMLElement, { ...d, view }, { previewFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {} }, { expanded: [key(epic.key)] });
-    const open = () => [...page.getState().expanded];
-    const label = () => /title="([^"]*)"/.exec(dom.parts.get('.sb-bp-actions')!.innerHTML)?.[1];
-    const press = () => dom.click({ 'data-bp-expand': '' });
-    press();
-    assert.deepEqual(open(), [], view);
-    assert.equal(label(), 'Expand the rows that were open before');
-    press();
-    assert.deepEqual(open(), [key(epic.key)], view);
-    assert.equal(label(), 'Expand all');
-    press();
-    assert.deepEqual(open(), [key(epic.key), key(two.key)], view);
-    assert.equal(label(), 'Collapse all');
-    press();
-    press();
-    assert.deepEqual(open(), [key(epic.key)], `${view}: a full list does not replace the earlier choice`);
-    page.destroy();
+    const next = (expanded: string[], query = '') => nextExpand({ ...d, view }, { query, shown: {}, expanded });
+    const all = [key(epic.key), key(two.key)];
+    assert.deepEqual(next([]), { label: 'Expand all', icon: 'expand-all', open: all }, view);
+    for (const some of [[all[0]], all]) assert.deepEqual(next(some), { label: 'Collapse all', icon: 'collapse-all', open: [] }, view);
+    assert.equal(next([], 'Title'), null, 'a search shows only what it found');
   }
+  const entry = { label: 'Expand all', icon: 'expand-all' as const, run() {} };
+  assert.deepEqual(boardOptions(d, () => {}, undefined, entry).slice(0, 2), [entry, 'separator']);
 });
 
 test('a story that is a folder shows its files on the card and as rows in the list, and they are no stories', () => {

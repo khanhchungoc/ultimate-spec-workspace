@@ -48,8 +48,10 @@ test.describe('@web framework demos', () => {
       await expect(page.locator('.sb-bp-card').first()).toBeVisible();
       // The stories are inside the parent cards. The list opens all of them.
       await page.getByRole('button', { name: 'List', exact: true }).click();
-      const expand = page.getByRole('button', { name: 'Expand all', exact: true });
+      await page.getByRole('button', { name: 'Board options' }).click();
+      const expand = page.getByRole('menuitem', { name: 'Expand all', exact: true });
       if (await expand.count()) await expand.click();
+      else await page.keyboard.press('Escape');
       await page.locator('.sb-bp-list .sb-bp-name', { hasText: card }).first().click();
       await expect(page.getByRole('dialog')).toContainText(opens);
       expect(errors).toEqual([]);
