@@ -25,7 +25,8 @@
     "demo:encode": "node scripts/demo-video/encode-media.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "ultimate-diagram": "^1.13.0"
+    "@playwright/test": "^1.66.1",
+    "ultimate-diagram": "^1.13.0",
+    "vite": "^8.4.5"
   }
 }

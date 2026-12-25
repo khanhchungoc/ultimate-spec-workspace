@@ -14,6 +14,7 @@ const FIXTURES: Record<string, string> = {
     '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF',
   'text.pdf': textPdf(0),
   'rotated.pdf': textPdf(90),
+  'scan.pdf': scanPdf(),
 };
 
 /** A one-page PDF with two lines of text. */
@@ -24,6 +25,20 @@ function textPdf(rotate: number): string {
     `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Rotate ${rotate}/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
     `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj\n` +
     '5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF'
+  );
+}
+
+/** A one-page PDF with one fax-coded picture, as scanners make them. Its left half is black. */
+function scanPdf(): string {
+  const picture = '2bcc3245fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc00400400>';
+  const content = 'q 200 0 0 100 0 0 cm /Im1 Do Q';
+  return (
+    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</XObject<</Im1 5 0 R>>>>>>endobj\n' +
+    `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj\n` +
+    '5 0 obj<</Type/XObject/Subtype/Image/Width 400/Height 200/BitsPerComponent 1/ColorSpace/DeviceGray' +
+    '/Filter[/ASCIIHexDecode/CCITTFaxDecode]/DecodeParms[null<</K -1/BlackIs1 true/Columns 400/Rows 200>>]' +
+    `/Length ${picture.length}>>stream\n${picture}\nendstream endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF`
   );
 }
 
@@ -292,6 +307,20 @@ test.describe('@web web host', () => {
     expect((l.y - c.y) / c.height).toBeCloseTo(0.1, 1);
     expect(l.x).toBeLessThan(c.x + c.width * 0.62);
     expect(l.x + l.width).toBeGreaterThan(c.x + c.width * 0.6);
+  });
+
+  test('draws the picture of a scanned PDF page', async ({ page }) => {
+    await openFile(page, 'scan.pdf');
+    // One dot in each half of the drawing.
+    await expect
+      .poll(() =>
+        page.locator('#app .sb-pdf-canvas').evaluate((el) => {
+          const canvas = el as HTMLCanvasElement;
+          const dot = (x: number) => canvas.getContext('2d')!.getImageData(canvas.width * x, canvas.height / 2, 1, 1).data[0];
+          return [dot(0.25), dot(0.75)];
+        })
+      )
+      .toEqual([0, 255]);
   });
 
   test('runs an HTML page’s own script in the preview', async ({ page }) => {

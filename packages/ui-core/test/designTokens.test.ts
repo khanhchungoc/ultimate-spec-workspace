@@ -49,6 +49,12 @@ const RUNTIME_VARS = new Set([
   '--sb-ide-syn-link',
   '--sb-ide-syn-literal',
   '--sb-ide-syn-prop',
+  // pdf.js sets these on the text layer of a PDF page (pdfPreview.ts sets the first).
+  '--total-scale-factor',
+  '--min-font-size',
+  '--font-height',
+  '--scale-x',
+  '--rotate',
 ]);
 
 test('ultimate-tokens.css is removed and not imported by ui-core', () => {

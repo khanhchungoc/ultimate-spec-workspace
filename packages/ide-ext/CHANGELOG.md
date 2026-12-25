@@ -109,6 +109,7 @@
 - In dark mode the top bar, format bar and menus sit on a slightly lighter panel with a faint edge so they stand out from the page. In light mode menus use a shadow instead of a border.
 - Sparing colour: Comment is soft amber and Cite soft blue in the format bar, Delete is red, and the add-block menu tints list, table, callout, code and diagram icons.
 - With text selected, the format bar shows formatting buttons first, then Comment and Cite, then the block-type menus. In the block menu (⋯), Delete sits apart behind a divider.
+- PDF preview: JPEG 2000 pictures now show. Before, their place stayed blank.
 
 ## 1.0.0
 

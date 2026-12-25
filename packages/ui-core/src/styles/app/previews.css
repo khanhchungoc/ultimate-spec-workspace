@@ -579,6 +579,9 @@
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
+  /* pdf.js uses these to size the layer. */
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
 }
 
 .sb-pdf-page-slot .textLayer[data-main-rotation="90"] {
@@ -604,6 +607,9 @@
 .sb-pdf-page-slot .textLayer > :not(.markedContent),
 .sb-pdf-page-slot .textLayer .markedContent span:not(.markedContent) {
   z-index: 1;
+  /* pdf.js sets these variables on the layer and on each piece of text. */
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size, 1) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size, 1)));
 }
 
 .sb-pdf-page-slot .textLayer span.markedContent {
@@ -631,11 +637,6 @@
 
 .sb-pdf-page-slot .textLayer.selecting .endOfContent {
   top: 0;
-}
-
-/* pdf.js adds this canvas to the page to measure text. */
-.hiddenCanvasElement {
-  display: none;
 }
 
   .sb-pptx-slides {

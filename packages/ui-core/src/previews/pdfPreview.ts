@@ -1,3 +1,4 @@
+import type { PDFPageProxy } from 'pdfjs-dist';
 import {
   loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
@@ -56,7 +57,7 @@ export function mountPdfDocument(
   const fitTextLayer = (slot: HTMLElement): void => {
     const entry = textLayers.get(slot);
     if (entry && slot.clientWidth) {
-      entry.layer.div.style.setProperty('--scale-factor', String(slot.clientWidth / entry.pageWidth));
+      entry.layer.div.style.setProperty('--total-scale-factor', String(slot.clientWidth / entry.pageWidth));
     }
   };
   const ResizeObserverCtor = doc.defaultView?.ResizeObserver;
@@ -257,7 +258,24 @@ export function mountPdfDocument(
   };
 }
 
-const PDF_WORKER_URL = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+// The legacy build: the normal one calls browser functions that older VS Code versions do not have.
+const PDF_WORKER_URL = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+
+/** The decoders that pdf.js asks for by name: scans (JBIG2, fax) and JPEG 2000 pictures. */
+const PDF_DECODER_URLS: Record<string, string> = {
+  'jbig2.wasm': new URL('pdfjs-dist/wasm/jbig2.wasm', import.meta.url).toString(),
+  'openjpeg.wasm': new URL('pdfjs-dist/wasm/openjpeg.wasm', import.meta.url).toString(),
+};
+
+/** Reads the decoders in the page, because a worker in a VS Code webview cannot load extension files. */
+class PdfDecoderFiles {
+  async fetch({ filename }: { filename: string }): Promise<Uint8Array> {
+    const url = PDF_DECODER_URLS[filename];
+    const res = url ? await fetch(url) : null;
+    if (!res?.ok) throw new Error(`Unable to load ${filename}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+}
 
 /**
  * Starts the pdf.js worker from code this page fetched. A VS Code webview cannot load extension
@@ -293,18 +311,19 @@ export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContex
     const [fileInfo, bytes, mod, worker] = await Promise.all([
       ctx.getFileInfo().catch(() => undefined),
       loadBinaryPreviewBytes(ctx),
-      import('pdfjs-dist'),
+      import('pdfjs-dist/legacy/build/pdf.mjs'),
       workerStart,
     ]);
     const pdfjs = (mod as any).default ?? mod;
     pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
     // Loaded second: this module reads the global that pdfjs-dist sets when it runs.
     const { TextLayerBuilder } = await import('pdfjs-dist/web/pdf_viewer.mjs');
-    const pdf = (await pdfjs.getDocument({
+    const loadingTask = pdfjs.getDocument({
       data: bytes,
-      isEvalSupported: false,
+      BinaryDataFactory: PdfDecoderFiles,
       worker: worker ? new pdfjs.PDFWorker({ port: worker }) : undefined,
-    }).promise) as PdfDocument;
+    });
+    const pdf = (await loadingTask.promise) as PdfDocument;
     return mountPdfDocument(
       container,
       ctx,
@@ -313,14 +332,22 @@ export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContex
         getPage: (page) => pdf.getPage(page),
         destroy: async () => {
           try {
-            await pdf.destroy?.();
+            await loadingTask.destroy();
           } finally {
             worker?.terminate();
           }
         },
       },
       fileInfo,
-      (page) => new TextLayerBuilder({ pdfPage: page }) as PdfTextLayer
+      (page) => {
+        const layer = new TextLayerBuilder({ pdfPage: page as unknown as PDFPageProxy });
+        return {
+          div: layer.div,
+          // No `images`: the text layer needs only the text. Its type wrongly requires them.
+          render: (viewport) => layer.render({ viewport } as Parameters<typeof layer.render>[0]),
+          cancel: () => layer.cancel(),
+        };
+      }
     );
   } catch (err) {
     void workerStart.then((worker) => worker?.terminate());

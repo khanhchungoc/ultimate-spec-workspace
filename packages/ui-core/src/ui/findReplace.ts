@@ -535,7 +535,7 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     }
     reveal();
   });
-  toggleReplaceBtn.addEventListener('click', () => setReplaceVisible(replaceRow.hidden));
+  toggleReplaceBtn.addEventListener('click', () => setReplaceVisible(Boolean(replaceRow.hidden)));
   el.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
     if (!btn) return;

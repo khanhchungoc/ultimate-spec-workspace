@@ -334,7 +334,7 @@ test('mountPdfDocument puts a text layer over each drawn page, fits it to the pa
       const id = ++made;
       const div = doc.createElement('div');
       div.className = 'textLayer';
-      div.style = { setProperty: (name: string, value: string) => name === '--scale-factor' && (scales[id] = value) };
+      div.style = { setProperty: (name: string, value: string) => name === '--total-scale-factor' && (scales[id] = value) };
       return {
         div,
         // Page 2 has unreadable text: its drawing must stay.
