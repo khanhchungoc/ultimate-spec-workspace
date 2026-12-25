@@ -6,10 +6,10 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 ## Packages
 - `packages/shared`: types, limits and pure functions that the UI and the hosts both need. No DOM, Node or `vscode` API. Imported by relative path with `.ts`: `../../shared/src/paths.ts`.
 - `packages/ui-core`: the whole UI. It does not know its host: all files, Git and settings go through `StorageAdapter` (`core/adapter.ts`).
-- `packages/ide-ext`: the VS Code extension. It shows the ui-core bundle in webviews and does the file, Git and settings work. `scripts/bundle.mjs` (esbuild) makes one file for the host (`out/extension.js`) and one for each page script (`media/vscode-*.js`).
+- `packages/ide-ext`: the VS Code extension. It shows the ui-core bundle in webviews and does the file, Git and settings work. `packages/ide-ext/scripts/bundle.mjs` (esbuild) makes one file for the host (`out/extension.js`) and one for each page script (`media/vscode-*.js`).
 - `packages/web`: the browser app on a local folder, and the demos in `packages/web/demo`.
 - `e2e`: Playwright tests. `*.web.ts` run on the built web app, `spec-browser.spec.ts` on the mock IDE in `scripts/demo-video/demo-app`.
-- `scripts`: `run-scoped-tests.mjs` (tests for changed files) and `demo-video/` (records the README media).
+- `scripts`: `guardrails.mjs` (limits, see "Limits that a check enforces"), `run-scoped-tests.mjs` (tests for changed files) and `demo-video/` (records the README media).
 
 ## Generated, do not edit by hand
 - `core/diagrams/ultimateDiagram/`: `types/*`, `mermaidFlow.*`, `tokens.json`. Run `npm run sync:ultimate-diagram` (needs Python). `renderer.ts` and `detectHtml.ts` are hand-written.
@@ -20,6 +20,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 ## Commands (from the repo root)
 - One test file: `node --experimental-strip-types --test packages/ui-core/test/linkSlicer.test.ts`. One case: add `--test-name-pattern="..."` before the path.
 - One package: `npm test --workspace=packages/ui-core`. Set `NODE_OPTIONS=--test-reporter=dot` first: 2 KB of output, not 124 KB. Failures still print in full.
+- Limits: `npm run check` (3 seconds). Run it before each commit.
 - Types: `npm run typecheck`. Tests do not check types, so run both.
 - Only what changed since `origin/main`, unit and e2e: `npm run test:changed`. Add `-- --dry-run` to see the plan.
 - Build: `npm run build`. E2E: `npm run test:e2e`. One e2e test: `npx playwright test --config=e2e/web.config.ts -g "renames a file"`.
@@ -54,6 +55,24 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Git status, commit, discard | `ext/gitStatus.ts`, `gitSync.ts`; `extension.ts`: `commitAndPushWorkspace`, `discardChangesWorkspace`; `core/ui/commitDialog.ts` |
 | Web host | `web/webAdapter.ts` (`createWebAdapter`), `folderStore.ts`, `browserPage.ts`, `web/demos/` |
 | Host and webview messages | Types: `ext/webview/messages.ts`. Page side: `ext/webview/pages/vsCodeAdapter.ts` (`createVsCodeAdapter`), `hostChannel.ts` (requests, retry). Host side: `ext/extension.ts`: `bindSpecBrowserWebview`, `getWebviewHtml`, `postToSpec`. Sidebar: `ext/specFilesView.ts`, `ext/webview/pages/sidebarPage.ts` |
+
+## Rules that must not break
+- **Read first, clean Git diffs:** an edit changes only its own lines of the Markdown file. Never write the whole document again from the parsed blocks: that changes lines, comments, alerts and links that nobody edited.
+- **No address bar in VS Code:** do not keep state in the URL. Use `getSettings` and `saveSettings`, the webview state, or IndexedDB in `packages/web`.
+- **Clean untrusted HTML and SVG** (from Markdown, diagrams, emails, previews) with `dompurify` at the place where it goes into the page.
+- **Keep the isolation:** the webview security policy (`nonce`, `localResourceRoots`), the sandbox of preview frames, and the checks of `postMessage` data.
+- **Stay in the workspace:** check each path before the host reads, writes, moves or renames a file (`ext/safeFiles.ts`, `ext/specTree.ts`).
+- **Before a merge to `main`:** `npm run check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`. There is no `stg` branch. A push to `main` starts `package-vsix.yml`: it tests, publishes the website, and bumps the version. A GitHub release publishes the extension.
+- **Skills:** for UI work use `engineering-standards` and `modern-web-guidance`, not `ui-styling` (no React, no Tailwind).
+
+## Limits that a check enforces
+`npm run check` runs `scripts/guardrails.mjs`, here and on GitHub. The limits of old, large code are in `scripts/guardrails.json`.
+- **Size:** 800 lines for a new file, 150 lines for a new function, without the functions inside it. Larger old code may not grow. If a file is near its limit, move a part out first.
+- **Packages:** `shared` imports nothing else, `ui-core` has no host API, and the host does not import `ui-core`.
+- **No second copy:** no top-level function with a name that another file has, no own dialog, no new overlay with its own Escape and outside click, no page script inside a string.
+- **Names and documents:** only the current product name, each path in this file exists, and a plan with "Status: Implemented" is in `docs/plans/archived/`.
+- **CSS:** `packages/ui-core/test/designTokens.test.ts` limits raw font weights, line heights and times. Use `--weight-*`, `--leading-*`, `--dur-*`.
+- **When a check fails, fix the code.** After code gets smaller, run `npm run check -- --update`: it only lowers limits. Raise a limit by hand only if the user agrees.
 
 ## Session and feature modules
 `mountSpecBrowser` in `app.ts` makes one `session` object (`core/ui/appSession.ts`) and passes it to the feature modules: `reviewMode.ts`, `compareView.ts`, `specBoardView.ts`, `htmlExchange.ts`.

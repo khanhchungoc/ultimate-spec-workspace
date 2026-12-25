@@ -1,7 +1,7 @@
 # Plan: Better default columns from the status colours
 
 Status: **Implemented** (2026-12-24). Section 1 describes the app before this change.
-Related: [spec-board-spec.md](spec-board-spec.md) (Step 3: Group statuses into columns), [column-mapper-plan.md](column-mapper-plan.md) (the window to change columns).
+Related: [spec-board-spec.md](../spec-board-spec.md) (Step 3: Group statuses into columns), [column-mapper-plan.md](column-mapper-plan.md) (the window to change columns).
 
 ## 1. Result of the check
 

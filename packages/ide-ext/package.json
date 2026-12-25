@@ -88,7 +88,7 @@
     "commands": [
       {
         "command": "baSpecBrowser.open",
-        "title": "Open with Ultimate Spec Browser"
+        "title": "Open with Ultimate Spec Explorer"
       },
       {
         "command": "baSpecBrowser.openInNewTab",
