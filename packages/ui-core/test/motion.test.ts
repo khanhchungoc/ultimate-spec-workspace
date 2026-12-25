@@ -86,14 +86,14 @@ test('with reduced motion the jump highlight stays, because it does not move, an
   let frames: unknown;
   const el = { animate: (next: unknown) => { calls += 1; frames = next; return {}; } } as unknown as Element;
   withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
-    fadeInContent(el, { rise: true });
+    fadeInContent(el);
     assert.equal(calls, 0);
     highlightElement(el);
     assert.equal(calls, 1);
   });
   withMockWindow({ matchMedia: () => ({ matches: false }) }, () => fadeInContent(el));
   assert.equal(calls, 2);
-  // A move would shift the scroll place of a file, which is measured during the fade.
+  // A move would scroll the page a little, which closes an open menu.
   assert.deepEqual(Object.keys(frames as object), ['opacity']);
   assert.doesNotThrow(() => highlightElement(null));
 });
