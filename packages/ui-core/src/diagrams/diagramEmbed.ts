@@ -138,7 +138,7 @@ export function createEmbedControls(card: HTMLElement, opts: EmbedControlsOption
 
   /** Every control of the figure is a quiet icon with its name in a tooltip. */
   const toIcon = (btn: HTMLElement, icon: IconName, name: string, label: string) => {
-    btn.className = `sb-icon-btn is-lg ${name}`;
+    btn.className = `sb-icon-btn ${name}`;
     btn.innerHTML = iconSvg(icon);
     btn.title = label;
     btn.setAttribute('aria-label', label);

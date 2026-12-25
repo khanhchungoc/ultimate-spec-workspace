@@ -386,6 +386,11 @@ test.describe('@web web host', () => {
     await card.getByRole('button', { name: /^Fit/ }).click();
     expect(await height()).toBe(start);
 
+    // The icon in a button shows the hand cursor too, not only the edge of the button
+    for (const name of ['Edit diagram', 'Full screen']) {
+      await expect(card.getByRole('button', { name }).locator('svg')).toHaveCSS('cursor', 'pointer');
+    }
+
     // Zoom inside the page: a click wakes the diagram, Ctrl and the wheel zoom it
     const nodeWidth = async () => (await node.boundingBox())!.width;
     const before = await nodeWidth();

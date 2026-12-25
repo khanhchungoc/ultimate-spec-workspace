@@ -421,7 +421,7 @@
 .sb-diagram-resize-handle {
   order: 1;
   flex: none;
-  height: 28px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -463,7 +463,9 @@
 /* The full-screen button shares the strip, so it no longer covers the diagram. */
 .sb-diagram-card:not(.sb-diagram-fullscreen):has(> .sb-diagram-resize-handle) > .sb-diagram-fullscreen-btn {
   bottom: 2px;
-  height: 24px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
 }
 
 .sb-diagram-card.is-resizing iframe,
@@ -492,7 +494,7 @@
   top: auto;
   right: 0;
   bottom: 0;
-  height: 28px;
+  height: 36px;
   padding: 0;
   background: transparent;
   border: 0;
@@ -511,20 +513,30 @@
   }
 }
 
-.sb-diagram-embed .sb-diagram-fullscreen-btn {
+.sb-diagram-embed .sb-icon-btn {
+  width: 32px;
+  height: 32px;
+}
+
+:is(.sb-diagram-embed .sb-icon-btn, .sb-diagram-fullscreen-btn) .sb-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.sb-diagram-card.sb-diagram-embed .sb-diagram-fullscreen-btn {
   position: static;
-  height: 24px;
+  height: 32px;
   background: transparent;
   border: 0;
   opacity: 1;
 }
 
-.sb-diagram-embed .sb-diagram-fullscreen-btn:hover {
+.sb-diagram-card.sb-diagram-embed .sb-diagram-fullscreen-btn:hover {
   background: var(--sb-action-hover);
 }
 
 .sb-diagram-embed:not(.sb-diagram-fullscreen) .sb-diagram-fullscreen-btn {
-  min-width: 24px;
+  min-width: 32px;
   padding: 0;
 }
 
@@ -541,7 +553,7 @@
   left: 0;
 }
 
-.sb-diagram-embed.is-diagram-editing .sb-diagram-fullscreen-btn {
+.sb-diagram-card.sb-diagram-embed.is-diagram-editing .sb-diagram-fullscreen-btn {
   color: var(--sb-accent-fg);
   background: var(--sb-accent);
 }
