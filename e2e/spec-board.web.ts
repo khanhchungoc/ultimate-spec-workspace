@@ -47,7 +47,7 @@ const allSpecs = (page: Page) => page.locator('.sb-tree-item[data-spec-key=":all
 /** The stories of an epic are cards on its own board. A press on its card, beside the title, opens that board. */
 const openEpic = (page: Page, title: string) => page.locator('.sb-bp-card', { hasText: title }).click({ position: { x: 4, y: 4 } });
 
-const optionsButton = (page: Page) => page.getByRole('button', { name: 'Sort and columns' });
+const optionsButton = (page: Page) => page.getByRole('button', { name: 'Board options' });
 
 const sortBy = async (page: Page, name: string) => {
   await optionsButton(page).click();
@@ -81,12 +81,13 @@ test.describe('@web spec board', () => {
     await expect(rows).toHaveCount(32);
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toBeFocused();
-    // One button: close all, back to what was open, then open all.
-    await page.getByRole('button', { name: 'Collapse all', exact: true }).click();
+    // One menu entry: close all rows, then open all.
+    await optionsButton(page).click();
+    await page.getByRole('menuitem', { name: 'Collapse all', exact: true }).click();
     await expect(rows).toHaveCount(2);
-    await page.getByRole('button', { name: 'Expand the rows that were open before' }).click();
-    await expect(rows).toHaveCount(32);
-    await page.getByRole('button', { name: 'Expand all', exact: true }).click();
+    await expect(optionsButton(page)).toBeFocused();
+    await optionsButton(page).click();
+    await page.getByRole('menuitem', { name: 'Expand all', exact: true }).click();
     await expect(rows).toHaveCount(42);
     await sortBy(page, 'Title');
     await expect(rows.nth(1)).toContainText('Cancel a booking');
