@@ -241,6 +241,8 @@ test('board: an epic without stories is a card in the column of its own status',
   assert.ok(cell('open').includes(`data-bp-peek="${planned.key}">Planned</span>`), 'the title shows the spec');
   assert.ok(cell('open').includes('data-spec-tone="epic"'), 'the icon tells it from a story');
   assert.ok(html.includes('1 of 1 closed'), 'the progress counts stories only');
+  const epicPage = render({ ...d, scope: epic.key });
+  assert.ok(epicPage.includes('<div class="sb-bp-sub"><span class="sb-bp-bar"'), 'the bar is first, as in All specs');
   // One button for the items below it, one for the files of its folder.
   assert.ok(cell('open').includes('</svg>1 item<') && cell('open').includes('</svg>1 file<'));
   assert.equal(html.includes('notes.md'), false);

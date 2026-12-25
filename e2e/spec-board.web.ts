@@ -700,7 +700,7 @@ test.describe('@web spec board', () => {
       return Math.round(barBox.x - (railBox.x + railBox.width));
     };
     await expect(page.locator('#sb-right-panel')).toBeVisible();
-    await expect.poll(besideScrollbar).toBe(8);
+    await expect.poll(besideScrollbar).toBe(0);
     // The side panel can be made narrow, and the rail follows its edge.
     const handle = (await page.locator('.sb-right-panel-resizer').boundingBox())!;
     await page.mouse.move(handle.x + 2, 400);
@@ -708,18 +708,23 @@ test.describe('@web spec board', () => {
     await page.mouse.move(1270, 400, { steps: 5 });
     await page.mouse.up();
     expect((await page.locator('#sb-right-panel').boundingBox())!.width).toBe(180);
-    await expect.poll(besideScrollbar).toBe(8);
+    await expect.poll(besideScrollbar).toBe(0);
     // In a narrow window the panel covers the page, so the dots hide while it is open.
     const size = page.viewportSize()!;
     await page.setViewportSize({ width: 800, height: size.height });
     await expect(rail).toBeVisible();
+    // Here the text fills the page, and it still ends before the rail.
+    await expect.poll(async () => {
+      const block = (await page.locator('#sb-doc .sb-block').first().boundingBox())!;
+      return Math.round((await rail.boundingBox())!.x - (block.x + block.width));
+    }).toBe(2);
     await page.locator('#sb-right-panel-btn').click();
     await expect(rail).toBeHidden();
     await page.setViewportSize(size);
     await expect(rail).toBeVisible();
     await page.locator('#sb-right-panel-btn').click();
     await expect(page.locator('#sb-right-panel')).toBeHidden();
-    await expect.poll(besideScrollbar).toBe(8);
+    await expect.poll(besideScrollbar).toBe(0);
     before = (await text.boundingBox())!.x;
     await rail.hover();
     await expect(rail).toHaveAttribute('aria-expanded', 'true');

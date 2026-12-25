@@ -14,8 +14,8 @@
 .sb-dots {
   position: fixed;
   top: var(--sb-dots-top, 44px);
-  /* 10px scrollbar, 8px gap, then the 28px rail. */
-  left: calc(var(--sb-dots-right, 100vw) - 46px);
+  /* 10px scrollbar, then the 24px rail. --sb-doc-pad-right keeps this room free of text. */
+  left: calc(var(--sb-dots-right, 100vw) - 34px);
   height: var(--sb-dots-height, 0);
   z-index: calc(var(--sb-z-sticky) - 6);
   display: flex;
@@ -33,7 +33,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 28px;
+  width: 24px;
   max-height: 100%;
   padding: var(--space-8) 0;
   border: 0;
