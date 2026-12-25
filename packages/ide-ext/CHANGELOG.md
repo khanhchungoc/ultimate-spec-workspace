@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Specs section and spec board: specs in closed folders no longer disappear and come back while other files in the workspace are created or deleted. They also show sooner if many files change during the start.
 - Spec board: a spec now always shows in the sheet over the board first, also from a title, an ID, a row of the list, and a "Depends on" ID. **Open** in the sheet opens the full page. Ctrl+click, a middle-click and Ctrl+Enter still open a new tab.
 - Spec board: in the list, a click on the empty space of a row now opens its item, and only the arrow opens and closes the row. Rows no longer have a **Visuals** button, so long names have more room. The status of a story is now a small dot, as in the sidebar.
 - Spec board: the sort order and **Columns** are now in a **(...)** menu.

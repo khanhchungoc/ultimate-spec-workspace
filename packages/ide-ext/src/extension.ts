@@ -88,6 +88,8 @@ import {
 import {
   areFileTreesEqual,
   clearPersistedWorkspaceIndex,
+  createScanQueue,
+  fillUnreadFolders,
   loadPersistedWorkspaceIndex,
   savePersistedWorkspaceIndex,
   type PersistedRootSnapshot,
@@ -314,18 +316,37 @@ const workspaceTreeCache = createTreeCache<FileTreeNode[]>();
 let extensionContextRef: vscode.ExtensionContext | undefined;
 let workspaceIndexPath = '';
 let savedSpecs: SavedSpecs | undefined;
-let coldDiskCacheConsumed = false;
+/** The list of the last session, read from disk once: it fills the first list. */
+let savedTreePromise: Promise<FileTreeNode[] | null> | null = null;
 let fullTreeLoaded = false;
-let fullTreePromise: Promise<FileTreeNode[]> | null = null;
+/** Goes up with each created, deleted or moved file. */
 let treeIndexGeneration = 0;
+/** Goes up when the workspace folders or the exclude settings change: older scans do not fit any more. */
+let treeSetupGeneration = 0;
+/** The last full scan. It outlives an invalidation, so a rescan does not hide the files of closed folders. */
+let lastFullTree: FileTreeNode[] | null = null;
+/** False until the first full scan ends: until then, the list can miss files. */
+let fullScanDone = false;
+/** The list that the pages got last. */
+let servedTree: FileTreeNode[] | null = null;
+const fullScans = createScanQueue(runFullScan);
+const quickScans = createScanQueue(runQuickScan);
 
 function invalidateWorkspaceTree(): void {
   treeIndexGeneration++;
-  coldDiskCacheConsumed = true;
   fullTreeLoaded = false;
-  fullTreePromise = null;
+  fullScans.markChanged();
+  quickScans.markChanged();
   workspaceTreeCache.invalidate();
-  specFilesView?.setIndexing(false);
+}
+
+/** The workspace folders or the exclude settings changed: the last full scan no longer fits. */
+function resetWorkspaceTree(): void {
+  treeSetupGeneration++;
+  lastFullTree = null;
+  fullScanDone = false;
+  savedTreePromise = Promise.resolve(null);
+  invalidateWorkspaceTree();
 }
 
 /** Without paths, a whole folder changed. */
@@ -587,20 +608,19 @@ async function buildWorkspaceTree(
   return nodes;
 }
 
-function scheduleBackgroundWorkspaceIndex(fallbackRootDir: string, baselineTree?: FileTreeNode[]): Promise<FileTreeNode[]> {
-  if (fullTreePromise) return fullTreePromise;
+/** Reads all folders. A change on the way does not stop it: the result is used, and the queue scans again. */
+async function runFullScan(fallbackRootDir: string): Promise<FileTreeNode[]> {
   const gen = treeIndexGeneration;
-  specFilesView?.setIndexing(true);
-  const promise = (async () => {
+  const setup = treeSetupGeneration;
+  // After the first full scan the list is complete, so later scans stay silent.
+  if (!fullScanDone) specFilesView?.setIndexing(true);
+  try {
     const roots = getWorkspaceRootDescriptors(fallbackRootDir);
     await Promise.all(roots.map((r) => ensureLazyDirsLoadedAsync(r.rootPath)));
-    if (gen !== treeIndexGeneration) return baselineTree ?? [];
-
-    const expandedDirs = getCurrentExpandedDirs();
     const fullTree = await buildWorkspaceTree(
       roots,
       {
-        expandedDirs,
+        expandedDirs: getCurrentExpandedDirs(),
         shallow: false,
         includeOsHidden: 'expanded',
         concurrency: 8,
@@ -608,95 +628,110 @@ function scheduleBackgroundWorkspaceIndex(fallbackRootDir: string, baselineTree?
       },
       true
     );
-    if (gen !== treeIndexGeneration) return fullTree;
+    if (setup !== treeSetupGeneration) return fullTree;
 
-    fullTreeLoaded = true;
-    if (workspaceIndexPath) {
-      const persistedRoots: PersistedRootSnapshot[] = roots.map((r, i) => {
-        const cachedLazy = lazyDirMatchers.get(r.rootPath);
-        const ignoredDirs =
-          cachedLazy && cachedLazy.ignoredSig !== null
-            ? (cachedLazy.ignoredSig ? cachedLazy.ignoredSig.split('\0') : [])
-            : null;
-        const rootTree = roots.length === 1 ? fullTree : (fullTree[i]?.children ?? []);
-        return { rootPath: r.rootPath, prefix: r.prefix, ignoredDirs, tree: rootTree };
-      });
-      void savePersistedWorkspaceIndex(workspaceIndexPath, { version: 1, roots: persistedRoots }).catch(() => undefined);
+    lastFullTree = fullTree;
+    fullScanDone = true;
+    const isCurrent = gen === treeIndexGeneration;
+    if (isCurrent) {
+      fullTreeLoaded = true;
+      if (workspaceIndexPath) {
+        const persistedRoots: PersistedRootSnapshot[] = roots.map((r, i) => {
+          const cachedLazy = lazyDirMatchers.get(r.rootPath);
+          const ignoredDirs =
+            cachedLazy && cachedLazy.ignoredSig !== null
+              ? (cachedLazy.ignoredSig ? cachedLazy.ignoredSig.split('\0') : [])
+              : null;
+          const rootTree = roots.length === 1 ? fullTree : (fullTree[i]?.children ?? []);
+          return { rootPath: r.rootPath, prefix: r.prefix, ignoredDirs, tree: rootTree };
+        });
+        void savePersistedWorkspaceIndex(workspaceIndexPath, { version: 1, roots: persistedRoots }).catch(() => undefined);
+      }
     }
-
-    const changed = !baselineTree || !areFileTreesEqual(baselineTree, fullTree);
-    if (changed) {
-      workspaceTreeCache.set(fullTree);
+    // A list that was made after the change is newer than this scan, and its own scan follows.
+    if (!isCurrent && workspaceTreeCache.has()) return fullTree;
+    if (!servedTree || !areFileTreesEqual(servedTree, fullTree)) {
+      if (isCurrent) {
+        workspaceTreeCache.set(fullTree);
+        servedTree = fullTree;
+      }
       for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
       specFilesView?.treeChanged();
     }
     return fullTree;
-  })().finally(() => {
-    if (fullTreePromise === promise) fullTreePromise = null;
-    if (gen === treeIndexGeneration) specFilesView?.setIndexing(false);
-  });
-  fullTreePromise = promise;
-  return promise;
+  } finally {
+    specFilesView?.setIndexing(false);
+  }
+}
+
+/** The file list of the last session, or null if there is none for these folders. */
+async function loadSavedTree(roots: WorkspaceRootDescriptor[]): Promise<FileTreeNode[] | null> {
+  if (!workspaceIndexPath) return null;
+  const persisted = await loadPersistedWorkspaceIndex(workspaceIndexPath, roots);
+  if (!persisted) return null;
+  for (const r of persisted.roots) {
+    if (!lazyDirMatchers.has(r.rootPath)) {
+      const ignored = r.ignoredDirs ? new Set(r.ignoredDirs) : null;
+      const sig = ignored ? Array.from(ignored).sort().join('\0') : null;
+      lazyDirMatchers.set(r.rootPath, {
+        at: 0,
+        matcher: buildLazyMatcher(r.rootPath, ignored),
+        ignoredSig: sig,
+      });
+    }
+  }
+  return roots.length === 1
+    ? persisted.roots[0].tree
+    : persisted.roots.map((r) => ({
+        name: r.prefix,
+        path: r.prefix,
+        kind: 'dir' as const,
+        workspaceRoot: true,
+        children: r.tree,
+      }));
 }
 
 function listWorkspaceTree(fallbackRootDir: string): Promise<FileTreeNode[]> {
-  return workspaceTreeCache.get(async () => {
-    const gen = treeIndexGeneration;
-    const roots = getWorkspaceRootDescriptors(fallbackRootDir);
-    if (!coldDiskCacheConsumed && workspaceIndexPath) {
-      coldDiskCacheConsumed = true;
-      const persisted = await loadPersistedWorkspaceIndex(workspaceIndexPath, roots);
-      if (gen !== treeIndexGeneration) return [];
-      if (persisted) {
-        for (const r of persisted.roots) {
-          if (!lazyDirMatchers.has(r.rootPath)) {
-            const ignored = r.ignoredDirs ? new Set(r.ignoredDirs) : null;
-            const sig = ignored ? Array.from(ignored).sort().join('\0') : null;
-            lazyDirMatchers.set(r.rootPath, {
-              at: 0,
-              matcher: buildLazyMatcher(r.rootPath, ignored),
-              ignoredSig: sig,
-            });
-          }
-        }
-        const tree =
-          roots.length === 1
-            ? persisted.roots[0].tree
-            : persisted.roots.map((r) => ({
-                name: r.prefix,
-                path: r.prefix,
-                kind: 'dir' as const,
-                workspaceRoot: true,
-                children: r.tree,
-              }));
+  return workspaceTreeCache.get(() => quickScans.request(fallbackRootDir));
+}
+
+/** Reads the open folders. The closed ones come from the last full scan, and a new full scan starts. */
+async function runQuickScan(fallbackRootDir: string): Promise<FileTreeNode[]> {
+  const gen = treeIndexGeneration;
+  const roots = getWorkspaceRootDescriptors(fallbackRootDir);
+  if (!lastFullTree) {
+    const setup = treeSetupGeneration;
+    const saved = await (savedTreePromise ??= loadSavedTree(roots));
+    if (saved && !lastFullTree && setup === treeSetupGeneration) {
+      lastFullTree = saved;
+      // Nothing changed since the start: show the saved list at once, and check it in the background.
+      if (gen === 0 && gen === treeIndexGeneration) {
         fullTreeLoaded = true;
-        void scheduleBackgroundWorkspaceIndex(fallbackRootDir, tree);
-        return tree;
+        servedTree = saved;
+        void fullScans.request(fallbackRootDir).catch(() => undefined);
+        return saved;
       }
     }
-    coldDiskCacheConsumed = true;
+  }
 
-    const expandedDirs = getCurrentExpandedDirs();
-    const shallowTree = await buildWorkspaceTree(roots, {
-      expandedDirs,
-      shallow: true,
-      includeOsHidden: true,
-      concurrency: 8,
-      yieldEvery: 25,
-    });
-    if (gen === treeIndexGeneration) {
-      fullTreeLoaded = false;
-      void scheduleBackgroundWorkspaceIndex(fallbackRootDir, shallowTree);
-    }
-    return shallowTree;
+  const walked = await buildWorkspaceTree(roots, {
+    expandedDirs: getCurrentExpandedDirs(),
+    shallow: true,
+    includeOsHidden: true,
+    concurrency: 8,
+    yieldEvery: 25,
   });
+  const tree = fillUnreadFolders(walked, lastFullTree ?? undefined);
+  // A list that is already old can arrive after a newer one: then the next scan always updates the pages.
+  servedTree = gen === treeIndexGeneration ? tree : null;
+  // Also if a file changed on the way: without a scan, closed folders could stay unread.
+  void fullScans.request(fallbackRootDir).catch(() => undefined);
+  return tree;
 }
 
 async function ensureFullWorkspaceTree(fallbackRootDir: string): Promise<FileTreeNode[]> {
   const tree = await listWorkspaceTree(fallbackRootDir);
-  if (fullTreeLoaded) return tree;
-  if (fullTreePromise) return await fullTreePromise;
-  return await scheduleBackgroundWorkspaceIndex(fallbackRootDir, tree);
+  return fullTreeLoaded ? (lastFullTree ?? tree) : fullScans.request(fallbackRootDir);
 }
 
 /** One level of a folder the lists show as lazy (its sub-folders are lazy too). */
@@ -3919,7 +3954,7 @@ async function collectFileMtimes(fallbackRootDir: string): Promise<Record<string
 
 export function activate(context: vscode.ExtensionContext) {
   extensionContextRef = context;
-  coldDiskCacheConsumed = false;
+  savedTreePromise = null;
   cachedCanSendToChatPromise = null;
   const workspaceRoots = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [];
   settingsMigrationReady = (async () => {
@@ -4106,14 +4141,14 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('files.exclude')) {
         excludeMatchers.clear();
-        invalidateWorkspaceTree();
+        resetWorkspaceTree();
         afterFileOp([]);
       }
       if (e.affectsConfiguration('search.exclude')) {
         lazyDirGeneration++;
         lazyDirMatchers.clear();
         lazyDirInFlight.clear();
-        invalidateWorkspaceTree();
+        resetWorkspaceTree();
       }
       if (
         e.affectsConfiguration('workbench.colorTheme') ||
@@ -4127,7 +4162,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       gitRepoRootCache.clear();
       lastBroadcastGitStatusKey = null;
-      invalidateWorkspaceTree();
+      resetWorkspaceTree();
       reviewedScanCache.invalidate();
       scheduleGitStatusBroadcast(primaryRoot());
     }),

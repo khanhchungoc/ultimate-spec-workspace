@@ -81,10 +81,10 @@ export function createSpecSource(
   /** The files of the last `load`. */
   let loaded: readonly string[] = [];
 
-  const filesOf = (paths: Iterable<string>): SpecFile[] => {
+  const filesOf = (known: ReadonlyMap<string, string | null>): SpecFile[] => {
     const files: SpecFile[] = [];
-    for (const path of paths) {
-      const text = texts.get(path);
+    for (const path of loaded) {
+      const text = known.get(path);
       if (typeof text === 'string') files.push({ path, text });
     }
     return files;
@@ -102,7 +102,12 @@ export function createSpecSource(
     return step.value;
   }
 
-  async function readMissing(): Promise<void> {
+  /**
+   * Returns the texts of the last `load`, also of files that were dropped on the way. Without those,
+   * a spec would be gone from this answer. The next `load` reads them again.
+   */
+  async function readMissing(): Promise<Map<string, string | null>> {
+    const known = new Map(texts);
     const missing = loaded.filter((path) => !texts.has(path));
     const reads: { batch: string[]; asked: number; answer: Promise<ReadSpecFile[]> }[] = [];
     let next = 0;
@@ -121,9 +126,10 @@ export function createSpecSource(
       readNext();
       const fresh: SpecFile[] = [];
       for (const path of batch) {
-        if (droppedAll > asked || (dropped.get(path) ?? 0) > asked) continue;
         const file = found.get(path);
         const text = file?.text ?? null;
+        known.set(path, text);
+        if (droppedAll > asked || (dropped.get(path) ?? 0) > asked) continue;
         const stamp = file?.stamp;
         texts.set(path, text);
         if (stamp === undefined) stamps.delete(path);
@@ -134,6 +140,7 @@ export function createSpecSource(
       // Parse each batch at once: the page can respond while the next one is read.
       parseSpecs(fresh, parsed);
     }
+    return known;
   }
 
   async function detect(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]> {
@@ -149,10 +156,11 @@ export function createSpecSource(
       // With texts at hand, reading the few that changed is faster than asking about all files.
       let found = saved && texts.size === 0 && loaded.length > 0 ? await saved.load(rules, [...loaded]).catch(() => null) : null;
       if (!found) {
-        await readMissing();
-        const items = await find(filesOf(loaded), setup);
-        const clues = findClues(parseSpecs(filesOf(loaded), parsed), items, setup);
-        found = { items, clues, unread: loaded.filter((path) => typeof texts.get(path) !== 'string') };
+        const known = await readMissing();
+        const files = filesOf(known);
+        const items = await find(files, setup);
+        const clues = findClues(parseSpecs(files, parsed), items, setup);
+        found = { items, clues, unread: loaded.filter((path) => typeof known.get(path) !== 'string') };
         if (saved && version === from) {
           void saved.save(rules, loaded.map((path) => [path, stamps.get(path) ?? null]), found).catch(() => undefined);
         }
@@ -172,7 +180,7 @@ export function createSpecSource(
 
   return {
     load: (paths, setup) => inTurn(() => detect(paths, setup)),
-    readTexts: () => inTurn(readMissing),
+    readTexts: () => inTurn(async () => void (await readMissing())),
     hasTexts: () => loaded.every((path) => texts.has(path)),
     files: () => {
       const unread = new Set(last?.found.unread);
@@ -181,8 +189,7 @@ export function createSpecSource(
     clues: () => last?.found.clues ?? [],
     preview: (setup) =>
       inTurn(async () => {
-        await readMissing();
-        return find(filesOf(loaded), setup);
+        return find(filesOf(await readMissing()), setup);
       }),
     textOf: (path) => texts.get(path) ?? null,
     drop(paths) {

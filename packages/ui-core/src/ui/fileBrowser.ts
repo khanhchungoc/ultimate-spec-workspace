@@ -2620,6 +2620,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   let reloadSeq = 0;
+  /**
+   * The reload that is on screen. Each newer answer is shown, not only the last one: while files
+   * change all the time, the last one is always still on its way.
+   */
+  let shownReload = 0;
   async function reload() {
     const seq = ++reloadSeq;
     isReloading = true;
@@ -2630,7 +2635,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     try {
       const nextTree = await host.listTree();
-      if (seq !== reloadSeq) return;
+      if (seq < shownReload) return;
+      shownReload = seq;
       preserveLoadedLazyDirs(nextTree);
       cachedTree = nextTree;
       treeLoaded = true;
@@ -2662,6 +2668,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   /** Longer than this and the search counts as failed, so no spinner stays for ever. */
   const SPEC_TIMEOUT_MS = 60_000;
   let specSeq = 0;
+  /** The search that is on screen, see `shownReload`. */
+  let shownSpecSeq = 0;
   let specTimer: ReturnType<typeof setTimeout> | null = null;
 
   function lazyDirs(nodes: readonly FileTreeNode[], found = new Set<string>()): Set<string> {
@@ -2718,7 +2726,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     } finally {
       clearTimeout(timeout);
     }
-    if (seq !== specSeq) return;
+    if (seq < shownSpecSeq) return;
+    shownSpecSeq = seq;
     if (items !== allSpecs) {
       allSpecs = items;
       const files = host.specs.source.files();

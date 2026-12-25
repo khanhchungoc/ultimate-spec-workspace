@@ -1736,6 +1736,27 @@ const specTexts = {
   'pay/b.epic.md': '---\nid: EP-2\n---\n# Pay\n',
 };
 
+test('specs show while files change all the time, also a spec that changes during its read', async () => {
+  const reads: (() => void)[] = [];
+  const h = specsBrowser(specFiles, specTexts, {
+    read: (paths) =>
+      new Promise((resolve) => {
+        reads.push(() => resolve(paths.map((path) => ({ path, text: specTexts[path as keyof typeof specTexts] }))));
+      }),
+  });
+  await h.browser.reload();
+  await settle();
+  // The epic changes and a new search starts before the first read ends.
+  h.browser.noteRewrittenFiles!(['cart/a.epic.md']);
+  await h.browser.reload();
+  reads[0]();
+  await settle();
+  assert.match(h.specTree.innerHTML, /Booking/);
+  assert.match(h.specTree.innerHTML, /Pay/);
+  assert.equal(reads.length, 2, 'the changed epic is read again');
+  reads[1]();
+});
+
 test('a workspace without specs shows the section, open and content-high, with Set up', async () => {
   const h = specsBrowser(sampleTree, {}, { state: { sidebarMode: 'specs' } });
   await h.browser.reload();
