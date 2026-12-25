@@ -214,7 +214,7 @@
   pointer-events: none;
 }
 
-.sb-link-modal-body:has(> .sb-image-preview) {
+.sb-link-modal-body:has(> :is(.sb-image-preview, .sb-diagram-fill)) {
   padding: 0;
   overflow: hidden;
   display: flex;

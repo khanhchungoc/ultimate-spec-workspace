@@ -256,6 +256,26 @@
   min-height: 0;
 }
 
+/* The only thing in a sheet: it takes the whole sheet, without a frame. */
+.sb-diagram-card.sb-diagram-fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+}
+
+.sb-diagram-card.sb-diagram-fill > :is(iframe, .sb-diagram-viewport) {
+  flex: 1 1 auto;
+  height: auto !important; /* JS sets a height that fits the diagram */
+  max-height: none;
+  min-height: 0;
+  border-radius: 0;
+}
+
 .sb-diagram-viewport {
   box-sizing: border-box;
   position: relative;
