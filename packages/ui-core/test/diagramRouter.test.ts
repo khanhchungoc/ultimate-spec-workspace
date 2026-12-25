@@ -1208,6 +1208,33 @@ test('standalone HTML diagrams skip hideUntilReady while embedded HTML diagrams 
   embeddedHandle.destroy();
 });
 
+test('an HTML diagram loads nothing into its frame before its text arrives', () => {
+  const doc = new MockDocument();
+  const host = doc.createElement('div') as unknown as HTMLElement;
+  const handle = mountDiagramCard(host, { kind: 'html', source: 'embed', title: 'Late', path: './late.html' }, undefined);
+  const iframe = handle.getIframe() as unknown as MockElement;
+  // VS Code can leave a frame blank when a second page replaces the first while that still loads.
+  assert.ok(!iframe.srcdoc);
+  handle.updateContent('<html><body>Late text</body></html>');
+  assert.ok(iframe.srcdoc.includes('Late text'));
+  handle.destroy();
+});
+
+test('a diagram that fills its box keeps the size of the box, and the diagram fits itself to it', () => {
+  const s = setupHosted('html', { standalone: false, fill: true });
+  try {
+    const m = mounted(s);
+    const card = s.handle.getCard() as unknown as MockElement;
+    assert.equal(card.classList.contains('sb-diagram-fill'), true);
+    m.send({ type: 'sb-diagram-size', contentW: 400, contentH: 1000, chrome: 0 });
+    assert.ok(!card.style.maxWidth);
+    assert.ok(!(m.iframe as unknown as MockElement).style.height);
+    assert.equal(m.posted.some((msg) => msg.type === 'sb-diagram-refit'), true);
+  } finally {
+    restore(s);
+  }
+});
+
 test('embedded HTML Ultimate Diagrams use ultimate iframe class and fit portrait containers on sb-diagram-size', () => {
   const s = setupHosted('html', { standalone: false });
   try {
