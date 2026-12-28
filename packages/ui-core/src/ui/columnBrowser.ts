@@ -86,17 +86,24 @@ const HEADINGS_KEY = '#headings';
 
 type Listing = FileTreeNode[] | 'loading' | 'error';
 
-export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): ColumnBrowser {
+function createColumnShell(doc: Document, hasClose: boolean) {
   const el = doc.createElement('div');
   el.className = 'sb-colb';
   el.innerHTML =
     `<div class="sb-colb-panel"><div class="sb-colb-head"><span class="sb-colb-title sb-truncate"></span>` +
-    (host.close ? `<button type="button" class="sb-icon-btn is-sm sb-colb-close" aria-label="Close" title="Close">${iconSvg('close', 14)}</button>` : '') +
+    (hasClose ? `<button type="button" class="sb-icon-btn is-sm sb-colb-close" aria-label="Close" title="Close">${iconSvg('close', 14)}</button>` : '') +
     `</div><button type="button" class="sb-colb-back" hidden></button><div class="sb-colb-view"><div class="sb-colb-cols sb-has-overlay-scrollbar"></div></div></div>`;
-  const cols = el.querySelector<HTMLElement>('.sb-colb-cols')!;
-  const title = el.querySelector<HTMLElement>('.sb-colb-title')!;
-  const back = el.querySelector<HTMLButtonElement>('.sb-colb-back')!;
-  const view = el.querySelector<HTMLElement>('.sb-colb-view')!;
+  return {
+    el,
+    cols: el.querySelector<HTMLElement>('.sb-colb-cols')!,
+    title: el.querySelector<HTMLElement>('.sb-colb-title')!,
+    back: el.querySelector<HTMLButtonElement>('.sb-colb-back')!,
+    view: el.querySelector<HTMLElement>('.sb-colb-view')!,
+  };
+}
+
+export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): ColumnBrowser {
+  const { el, cols, title, back, view } = createColumnShell(doc, Boolean(host.close));
   const bars = attachColumnScrollbars(view, cols);
   const details = createColumnDetails((path) => host.details(path), () => render());
   const unwatchDetails = host.onDetailsStale?.(() => details.invalidate());
@@ -117,6 +124,9 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   const widths = new Map<string, number>();
   /** Fitted once when the column opens, so that nothing moves under the pointer later. */
   const fitted = new Map<string, number>();
+  /** Remembered vertical scroll position per folder (and per file's headings) while open. */
+  const savedScrolls = new Map<string, number>();
+  let renderedHeadingsOf = '';
   const read = new Map<string, FileTreeNode[] | 'error'>();
   const stale = new Set<string>();
   const loading = new Set<string>();
@@ -250,12 +260,17 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     const lost = hasFocus && (!focused || focused === doc.body);
     const refocus = lost || Boolean(focused && cols.contains(focused));
     const slug = focused?.dataset?.colbSlug;
+    const scrollKey = (c: HTMLElement, file: string): string => {
+      const key = c.parentElement!.dataset.colbKey!;
+      return key === HEADINGS_KEY ? `${HEADINGS_KEY}:${file}` : key;
+    };
     const scrollLeft = cols.scrollLeft;
-    const scrolls = new Map(columns().map((c) => [c.parentElement!.dataset.colbKey, c.scrollTop]));
+    for (const c of columns()) savedScrolls.set(scrollKey(c, renderedHeadingsOf), c.scrollTop);
 
     narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
     el.classList.toggle('is-narrow', narrow);
     cols.innerHTML = fileColumns(columnDirs(dir));
+    renderedHeadingsOf = headingsOf;
     title.textContent = dir ? baseName(dir) : host.rootName();
     title.title = dir || host.rootName();
     host.folderShown?.(dir);
@@ -265,7 +280,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     ensureTabStop();
     if (!narrow) fitNewColumns();
     fitNames(cols);
-    for (const c of columns()) c.scrollTop = scrolls.get(c.parentElement!.dataset.colbKey) ?? 0;
+    for (const c of columns()) c.scrollTop = savedScrolls.get(scrollKey(c, renderedHeadingsOf)) ?? 0;
     cols.scrollLeft = scrollLeft;
     bars.draw();
     if (refocus) (slug ? cols.querySelector<HTMLElement>(`[data-colb-slug="${CSS.escape(slug)}"]`) : null)?.focus({ preventScroll: true }) ?? focusCursor();
