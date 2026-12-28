@@ -44,7 +44,7 @@ function scanPdf(): string {
 }
 
 /** Fills a private browser folder (OPFS) and hands it to the app in place of the folder picker. */
-async function openFolder(page: Page): Promise<void> {
+async function openFolder(page: Page, extra: Record<string, string> = {}): Promise<void> {
   await page.addInitScript((folder) => {
     window.showDirectoryPicker = async () =>
       (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
@@ -54,12 +54,15 @@ async function openFolder(page: Page): Promise<void> {
     async ({ folder, files }) => {
       const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
       for (const [name, text] of Object.entries(files)) {
-        const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+        const parts = name.split('/');
+        let parent = dir;
+        for (const part of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(part, { create: true });
+        const writable = await (await parent.getFileHandle(parts[parts.length - 1], { create: true })).createWritable();
         await writable.write(text);
         await writable.close();
       }
     },
-    { folder: FOLDER, files: FIXTURES }
+    { folder: FOLDER, files: { ...FIXTURES, ...extra } }
   );
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('#app .sb-root')).toBeVisible();
@@ -488,4 +491,35 @@ test.describe('@web web host', () => {
     await expect(pages.nth(2).locator('a', { hasText: 'good' })).toHaveAttribute('href', 'https://example.com/');
     await expect(pages.nth(2).locator('a', { hasText: 'bad' })).not.toHaveAttribute('href');
   });
+});
+
+test('@web the address bar opens a folder from "…", and a pasted Markdown link with Enter', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
+  });
+  const folders = [
+    'product-requirements', 'authentication-and-identity', 'sign-up-and-onboarding-flows', 'regional-variants-europe',
+    'business-account-verification', 'email-confirmation-journeys',
+  ];
+  const deep = `${folders.join('/')}/double-opt-in.md`;
+  await openFolder(page, { [deep]: '# Double opt-in\n' });
+  await openFile(page, deep);
+  const bar = page.locator('#app .sb-addr-field');
+  await expect(bar.locator('.sb-crumb-file')).toHaveText('double-opt-in.md');
+
+  await bar.locator('.sb-crumb-more').click();
+  await page.getByRole('menu', { name: 'Folders above' }).getByRole('menuitem', { name: folders[1] }).click();
+  // The file list shows that folder, and the document stays.
+  await expect(page.locator(`#app .sb-tree-item:has-text("${folders[2]}")`).first()).toBeVisible();
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Double opt-in');
+  await expect(page.locator('#app .sb-addr-input')).not.toBeFocused();
+
+  await page.keyboard.press('Control+l');
+  await page.locator('#app .sb-addr-input').fill('[The rules](rules.md)');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Rules');
+  await expect(bar.locator('.sb-crumb-file')).toHaveText('rules.md');
+  expect(errors).toEqual([]);
 });

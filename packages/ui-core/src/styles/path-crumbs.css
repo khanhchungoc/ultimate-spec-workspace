@@ -113,6 +113,8 @@
 }
 
 .sb-crumb-stair {
+  /* The level, set on each row by pathCrumbs.ts. */
+  --sb-stair: 0;
   /* One step for each level, up to a limit, so that deep paths stay readable. */
   padding-inline-start: calc(var(--space-8) + min(var(--sb-stair) * 14px, 112px));
   text-align: start;
