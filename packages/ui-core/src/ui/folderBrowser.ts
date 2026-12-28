@@ -93,7 +93,7 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
       dragEnded: follow,
       folderShown: (dir) => box?.setFolder(dir),
     });
-    box = search = createColumnSearch(browser, deps.search, { picked: leave, cleared: follow });
+    box = search = createColumnSearch(browser, deps.search, { rootName: deps.rootName, picked: leave, cleared: follow });
     box.setFolder('');
     return browser;
   }

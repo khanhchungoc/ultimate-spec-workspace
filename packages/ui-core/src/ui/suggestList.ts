@@ -182,15 +182,12 @@ export function renderSuggestionsHtml(
     .join('') + statusHtml;
 }
 
-/** Scope switch, "searching in <folder>" chip, and optional "View all results" button shown under the results. */
-export function renderSearchFooterHtml(scope: SearchScope, within: string, opts: { showFullSearch?: boolean } = {}): string {
-  const chip = within
-    ? `<span class="sb-addr-within">In <b>${escapeHtml(within)}</b><button type="button" class="sb-addr-within-clear" aria-label="Search the whole workspace" title="Search the whole workspace">×</button></span>`
-    : '';
+/** Scope switch and optional "View all results" button shown under the results. */
+export function renderSearchFooterHtml(scope: SearchScope, opts: { showFullSearch?: boolean } = {}): string {
   const viewAll = opts.showFullSearch
     ? `<button type="button" class="sb-addr-view-all">View all results</button>`
     : '';
-  return `<div class="sb-addr-footer">${renderScopeSwitchHtml(scope)}${chip}${viewAll}</div>`;
+  return `<div class="sb-addr-footer">${renderScopeSwitchHtml(scope)}${viewAll}</div>`;
 }
 
 export function mergeGroups(syncGroups: SuggestGroup[], asyncGroups: SuggestGroup[]): SuggestGroup[] {

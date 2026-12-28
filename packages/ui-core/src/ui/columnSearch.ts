@@ -1,6 +1,7 @@
 /**
- * The search box of the column browser, in the dropdown and in the pinned pane. Typed text shows
- * results in place of the columns, limited to the folder that the columns have selected.
+ * The search box of the column browser, in the dropdown and in the pinned pane. It takes the place
+ * of the title, with the folder that it searches as a label in the box. Typed text shows results in
+ * place of the columns, limited to the folder that the columns have selected.
  */
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
@@ -59,20 +60,23 @@ export function createColumnSearch(
   browser: ColumnBrowser,
   host: ColumnSearchHost,
   /** `picked`: something is opened. `cleared`: the columns are back. */
-  opts: { picked(): void; cleared(): void }
+  opts: { rootName(): string; picked(): void; cleared(): void }
 ): ColumnSearch {
   const instId = nextInstanceId++;
   const listboxId = `sb-colb-results-${instId}`;
   const optionPrefix = `sb-colb-opt-${instId}`;
   const doc = browser.el.ownerDocument;
 
-  const bar = doc.createElement('div');
-  bar.className = 'sb-colb-search';
-  bar.innerHTML =
-    `<div class="sb-colb-field"><span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
-    `<input type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" autocomplete="off" spellcheck="false" />` +
-    `<button type="button" class="sb-colb-clear sb-icon-btn is-sm" aria-label="Clear search" title="Clear" hidden>${iconSvg('close', 14)}</button></div>` +
-    `<div class="sb-colb-quick" hidden></div>`;
+  const field = doc.createElement('div');
+  field.className = 'sb-colb-field';
+  field.innerHTML =
+    `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
+    `<span class="sb-colb-scope"><span class="sb-truncate"></span>` +
+    `<button type="button" class="sb-colb-widen sb-icon-btn is-sm" aria-label="Search the whole workspace" title="Search the whole workspace">${iconSvg('close', 12)}</button></span>` +
+    `<input type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" autocomplete="off" spellcheck="false" />`;
+  const quick = doc.createElement('div');
+  quick.className = 'sb-colb-quick';
+  quick.hidden = true;
   const results = doc.createElement('div');
   results.id = listboxId;
   results.className = 'sb-colb-results';
@@ -82,11 +86,17 @@ export function createColumnSearch(
 
   const panel = browser.el.querySelector<HTMLElement>('.sb-colb-panel')!;
   const view = panel.querySelector<HTMLElement>('.sb-colb-view')!;
-  panel.querySelector('.sb-colb-head')!.after(bar);
+  const head = panel.querySelector<HTMLElement>('.sb-colb-head')!;
+  // One row: Back (in a narrow panel), the box, Close.
+  head.classList.add('is-search');
+  head.querySelector('.sb-colb-title')!.after(field);
+  head.prepend(panel.querySelector('.sb-colb-back')!);
+  head.after(quick);
   view.after(results);
-  const input = bar.querySelector('input')!;
-  const clearBtn = bar.querySelector<HTMLButtonElement>('.sb-colb-clear')!;
-  const quick = bar.querySelector<HTMLElement>('.sb-colb-quick')!;
+  const input = field.querySelector('input')!;
+  const scopeEl = field.querySelector<HTMLElement>('.sb-colb-scope')!;
+  const scopeName = scopeEl.querySelector('span')!;
+  const widenBtn = field.querySelector<HTMLButtonElement>('.sb-colb-widen')!;
 
   /** The folder of the columns, and the one the typed text searches. */
   let folder = '';
@@ -117,6 +127,17 @@ export function createColumnSearch(
       renderRecentSearchesHtml(host.recentQueries()) +
       (chips ? `<div class="sb-addr-recents" role="group" aria-label="Bookmarks"><span class="sb-addr-recents-label">Bookmarks</span>${chips}</div>` : '');
     quick.hidden = searching || !quick.innerHTML;
+  }
+
+  /** The label of the box: the folder of the columns, or the one that the typed text searches. */
+  function renderScope(): void {
+    const dir = searching ? within : folder;
+    const name = dir ? baseName(dir) : opts.rootName();
+    scopeName.textContent = name;
+    scopeEl.title = dir || name;
+    widenBtn.hidden = !dir;
+    input.placeholder = dir ? 'Search in this folder' : 'Search the whole workspace';
+    input.setAttribute('aria-label', dir ? `Search in ${name}` : input.placeholder);
   }
 
   function clearPendingSearch(): void {
@@ -150,7 +171,7 @@ export function createColumnSearch(
         folderSearch: true,
         expanded: expandedGroups,
         folderBrowse: browse,
-      }) + renderSearchFooterHtml(host.getScope(), within, { showFullSearch: Boolean(host.onFullSearch) });
+      }) + renderSearchFooterHtml(host.getScope(), { showFullSearch: Boolean(host.onFullSearch) });
     updateActiveDescendant();
   }
 
@@ -216,9 +237,9 @@ export function createColumnSearch(
     browser.el.classList.toggle('is-searching', shown);
     results.hidden = !shown;
     input.setAttribute('aria-expanded', String(shown));
-    clearBtn.hidden = !shown;
+    if (shown) within = folder;
+    renderScope();
     if (shown) {
-      within = folder;
       quick.hidden = true;
       return;
     }
@@ -251,6 +272,7 @@ export function createColumnSearch(
   function goTo(dir: string): void {
     within = dir;
     browser.show(dir);
+    renderScope();
     input.focus({ preventScroll: true });
   }
 
@@ -347,9 +369,15 @@ export function createColumnSearch(
     e.stopPropagation();
     setQuery('');
   };
-  bar.addEventListener('keydown', onEscape);
-  results.addEventListener('keydown', onEscape);
-  clearBtn.addEventListener('click', () => setQuery(''));
+  for (const part of [field, quick, results]) part.addEventListener('keydown', onEscape);
+  widenBtn.addEventListener('click', () => {
+    goTo('');
+    if (searching) refresh();
+  });
+  // A press on the icon or the label is a press on the box.
+  field.addEventListener('click', (e) => {
+    if (!(e.target as Element).closest('button, input')) input.focus({ preventScroll: true });
+  });
 
   quick.addEventListener('click', (e) => {
     const chip = (e.target as HTMLElement).closest<HTMLElement>('.sb-addr-recent-chip');
@@ -386,10 +414,6 @@ export function createColumnSearch(
       host.setScope(scope.getAttribute('aria-checked') === 'true' ? 'spec' : 'full');
       return refresh();
     }
-    if (target.closest('.sb-addr-within-clear')) {
-      goTo('');
-      return refresh();
-    }
     if (target.closest('.sb-addr-view-all')) {
       const q = input.value.trim();
       const limit = within || undefined;
@@ -420,10 +444,7 @@ export function createColumnSearch(
     reset,
     setFolder(dir) {
       folder = dir;
-      const label = dir ? `Search in ${baseName(dir)}` : 'Search the whole workspace';
-      input.placeholder = label;
-      input.setAttribute('aria-label', label);
-      input.title = dir;
+      renderScope();
     },
     destroy() {
       clearPendingSearch();

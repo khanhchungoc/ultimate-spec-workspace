@@ -236,7 +236,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     back.hidden = !narrow || shown === null;
     if (back.hidden) return;
     back.innerHTML = `${iconSvg('arrow-left', 14)}<span class="sb-truncate">${escapeHtml(shown ? baseName(shown) : host.rootName())}</span>`;
-    back.setAttribute('aria-label', `Back to ${shown ? baseName(shown) : host.rootName()}`);
+    back.title = `Back to ${shown ? baseName(shown) : host.rootName()}`;
+    back.setAttribute('aria-label', back.title);
   }
 
   function render(): void {

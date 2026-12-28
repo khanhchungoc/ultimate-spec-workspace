@@ -11,7 +11,7 @@
     "packages/ui-core/src/markdown/asciiWireframe.ts": 2100,
     "packages/ui-core/src/markdown/clipboardToMarkdown.ts": 1600,
     "packages/ui-core/src/specBoard.ts": 1400,
-    "packages/ui-core/src/styles/bookmarks-nav.css": 1200,
+    "packages/ui-core/src/styles/bookmarks-nav.css": 1100,
     "packages/ui-core/src/ui/actionBar.ts": 1700,
     "packages/ui-core/src/ui/app.ts": 13300,
     "packages/ui-core/src/ui/blockEditor.ts": 1900,

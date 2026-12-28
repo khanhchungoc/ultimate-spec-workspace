@@ -556,37 +556,6 @@
   }
 }
 
-.sb-addr-within {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-left: auto;
-  min-width: 0;
-}
-
-.sb-addr-within b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--sb-fg);
-  font-weight: 600;
-}
-
-.sb-addr-within-clear {
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.sb-addr-within-clear:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
 /* ===== Sidebar Bookmarks Pane ===== */
 .sb-fb-bookmarks {
   position: relative;
