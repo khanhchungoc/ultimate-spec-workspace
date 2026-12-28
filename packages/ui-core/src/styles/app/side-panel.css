@@ -168,8 +168,9 @@
   display: none;
 }
 
-/* The page scrollbar stays at the page's visible edge, not on top of the side panel. */
-.sb-main-layout:has(> .sb-right-panel:not([hidden])) ~ .sb-main-scrollbar {
+/* The page scrollbar stays at the page's visible edge, not on top of the side panel.
+   Board and List of a spec hide the panel (board-page.css), so they keep no space for it. */
+.sb-root:not(.sb-spec-board-tab) .sb-main-layout:has(> .sb-right-panel:not([hidden])) ~ .sb-main-scrollbar {
   margin-right: min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw);
 }
 

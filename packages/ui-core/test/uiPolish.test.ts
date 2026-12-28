@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { settingsMenuHtml } from '../src/ui/settingsMenuHtml.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseYamlFrontmatter, renderBlockHtml, statusTone, tagTone } from '../src/markdown/renderer.ts';
@@ -390,7 +391,8 @@ test('navbar hides undo/redo buttons and moves History + Settings submenu under 
   assert.match(toolbar, /<div class="sb-history-group" id="sb-history-group"[^>]*hidden>/);
   assert.match(appTs, /historyGroupEl\.hidden\s*=\s*true/);
   assert.ok(toolbar.match(/id="sb-settings-btn"[^>]*>([\s\S]*?)<\/button>/)?.[1] === iconSvg('more', 16));
-  assert.match(appTs, /id="sb-settings-pop"[\s\S]*id="sb-access-history-btn"[\s\S]*id="sb-settings-submenu-btn"[\s\S]*id="sb-settings-submenu"/);
+  assert.match(appTs, /id="sb-settings-pop"[\s\S]*id="sb-access-history-btn"[\s\S]*id="sb-settings-submenu-btn"[\s\S]*settingsMenuHtml\(/);
+  assert.match(settingsMenuHtml(false, false, false), /id="sb-settings-submenu"/);
   assert.match(css, /\.sb-settings-submenu/);
 });
 

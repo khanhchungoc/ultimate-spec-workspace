@@ -1939,8 +1939,8 @@ function bindSpecBrowserWebview(
             break;
           }
           const sourceUri = vscode.Uri.file(target.resolved);
-          // HTML: always the text editor, even when the spec browser is the user's default for .html.
-          if (path.extname(target.resolved).toLowerCase() === '.html') {
+          // Types our editor claims: force the text editor, else `vscode.open` returns to the spec browser.
+          if (/\.(md|mmd|mermaid|html)$/i.test(target.resolved)) {
             await vscode.commands.executeCommand('vscode.openWith', sourceUri, 'default');
           } else {
             await vscode.commands.executeCommand('vscode.open', sourceUri);
