@@ -199,6 +199,7 @@ import { createSpecPage } from './specPage.ts';
 import type { SpecTab } from './specTabs.ts';
 import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
+import { caretPointFromCoords, createLinkCaret } from './linkCaret.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import {
   createFrontmatterDetailsPanel,
@@ -10289,8 +10290,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       e.preventDefault();
       return;
     }
-    if (anchor.closest('.sb-editing') && !insideTable) return;
-    if (insideTable && window.getSelection()?.toString().trim()) return;
+    if ((insideTable || anchor.closest('.sb-editing')) && window.getSelection()?.toString().trim()) return;
     void linkController.handleLinkClick(anchor, e);
     if (session.activeEditor && !session.activeEditor.el.contains(anchor)) {
       closeOrCommitActiveEditor();
@@ -10392,7 +10392,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host')) return;
     linkController.closeAll();
     const sel = window.getSelection();
-    if (!sel) return;
+    // In the section being edited, the block's menu handler places a cursor instead.
+    if (!sel || anchor.closest('.sb-editing:not(.sb-table-editor)')) return;
     const range = document.createRange();
     range.selectNodeContents(anchor);
     sel.removeAllRanges();
@@ -10637,22 +10638,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!closeActiveEditorInPlaceIfClean()) {
       session.activeEditor.handle.commit();
     }
-  }
-
-  function caretPointFromCoords(x: number, y: number): { node: Node; offset: number } | null {
-    const docAny = document as unknown as {
-      caretPositionFromPoint?: (cx: number, cy: number) => { offsetNode: Node; offset: number } | null;
-      caretRangeFromPoint?: (cx: number, cy: number) => Range | null;
-    };
-    if (typeof docAny.caretPositionFromPoint === 'function') {
-      const pos = docAny.caretPositionFromPoint(x, y);
-      if (pos) return { node: pos.offsetNode, offset: pos.offset };
-    }
-    if (typeof docAny.caretRangeFromPoint === 'function') {
-      const r = docAny.caretRangeFromPoint(x, y);
-      if (r) return { node: r.startContainer, offset: r.startOffset };
-    }
-    return null;
   }
 
   function clampRangeEndpointOffset(root: HTMLElement, range: Range, edge: 'start' | 'end'): number {
@@ -11172,7 +11157,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   // Floating selection actionbar popup
+  const linkCaret = createLinkCaret();
+
   function hideSelectionBar() {
+    if (linkCaret.holds()) return;
     // Caret moves in the new blank line must not close its Add block dropdown.
     if (insertDraft && actionBar.getMode() === 'insert') return;
     actionBar.close();
@@ -11643,6 +11631,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const sel = window.getSelection();
     const keepSelection =
       hadSelectionAtContextDown && Boolean(sel && sel.rangeCount > 0 && blockEl.contains(sel.anchorNode));
+    const editLink = blockEl.classList.contains('sb-editing') && block.type !== 'table' ? target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (editLink && !keepSelection) {
+      linkCaret.place(editLink, e.clientX, e.clientY);
+      actionBarAnchor = { blockId: block.id, afterLine: block.endLine, target: { kind: 'block', line: block.startLine } };
+      actionBar.openAtRect(new DOMRect(e.clientX, e.clientY, 0, 0), buildBlockActionContext(block, 'selection', editLink));
+      return;
+    }
     if (keepSelection || selectLineAt(target, blockEl)) {
       updateSelectionBar();
       return;
