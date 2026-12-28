@@ -16,6 +16,7 @@ import {
 } from '../../../shared/src/remoteComments.ts';
 import type { RemoteCommentPostPayload, RemoteCommentPostResult, RemoteImageFetchRequest, RemoteImageFetchResult, RemotePastedImage } from '../../../shared/src/remoteCommentsReply.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
+import { buildCommentsSectionHeader } from './commentsSectionHeader.ts';
 import { iconSvg, type IconName } from './icons.ts';
 import { placeBelow, watchPopup } from './popup.ts';
 import { createRemoteCommentsComposer, type RemoteComposerTarget } from './remoteCommentsComposer.ts';
@@ -51,6 +52,8 @@ interface RemoteSectionState {
   busyAction: RemoteCliAction | null; actionFeedback: ActionFeedback | null;
   fetchError: string | null; learnError: string | null; ruleUrlDraft: string;
   closeOverflowMenu: (() => void) | null;
+  /** The user's own open or closed choice, kept while this spec is open. */
+  userCollapsed: boolean | undefined; fetchingKey: string;
   composerOpen: boolean; composerTarget: RemoteComposerTarget | null; composerText: string;
   composerImages: RemotePastedImage[]; composerBusy: boolean; composerError: string | null;
   imageCache: Map<string, string | null>;
@@ -197,39 +200,32 @@ function buildRemoteHeaderEl(doc: Document, opts: {
   platform: RemoteTrackerPlatform | undefined; collapsed: boolean; ticket: RemoteTicketRef | null;
   commentCount: number | null; busy: boolean;
   onToggleCollapse: () => void; onOpenExternal: (url: string) => void;
-  onRefresh: () => void; onOpenOverflowMenu: (anchor: HTMLButtonElement) => void;
+  onAdd: (() => void) | null; onOpenOverflowMenu: (anchor: HTMLButtonElement) => void;
 }): HTMLElement {
-  const header = remoteEl(doc, 'div', 'sb-remote-comments-header');
-  const titleRow = remoteEl(doc, 'div', 'sb-remote-comments-title');
-  const toggle = remoteEl(doc, 'button', 'sb-remote-comments-toggle');
-  toggle.type = 'button'; toggle.setAttribute('aria-expanded', String(!opts.collapsed));
-  const chevron = remoteEl(doc, 'span', 'sb-remote-comments-chevron');
-  chevron.setAttribute('aria-hidden', 'true');
-  chevron.innerHTML = iconSvg(opts.collapsed ? 'chevron-right' : 'chevron-down', 14);
-  toggle.append(chevron, remoteEl(doc, 'span', 'sb-remote-platform-label', remotePlatformLabel(opts.platform)));
-  toggle.addEventListener('click', opts.onToggleCollapse);
-  titleRow.appendChild(toggle);
+  let link: HTMLAnchorElement | null = null;
   if (opts.ticket) {
-    const link = remoteEl(doc, 'a', 'sb-remote-ticket-link sb-truncate', formatRemoteTicketKey(opts.ticket));
+    link = remoteEl(doc, 'a', 'sb-remote-ticket-link sb-truncate', formatRemoteTicketKey(opts.ticket));
     link.href = opts.ticket.url;
     link.title = `Open ${formatRemoteTicketKey(opts.ticket)} in ${remotePlatformLabel(opts.platform)}`;
     link.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); opts.onOpenExternal(opts.ticket!.url); });
-    titleRow.appendChild(link);
   }
-  if (opts.commentCount !== null) {
-    const count = remoteEl(doc, 'span', 'sb-remote-count', `(${opts.commentCount})`);
-    count.setAttribute('aria-label', `${opts.commentCount} remote comments`);
-    titleRow.appendChild(count);
+  const actions: HTMLElement[] = [];
+  if (opts.busy) {
+    const spinner = remoteEl(doc, 'span', 'sb-remote-spinner');
+    spinner.setAttribute('role', 'status');
+    spinner.setAttribute('aria-label', 'Loading');
+    actions.push(spinner);
   }
-  header.appendChild(titleRow);
+  if (opts.onAdd) actions.push(remoteIconBtn(doc, 'plus', 'Add comment', opts.onAdd));
   if (opts.platform) {
-    const actions = remoteEl(doc, 'div', 'sb-remote-header-actions');
-    const refreshBtn = remoteIconBtn(doc, 'refresh', 'Refresh', () => opts.onRefresh(), opts.busy);
     const moreBtn = remoteIconBtn(doc, 'more', 'More actions', (btn) => opts.onOpenOverflowMenu(btn));
     moreBtn.setAttribute('aria-haspopup', 'menu'); moreBtn.setAttribute('aria-expanded', 'false');
-    actions.append(refreshBtn, moreBtn); header.appendChild(actions);
+    actions.push(moreBtn);
   }
-  return header;
+  return buildCommentsSectionHeader(doc, {
+    label: remotePlatformLabel(opts.platform), collapsed: opts.collapsed, count: opts.commentCount,
+    countLabel: `${opts.commentCount} remote comments`, onToggle: opts.onToggleCollapse, link, actions,
+  });
 }
 
 function buildPlatformPickerCard(doc: Document, suggestedPlatform: RemoteTrackerPlatform | undefined, onSelect: (platform: RemoteTrackerPlatform) => void, onDisable: () => void): HTMLElement {
@@ -343,14 +339,14 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     cliStatus: null, activeTicket: null, manualTicket: null, comments: null, loadedTicketKey: '',
     expandedThreads: new Set(), isCheckingStatus: false, isFetchingComments: false, awaitingAuth: false,
     busyAction: null, actionFeedback: null, fetchError: null, learnError: null, ruleUrlDraft: '',
-    closeOverflowMenu: null,
+    closeOverflowMenu: null, userCollapsed: undefined, fetchingKey: '',
     composerOpen: false, composerTarget: null, composerText: '', composerImages: [], composerBusy: false, composerError: null,
     imageCache: new Map(),
   };
 
   const resetSpecState = (keepCliStatus: boolean) => {
     s.expandedThreads.clear();
-    Object.assign(s, { activeTicket: null, manualTicket: null, comments: null, loadedTicketKey: '', fetchError: null, learnError: null, ruleUrlDraft: '', isFetchingComments: false, composerOpen: false, composerTarget: null, composerText: '', composerImages: [], composerBusy: false, composerError: null });
+    Object.assign(s, { activeTicket: null, manualTicket: null, comments: null, loadedTicketKey: '', fetchError: null, learnError: null, ruleUrlDraft: '', isFetchingComments: false, userCollapsed: undefined, composerOpen: false, composerTarget: null, composerText: '', composerImages: [], composerBusy: false, composerError: null });
     if (!keepCliStatus) {
       s.imageCache.clear();
       Object.assign(s, { cliStatus: null, isCheckingStatus: false, awaitingAuth: false, busyAction: null, actionFeedback: null });
@@ -367,7 +363,7 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
   };
 
   const fetchForTicket = async (ticket: RemoteTicketRef, forceRefresh: boolean, gen: number) => {
-    s.activeTicket = ticket; s.isFetchingComments = true; s.fetchError = null;
+    s.activeTicket = ticket; s.isFetchingComments = true; s.fetchError = null; s.fetchingKey = remoteTicketCacheKey(ticket);
     render();
     try {
       const res = await deps.fetchComments(ticket, forceRefresh ? { forceRefresh: true } : undefined);
@@ -400,6 +396,12 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     const config = deps.getConfig();
     if ((config.platform !== 'ado' && config.platform !== 'jira') || !s.context || (config.collapsed && !forceRefresh)) return;
     const platform = config.platform;
+    // The panel is drawn again while a load runs (Board to Spec): let that load finish instead of asking twice.
+    if (!forceRefresh && s.isCheckingStatus && !s.cliStatus) return;
+    if (!forceRefresh && s.isFetchingComments) {
+      const next = resolveForCurrent(config);
+      if (next.kind === 'resolved' && remoteTicketCacheKey(next.ref) === s.fetchingKey) return;
+    }
     const gen = ++s.loadGen;
     if (!s.cliStatus || s.cliStatus.platform !== platform || forceRefresh) {
       s.isCheckingStatus = true; render();
@@ -466,7 +468,7 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
   };
   const disableWorkspace = () => { ++s.loadGen; resetSpecState(false); updateConfigAndRender({ platform: 'disabled' }); };
 
-  const openOverflowMenu = (anchor: HTMLButtonElement, platform: RemoteTrackerPlatform, ticket: RemoteTicketRef | null, signedIn: boolean) => {
+  const openOverflowMenu = (anchor: HTMLButtonElement, platform: RemoteTrackerPlatform, ticket: RemoteTicketRef | null, signedIn: boolean, busy: boolean) => {
     if (anchor.getAttribute('aria-expanded') === 'true') { s.closeOverflowMenu?.(); return; }
     s.closeOverflowMenu?.();
     const doc = anchor.ownerDocument;
@@ -486,7 +488,9 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
       btn.innerHTML = `${iconSvg(icon, 14)}<span>${escapeHtml(label)}</span>`;
       btn.addEventListener('click', () => { closeMenu(false); onSelect(); });
       menu.appendChild(btn);
+      return btn;
     };
+    addItem('Refresh', 'refresh', () => void ensureLoaded(true)).disabled = busy;
     if (ticket?.url) addItem(`Open in ${remotePlatformLabel(platform)}`, 'external', () => deps.openExternalUrl(ticket.url));
     addItem('Switch platform', 'settings', () => { ++s.loadGen; resetSpecState(false); updateConfigAndRender({ platform: undefined, rule: undefined, preferredUrlField: undefined, collapsed: false }); });
     if (signedIn) addItem('Log out', 'arrow-right', () => void handleRunAction(platform, 'logout'));
@@ -496,14 +500,16 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     (anchor.closest('.sb-root') ?? doc.body).appendChild(menu);
     anchor.setAttribute('aria-expanded', 'true');
     s.closeOverflowMenu = closeMenu;
-    placeBelow(menu, anchor, 'right', { width: 196, height: 148 });
-    const items = () => Array.from(menu.querySelectorAll<HTMLElement>('.sb-menu-item'));
+    placeBelow(menu, anchor, 'right', { width: 196, height: 180 });
+    const items = () => Array.from(menu.querySelectorAll<HTMLElement>('.sb-menu-item:not(:disabled)'));
     unwatch = watchPopup({ doc, inside: [menu, anchor], close: (rf) => closeMenu(rf), items, closeOnLeave: true });
     items()[0]?.focus({ preventScroll: true });
   };
 
   const openComposer = (target: RemoteComposerTarget) => {
-    s.composerOpen = true; s.composerTarget = target; s.composerError = null; render();
+    s.composerOpen = true; s.composerTarget = target; s.composerError = null; s.userCollapsed = false;
+    if (deps.getConfig().collapsed) updateConfigAndRender({ collapsed: false }); else render();
+    s.rootEl?.querySelector<HTMLElement>('textarea')?.focus();
   };
 
   const submitComposer = async (ticket: RemoteTicketRef, markdown: string, images: RemotePastedImage[]) => {
@@ -533,8 +539,8 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     const byId = new Map(allComments.map((c) => [c.id, c]));
     const now = Date.now(); const canSend = deps.canSendToChat(); const specPath = s.context?.specPath ?? '';
     const canPost = Boolean(deps.postComment);
-    if (allComments.length === 0) {
-      list.appendChild(remoteEl(doc, 'div', 'sb-remote-empty', 'No comments on this ticket yet.'));
+    if (allComments.length === 0 && !s.composerOpen) {
+      list.appendChild(remoteEl(doc, 'p', 'sb-side-empty', 'No comments yet.'));
     }
     for (const thread of groupRemoteCommentThreads(allComments)) {
       const makeReplyHandler = (c: RemoteCommentItem) => canPost
@@ -579,10 +585,6 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
           onCancel: () => { s.composerOpen = false; s.composerTarget = null; s.composerError = null; render(); },
           onSubmit: (md, imgs) => void submitComposer(ticket, md, imgs),
         }));
-      } else {
-        const addWrap = remoteEl(doc, 'div', 'sb-remote-add-row');
-        addWrap.appendChild(remoteActionBtn(doc, 'Add comment', 'sb-remote-add-btn', () => openComposer({ platform: ticket.platform })));
-        list.appendChild(addWrap);
       }
     }
     return list;
@@ -667,20 +669,32 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
 
     s.rootEl.classList.remove('is-disabled');
     const platform = config.platform === 'ado' || config.platform === 'jira' ? config.platform : undefined;
-    const collapsed = Boolean(config.collapsed);
     const resolution = platform ? resolveForCurrent(config) : null;
     const headerTicket = s.activeTicket ?? (resolution?.kind === 'resolved' ? resolution.ref : null);
     const signedIn = Boolean(platform && (isRemoteCliReady(s.cliStatus) || s.comments !== null));
     const count = s.comments !== null ? s.comments.length : 0;
     deps.onCountChange?.(count);
+    // Only a loaded ticket with nothing on it starts closed. Setup, sign-in, errors and loading stay open.
+    const empty = resolution?.kind === 'resolved' && s.comments?.length === 0 && !s.fetchError && !s.composerOpen && isRemoteCliReady(s.cliStatus);
+    const collapsed = s.userCollapsed ?? (Boolean(config.collapsed) || empty);
+    const ticket = s.activeTicket;
+    const canAdd = Boolean(deps.postComment && ticket && s.comments !== null && !s.fetchError && !s.isFetchingComments && isRemoteCliReady(s.cliStatus));
+    const busy = s.isCheckingStatus || s.isFetchingComments || s.busyAction !== null;
 
     s.rootEl.appendChild(buildRemoteHeaderEl(doc, {
       platform, collapsed, ticket: headerTicket,
       commentCount: s.comments !== null ? s.comments.length : null,
-      busy: s.isCheckingStatus || s.isFetchingComments || s.busyAction !== null,
-      onToggleCollapse: () => { const nextCollapsed = !collapsed; updateConfigAndRender({ collapsed: nextCollapsed }); if (!nextCollapsed && platform) void ensureLoaded(false); },
-      onOpenExternal: deps.openExternalUrl, onRefresh: () => void ensureLoaded(true),
-      onOpenOverflowMenu: (anchor) => { if (platform) openOverflowMenu(anchor, platform, headerTicket, signedIn); },
+      // The body already shows its own spinner while it loads the comments.
+      busy: busy && (collapsed || !s.isFetchingComments),
+      onToggleCollapse: () => {
+        s.userCollapsed = !collapsed;
+        updateConfigAndRender({ collapsed: !collapsed });
+        s.rootEl?.querySelector<HTMLElement>('.sb-cs-toggle')?.focus({ preventScroll: true });
+        if (collapsed && platform) void ensureLoaded(false);
+      },
+      onOpenExternal: deps.openExternalUrl,
+      onAdd: canAdd ? () => openComposer({ platform: ticket!.platform }) : null,
+      onOpenOverflowMenu: (anchor) => { if (platform) openOverflowMenu(anchor, platform, headerTicket, signedIn, busy); },
     }));
     const body = remoteEl(doc, 'div', 'sb-remote-comments-body');
     body.hidden = collapsed;

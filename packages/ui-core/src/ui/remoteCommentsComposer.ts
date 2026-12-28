@@ -471,10 +471,7 @@ export function createRemoteCommentsComposer(doc: Document, opts: RemoteComposer
     opts.onDraftChange?.(textarea.value, [...images]);
   });
 
-  const pasteHint = doc.createElement('span');
-  pasteHint.className = 'sb-remote-composer-hint';
-  pasteHint.textContent = 'Paste image';
-  tools.append(bulletBtn, pasteHint);
+  tools.append(bulletBtn);
 
   const actions = doc.createElement('div');
   actions.className = 'sb-remote-composer-actions';

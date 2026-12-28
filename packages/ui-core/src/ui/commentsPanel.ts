@@ -4,7 +4,7 @@ import {
   type SpecCommentItem,
 } from '../markdown/comments.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
-import { iconSvg } from './icons.ts';
+import { iconSvg, type IconName } from './icons.ts';
 import { highlightElement, isMotionEnabled, jumpBehavior } from './motion.ts';
 
 const IGNORE_TEXT_SELECTOR =
@@ -33,6 +33,8 @@ export interface CommentsPaneCallbacks {
   onDeleteComment: (commentBlockId: string) => void;
   onJumpToTarget: (comment: SpecCommentItem, resolved: ResolvedCommentDomTarget) => void;
   onOpenCommentsTab: (commentBlockId: string) => void;
+  /** A card is about to be shown: open the list that holds it. */
+  onFocusComment?: () => void;
 }
 
 /**
@@ -907,12 +909,17 @@ export function createCommentsController(
     const actionsEl = document.createElement('div');
     actionsEl.className = 'sb-comment-actions';
 
-    const replyBtn = document.createElement('button');
-    replyBtn.type = 'button';
-    replyBtn.className = 'sb-btn sb-btn-compact sb-comment-action-btn';
-    replyBtn.setAttribute('aria-label', 'Reply to comment');
-    replyBtn.title = 'Reply to comment';
-    replyBtn.innerHTML = `${iconSvg('reply', 12)}<span>Reply</span>`;
+    const actionButton = (icon: IconName, label: string, extra = '') => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `sb-icon-btn is-sm sb-comment-action-btn${extra}`;
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      btn.innerHTML = iconSvg(icon, 13);
+      return btn;
+    };
+
+    const replyBtn = actionButton('reply', 'Reply to comment');
     replyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       editingCommentId = null;
@@ -921,33 +928,13 @@ export function createCommentsController(
       rerenderPane();
     });
 
-    const toggleStatusBtn = document.createElement('button');
-    toggleStatusBtn.type = 'button';
-    toggleStatusBtn.className = 'sb-btn sb-btn-compact sb-comment-action-btn';
-    if (isResolved) {
-      toggleStatusBtn.setAttribute('aria-label', 'Reopen comment');
-      toggleStatusBtn.title = 'Reopen comment';
-      toggleStatusBtn.innerHTML = `${iconSvg('reopen', 12)}<span>Reopen</span>`;
-      toggleStatusBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        callbacks.onSetStatus(comment.blockId, 'open');
-      });
-    } else {
-      toggleStatusBtn.setAttribute('aria-label', 'Resolve comment');
-      toggleStatusBtn.title = 'Mark as resolved';
-      toggleStatusBtn.innerHTML = `${iconSvg('check', 12)}<span>Resolve</span>`;
-      toggleStatusBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        callbacks.onSetStatus(comment.blockId, 'resolved');
-      });
-    }
+    const toggleStatusBtn = isResolved ? actionButton('reopen', 'Reopen comment') : actionButton('check', 'Resolve comment');
+    toggleStatusBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onSetStatus(comment.blockId, isResolved ? 'open' : 'resolved');
+    });
 
-    const deleteBtn = document.createElement('button');
-    deleteBtn.type = 'button';
-    deleteBtn.className = 'sb-btn sb-btn-compact sb-btn-danger sb-comment-action-btn';
-    deleteBtn.setAttribute('aria-label', 'Delete comment');
-    deleteBtn.title = 'Delete comment';
-    deleteBtn.innerHTML = iconSvg('trash', 12);
+    const deleteBtn = actionButton('trash', 'Delete comment', ' is-danger');
     deleteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (hoveredCommentId === comment.blockId) {
@@ -991,13 +978,9 @@ export function createCommentsController(
     const orphanedComments = currentComments.filter((c) => c.orphaned);
 
     if (openComments.length === 0 && resolvedComments.length === 0 && orphanedComments.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'sb-comments-empty';
-      empty.innerHTML = `
-        <div class="sb-comments-empty-icon">${iconSvg('comment', 20)}</div>
-        <div class="sb-comments-empty-title">No comments yet</div>
-        <p class="sb-comments-empty-desc">Select text or open a block's menu to add a comment.</p>
-      `;
+      const empty = document.createElement('p');
+      empty.className = 'sb-side-empty';
+      empty.textContent = 'No comments yet. Select text to add one.';
       currentPaneHost.appendChild(empty);
       return;
     }
@@ -1121,6 +1104,7 @@ export function createCommentsController(
   };
 
   const focusComment = (commentId: string) => {
+    callbacks.onFocusComment?.();
     const comment = currentComments.find((c) => c.blockId === commentId);
     if (comment?.status === 'resolved') {
       resolvedSectionOpen = true;
