@@ -72,6 +72,15 @@
   outline-offset: -2px;
 }
 
+/* Holds the columns and the scrollbar along their bottom edge, which must not scroll with them. */
+.sb-colb-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .sb-colb-cols {
   flex: 1;
   min-height: 0;
@@ -81,6 +90,7 @@
 }
 
 .sb-colb-wrap {
+  position: relative;
   flex: none;
   display: flex;
   width: var(--sb-colb-width);
@@ -106,13 +116,56 @@
   width: 8px;
   cursor: col-resize;
   touch-action: none;
-  background: linear-gradient(var(--sb-border), var(--sb-border)) center / 1px 100% no-repeat;
+  background: linear-gradient(transparent, var(--sb-border) 18%, var(--sb-border) 60%, transparent 96%) center / 1px 100% no-repeat;
+}
+
+@media (prefers-contrast: more) {
+  .sb-colb-resize {
+    background-image: linear-gradient(var(--sb-border), var(--sb-border));
+  }
 }
 
 .sb-colb-resize:hover,
 .sb-colb-resize:active {
   background-image: linear-gradient(var(--sb-accent), var(--sb-accent));
   background-size: 2px 100%;
+}
+
+/* Overlay scrollbars (ui/columnScrollbars.ts). Colours and states: those of the file list. */
+.sb-colb-bar-y {
+  /* Beside the resize grip. */
+  right: 8px;
+}
+
+.sb-colb-view.has-x .sb-colb-bar-y {
+  bottom: 10px;
+}
+
+.sb-colb.is-narrow .sb-colb-bar-y {
+  right: 0;
+}
+
+.sb-colb-bar-x {
+  top: auto;
+  left: 0;
+  width: auto;
+  height: 10px;
+  z-index: 5;
+}
+
+.sb-colb-bar-x > .sb-tree-scrollbar-thumb {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  height: 10px;
+  min-height: 0;
+  min-width: 24px;
+}
+
+.sb-colb-view:hover > .sb-colb-bar-x > .sb-tree-scrollbar-thumb,
+.sb-colb-wrap:hover > .sb-colb-bar-y > .sb-tree-scrollbar-thumb {
+  opacity: 1;
 }
 
 .sb-colb.is-narrow .sb-colb-wrap {

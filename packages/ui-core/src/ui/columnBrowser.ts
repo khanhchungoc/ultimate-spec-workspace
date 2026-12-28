@@ -8,6 +8,7 @@ import type { SearchHeading } from '../search.ts';
 import { attachColumnDrag, columnDropAt } from './columnDrag.ts';
 import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex } from './columnModel.ts';
 import { columnHtml, emptyHtml, errorHtml, columnFileRowHtml, headingRowHtml, hiddenToggleHtml, loadingHtml } from './columnRows.ts';
+import { attachColumnScrollbars } from './columnScrollbars.ts';
 import { handleCopyLinkClick } from './copyLinkButton.ts';
 import { wantsNewTab } from './contextMenu.ts';
 import { isMarkdownFile, type FileRowRules } from './fileBrowser.ts';
@@ -82,10 +83,12 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   el.innerHTML =
     `<div class="sb-colb-panel"><div class="sb-colb-head"><span class="sb-colb-title sb-truncate"></span>` +
     (host.close ? `<button type="button" class="sb-icon-btn is-sm sb-colb-close" aria-label="Close" title="Close">${iconSvg('close', 14)}</button>` : '') +
-    `</div><button type="button" class="sb-colb-back" hidden></button><div class="sb-colb-cols"></div></div>`;
+    `</div><button type="button" class="sb-colb-back" hidden></button><div class="sb-colb-view"><div class="sb-colb-cols sb-has-overlay-scrollbar"></div></div></div>`;
   const cols = el.querySelector<HTMLElement>('.sb-colb-cols')!;
   const title = el.querySelector<HTMLElement>('.sb-colb-title')!;
   const back = el.querySelector<HTMLButtonElement>('.sb-colb-back')!;
+  const view = el.querySelector<HTMLElement>('.sb-colb-view')!;
+  const bars = attachColumnScrollbars(view, cols);
 
   let dir = '';
   let cursor = '';
@@ -230,6 +233,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     fitNames(cols);
     for (const c of columns()) c.scrollTop = scrolls.get(c.parentElement!.dataset.colbKey) ?? 0;
     cols.scrollLeft = scrollLeft;
+    bars.draw();
     if (refocus) (slug ? cols.querySelector<HTMLElement>(`[data-colb-slug="${CSS.escape(slug)}"]`) : null)?.focus({ preventScroll: true }) ?? focusCursor();
     // Drawing again stopped the scroll to a new column.
     if (revealing) reveal();
@@ -447,7 +451,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     if (atEnd()) revealing = false;
   }, { passive: true });
   for (const type of ['wheel', 'pointerdown', 'keydown']) {
-    cols.addEventListener(type, () => (revealing = false), { passive: true, capture: true });
+    view.addEventListener(type, () => (revealing = false), { passive: true, capture: true });
   }
   back.addEventListener('click', goBack);
   el.querySelector('.sb-colb-close')?.addEventListener('click', () => host.close?.());
@@ -698,6 +702,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       observer?.disconnect();
       drag.destroy();
       manage?.destroy();
+      bars.destroy();
       el.remove();
     },
   };

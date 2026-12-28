@@ -16,7 +16,10 @@ export function columnDropAt(target: EventTarget | null): { dir: string; el: HTM
   const element = elementOf(target);
   const row = element?.closest<HTMLElement>('.sb-colb-row[data-toggle-dir]');
   if (row) return { dir: row.dataset.toggleDir!, el: row };
-  const column = element?.closest<HTMLElement>('[data-dir-children]');
+  // The scrollbar of a column lies over it, beside it in the page.
+  const column =
+    element?.closest<HTMLElement>('[data-dir-children]') ??
+    element?.closest('.sb-colb-bar-y')?.parentElement?.querySelector<HTMLElement>('[data-dir-children]');
   return column ? { dir: column.dataset.dirChildren!, el: column } : null;
 }
 

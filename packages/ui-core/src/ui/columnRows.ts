@@ -65,7 +65,8 @@ export function errorHtml(dir: string): string {
 
 /** `dir` is the folder of a file column, and null for the headings column. */
 export function columnHtml(key: string, dir: string | null, label: string, width: number, body: string): string {
-  const cls = dir === null ? 'sb-colb-col' : dir ? 'sb-colb-col sb-tree-children' : 'sb-colb-col sb-tree-inner';
+  const tree = dir === null ? '' : dir ? ' sb-tree-children' : ' sb-tree-inner';
+  const cls = `sb-colb-col sb-has-overlay-scrollbar${tree}`;
   const data = dir === null ? '' : ` data-dir-children="${escapeHtml(dir)}"`;
   return (
     `<div class="sb-colb-wrap" data-colb-key="${escapeHtml(key)}" style="--sb-colb-width:${width}px">` +
