@@ -5,6 +5,7 @@ import {
   type DiagramMountHandle,
   type PickedDiagramItem,
 } from './diagramRouter.ts';
+import type { DiagramCreationUi } from './diagramEmbed.ts';
 
 export interface LazyDiagramMountHandle extends DiagramMountHandle {
   hibernate: () => boolean;
@@ -140,6 +141,16 @@ export function mountLazyDiagramCard(
     updateCallbacks: (nextCallbacks: DiagramMountCallbacks) => {
       latestCallbacks = nextCallbacks;
       inner?.updateCallbacks(nextCallbacks);
+    },
+    enterEdit: (creation?: DiagramCreationUi) => {
+      if (destroyed) return;
+      mountInner().enterEdit?.(creation);
+    },
+    exitEdit: () => {
+      inner?.exitEdit?.();
+    },
+    setCreationBusy: (busy: boolean) => {
+      inner?.setCreationBusy?.(busy);
     },
     getCard: () => inner?.getCard() ?? placeholderEl ?? currentHost,
     getIframe: () => inner?.getIframe() ?? null,

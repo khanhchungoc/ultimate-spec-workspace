@@ -415,7 +415,7 @@ test.describe('@web web host', () => {
     await card.frameLocator('iframe').locator('#btn-save').click();
     await expect.poll(() => readFile(page, 'flow.md')).toContain('Rooms API');
     await expect(page.locator('#sb-doc .is-diagram-editing')).toBeVisible();
-    await card.getByRole('button', { name: /^Done/ }).click();
+    await card.frameLocator('iframe').locator('#btn-host-done').click();
     await expect(page.locator('#sb-doc .is-diagram-editing')).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Edit diagram' })).toBeFocused();
   });
