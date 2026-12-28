@@ -296,7 +296,7 @@ import { settingsMenuHtml } from './settingsMenuHtml.ts';
 import type { ColumnSearchHost } from './columnSearch.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
 import { rootLabel } from './columnModel.ts';
-import { createFolderPane } from './folderPane.ts';
+import { createFolderPane, folderColumnSettings } from './folderPane.ts';
 import { createHostFileList, type AppFileBrowser } from './hostFileList.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
@@ -2197,8 +2197,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tableColWidths: s.tableColWidths ?? session.settings.tableColWidths,
       drawerPinned: s.drawerPinned ?? session.settings.drawerPinned,
       drawerWidth: s.drawerWidth ?? session.settings.drawerWidth,
-      folderPanePinned: s.folderPanePinned ?? session.settings.folderPanePinned,
-      folderPaneHeight: s.folderPaneHeight ?? session.settings.folderPaneHeight,
+      ...folderColumnSettings(s, session.settings),
       contentWidth: s.contentWidth ?? session.settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? session.settings.rightPanelCollapsed,
       rightPanelWidth: s.rightPanelWidth ?? session.settings.rightPanelWidth,
@@ -12619,8 +12618,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksOpen: next.bookmarksOpen ?? session.settings.bookmarksOpen,
       bookmarksHeight: next.bookmarksHeight ?? session.settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? session.settings.collapsedBookmarkFolders,
-      folderPanePinned: next.folderPanePinned ?? session.settings.folderPanePinned,
-      folderPaneHeight: next.folderPaneHeight ?? session.settings.folderPaneHeight,
+      ...folderColumnSettings(next, session.settings),
       rightPanelCollapsed: next.rightPanelCollapsed ?? session.settings.rightPanelCollapsed,
       rightPanelWidth: next.rightPanelWidth ?? session.settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? session.settings.rightPanelTab,

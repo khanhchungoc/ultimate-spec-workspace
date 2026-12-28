@@ -1,4 +1,5 @@
 /** The pane under the toolbar that holds the folder columns when they are pinned. */
+import type { UserSettings } from '../adapter.ts';
 import type { AppSession } from './appSession.ts';
 import { attachPaneResize, clampPaneHeight } from './paneResize.ts';
 
@@ -18,6 +19,15 @@ export interface FolderPane {
   topRect(): { bottom: number; height: number };
   /** The settings were loaded or changed. */
   apply(): void;
+}
+
+/** The settings of the folder columns in `next`; one that it lacks stays as it is. */
+export function folderColumnSettings(next: UserSettings, current: UserSettings) {
+  return {
+    folderPanePinned: next.folderPanePinned ?? current.folderPanePinned,
+    folderPaneHeight: next.folderPaneHeight ?? current.folderPaneHeight,
+    folderDropHeight: next.folderDropHeight ?? current.folderDropHeight,
+  };
 }
 
 export function createFolderPane(

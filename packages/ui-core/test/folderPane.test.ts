@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppSession } from '../src/ui/appSession.ts';
 import { appToolbarHtml } from '../src/ui/appToolbarHtml.ts';
-import { createFolderPane } from '../src/ui/folderPane.ts';
+import { createFolderPane, folderColumnSettings } from '../src/ui/folderPane.ts';
 
 type Handler = (e: unknown) => void;
 function element(extra: Record<string, unknown> = {}) {
@@ -119,4 +119,10 @@ test('the pin button is hidden for now, so a saved pin shows no pane', () => {
   const m = mount({ folderPanePinned: true });
   m.button.hidden = true;
   assert.equal(m.pane.pinned(), false);
+});
+
+test('changed settings keep the folder column values that they lack, and take a height of 0', () => {
+  const current = { fontSize: 'medium' as const, folderPanePinned: true, folderPaneHeight: 300, folderDropHeight: 500 };
+  assert.deepEqual(folderColumnSettings({ fontSize: 'medium' }, current), { folderPanePinned: true, folderPaneHeight: 300, folderDropHeight: 500 });
+  assert.equal(folderColumnSettings({ fontSize: 'medium', folderDropHeight: 0 }, current).folderDropHeight, 0);
 });
