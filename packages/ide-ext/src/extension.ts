@@ -36,6 +36,7 @@ import {
 } from './safeFiles';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
+import { createLineLinkRedirect } from './lineLinkRedirect';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type WalkSpecTreeOptions } from './specTree';
 import { createLinkDescriber } from './linkInfo';
 import { createAllowedSpecLinks } from './allowedSpecLinks';
@@ -894,6 +895,10 @@ function tryRevealPanel(
   }
 }
 
+function isLineLinkRedirectEnabled(): boolean {
+  return vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('openLineLinksInViewer', true);
+}
+
 function isReuseSingleTabEnabled(): boolean {
   return vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('reuseSingleTab', false);
 }
@@ -1271,12 +1276,13 @@ function openNewHomePanel(context: vscode.ExtensionContext, boardScope?: string)
   });
 }
 
-/** Opens a file in its own spec tab. If a spec tab already shows the file, goes to that tab. */
-async function openUriInNewTab(context: vscode.ExtensionContext, targetUri: vscode.Uri): Promise<void> {
+/** Opens a file in its own spec tab. If a spec tab already shows the file, goes to that tab. A `line` link follows the single-tab setting. */
+async function openUriInNewTab(context: vscode.ExtensionContext, targetUri: vscode.Uri, line?: number): Promise<void> {
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(targetUri);
   const rootDir = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(targetUri.fsPath);
   const rel = toWorkspaceRelPath(targetUri, rootDir) || path.basename(targetUri.fsPath);
-  await openSpecFileInNewTab(context, { rootDir, resolved: targetUri.fsPath }, rel, null, { forceNewTab: true });
+  const forceNewTab = !line || !workspaceFolder;
+  await openSpecFileInNewTab(context, { rootDir, resolved: targetUri.fsPath }, rel, null, { forceNewTab, line });
 }
 
 /** Opens a file in the reusable spec tab (when enabled) or in its own tab when `forceNewTab` is set. */
@@ -1285,23 +1291,26 @@ async function openSpecFileInNewTab(
   target: ResolvedWorkspacePath,
   fallbackRel: string,
   headingSlug: string | null,
-  opts?: { forceNewTab?: boolean; preserveFocus?: boolean; inBoardTab?: boolean }
+  opts?: { forceNewTab?: boolean; preserveFocus?: boolean; inBoardTab?: boolean; line?: number }
 ): Promise<void> {
   const ext = path.extname(target.resolved).toLowerCase();
   const targetUri = vscode.Uri.file(target.resolved);
   const targetRel =
     toWorkspaceRelPath(targetUri, target.rootDir) ||
+    (opts?.line && vscode.workspace.workspaceFolders?.length ? externalFileToken(target.resolved) : '') ||
     normalizeSlashes(path.relative(target.rootDir, target.resolved)) ||
     normalizeSlashes(fallbackRel);
   const fsKey = normalizeFsKey(target.resolved);
   const forceNewTab = Boolean(opts?.forceNewTab);
   const preserveFocus = Boolean(opts?.preserveFocus);
+  const lineOpts = opts?.line ? { opts: { line: opts.line } } : {};
+  const show = (panel: vscode.WebviewPanel) => postToSpec(panel, { type: 'switchFile', path: targetRel, headingSlug, ...lineOpts });
 
   // A review session is open: previewable files load inside it, others open as usual plus a notice there.
   const owner = reviewOwner;
   if (owner && tryRevealPanel(owner, undefined, preserveFocus)) {
     if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
-      postToSpec(owner, { type: 'switchFile', path: targetRel, headingSlug });
+      show(owner);
     } else {
       await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false, preserveFocus });
       postToSpec(owner, { type: 'reviewNotice', path: targetRel });
@@ -1311,15 +1320,13 @@ async function openSpecFileInNewTab(
 
   const alreadyOpen = specTabRegistry.findByFile(fsKey);
   if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, undefined, preserveFocus)) {
-    if (headingSlug) {
-      postToSpec(alreadyOpen, { type: 'switchFile', path: targetRel, headingSlug });
-    }
+    if (headingSlug || opts?.line) show(alreadyOpen);
     return;
   }
 
   // A story from the Specs sidebar takes the tab of the spec board, so Back returns to the board.
   if (opts?.inBoardTab && boardPanel && isPreviewableSpecFile(target.resolved) && tryRevealPanel(boardPanel, undefined, preserveFocus)) {
-    postToSpec(boardPanel, { type: 'switchFile', path: targetRel, headingSlug });
+    show(boardPanel);
     return;
   }
 
@@ -1331,10 +1338,11 @@ async function openSpecFileInNewTab(
       } catch {
         // Ignore title update errors if panel is closing
       }
-      postToSpec(existing, { type: 'switchFile', path: targetRel, headingSlug });
+      show(existing);
       return;
     }
     openOrRevealPanel(context, targetUri, { headingSlug, preserveFocus });
+    if (opts?.line && standalonePanel) show(standalonePanel);
     return;
   }
 
@@ -1351,14 +1359,14 @@ async function openSpecFileInNewTab(
     );
     if (existingPanel && aliveSpecPanels.has(existingPanel)) {
       const showingDifferentFile = specTabRegistry.getFile(existingPanel)?.fsKey !== fsKey;
-      if (headingSlug || showingDifferentFile) {
+      if (headingSlug || showingDifferentFile || opts?.line) {
         pendingHeadingByPath.delete(fsKey);
-        postToSpec(existingPanel, {
-          type: 'switchFile',
-          path: targetRel,
-          headingSlug,
-        });
+        show(existingPanel);
       }
+    } else if (opts?.line) {
+      // A new tab: the message waits until its page is ready.
+      const panel = openCustomEditorPanels.get(fsKey);
+      if (panel) show(panel);
     }
   } else if (isPreviewableSpecFile(target.resolved)) {
     if (headingSlug) {
@@ -4198,6 +4206,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(onTabChange),
     vscode.window.tabGroups.onDidChangeTabGroups(onTabChange),
+    createLineLinkRedirect(vscode, { enabled: isLineLinkRedirectEnabled, open: (uri, line) => openUriInNewTab(context, uri, line) }),
     { dispose: () => void breadcrumbToggle.restore() }
   );
   syncBreadcrumbs = () => void breadcrumbToggle.sync(); // viewer settings panel toggles the feature
