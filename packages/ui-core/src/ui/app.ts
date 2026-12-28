@@ -17,7 +17,7 @@ import {
 } from './accessHistoryPage.ts';
 import { createAppSession } from './appSession.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
-import { attachOpenTabsMenu } from './openTabsMenu.ts';
+import { attachAdapterTabsMenu } from './openTabsMenu.ts';
 import type {
   AuthorUncertainty,
   ExternalChangeEvent,
@@ -786,7 +786,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
   const openTabsBtnEl = container.querySelector('#sb-open-tabs-btn') as HTMLButtonElement;
-  let openTabsMenu: ReturnType<typeof attachOpenTabsMenu> | null = null;
+  let openTabsMenu: ReturnType<typeof attachAdapterTabsMenu> = null;
   const reviewBtnEl = container.querySelector('#sb-review-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
@@ -10121,17 +10121,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
-  if (adapter.getOpenTabs && adapter.switchToTab) {
-    openTabsBtnEl.hidden = false;
-    openTabsMenu = attachOpenTabsMenu(openTabsBtnEl, {
-      getTabs: () => adapter.getOpenTabs!(),
-      onSwitchTab: (tabId) => adapter.switchToTab!(tabId),
-      onCloseTab: adapter.closeTab ? (tabId) => adapter.closeTab!(tabId) : undefined,
-    });
-    if (adapter.onOpenTabsChanged) {
-      adapter.onOpenTabsChanged(() => openTabsMenu?.refresh());
-    }
-  }
+  openTabsMenu = attachAdapterTabsMenu(openTabsBtnEl, adapter);
   drawerBtnEl.addEventListener('click', () => {
     void toggleDrawer();
   });

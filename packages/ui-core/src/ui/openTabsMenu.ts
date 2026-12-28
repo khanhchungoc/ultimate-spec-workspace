@@ -1,4 +1,4 @@
-import type { OpenTabItem } from '../adapter.ts';
+import type { OpenTabItem, StorageAdapter } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 import { placeBelow, watchPopup } from './popup.ts';
@@ -7,6 +7,8 @@ export interface OpenTabsMenuOptions {
   getTabs: () => OpenTabItem[] | Promise<OpenTabItem[]>;
   onSwitchTab: (tabId: string) => void | Promise<void>;
   onCloseTab?: (tabId: string) => void | Promise<void>;
+  /** Adds the "New tab" row. */
+  onNewTab?: () => void;
 }
 
 export interface OpenTabsMenuHandle {
@@ -19,12 +21,8 @@ export interface OpenTabsMenuHandle {
 }
 
 export function formatOpenTabCountBadge(count: number): { text: string; label: string } {
-  if (count >= 2) {
-    return { text: String(count), label: `Open tabs (${count})` };
-  }
-  return { text: '', label: 'Open tabs' };
+  return { text: String(count), label: count >= 2 ? `Open tabs (${count})` : 'Open tabs' };
 }
-
 
 function homeIconSvg(size = 14): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
@@ -70,6 +68,24 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean): strin
     `${closeHtml}` +
     `</div>`
   );
+}
+
+const newTabHtml = (): string =>
+  `<button type="button" role="menuitem" tabindex="-1" class="sb-menu-item sb-open-tab-new">${iconSvg('plus', 14)}<span>New tab</span></button>`;
+
+/** The menu of the host's open tabs. Null when the host has none. */
+export function attachAdapterTabsMenu(btn: HTMLButtonElement, adapter: StorageAdapter): OpenTabsMenuHandle | null {
+  if (!adapter.getOpenTabs || !adapter.switchToTab) return null;
+  btn.hidden = false;
+  const menu = attachOpenTabsMenu(btn, {
+    getTabs: () => adapter.getOpenTabs!(),
+    onSwitchTab: (tabId) => adapter.switchToTab!(tabId),
+    onCloseTab: adapter.closeTab ? (tabId) => adapter.closeTab!(tabId) : undefined,
+    // An empty path is Home.
+    onNewTab: adapter.openInNewTab ? () => void adapter.openInNewTab!('') : undefined,
+  });
+  adapter.onOpenTabsChanged?.(() => menu.refresh());
+  return menu;
 }
 
 /**
@@ -130,27 +146,29 @@ export function attachOpenTabsMenu(
   }
 
   function getFocusableItems(menu: HTMLElement): HTMLButtonElement[] {
-    return Array.from(menu.querySelectorAll<HTMLButtonElement>('.sb-open-tab-btn'));
+    return Array.from(menu.querySelectorAll<HTMLButtonElement>('.sb-open-tab-btn, .sb-open-tab-new'));
   }
 
   function updateCountBadge(count: number): void {
     const badge = formatOpenTabCountBadge(count);
     const countEl = btn.querySelector('.sb-open-tabs-count') as HTMLElement | null;
-    if (countEl) {
-      countEl.textContent = badge.text;
-      countEl.hidden = badge.text.length === 0;
-    }
+    if (countEl) countEl.textContent = badge.text;
     btn.title = badge.label;
     btn.setAttribute('aria-label', badge.label);
   }
 
-  /** A menu must hold menu items, so the list is not a menu while it shows a message. */
-  function showMessage(listEl: HTMLElement | null, text: string): void {
-    if (!listEl) return;
+  /** A message stands outside the list: a menu holds menu items only, and the list is a menu only if it has one. */
+  function showMessage(menu: HTMLElement, text: string): void {
+    const listEl = menu.querySelector<HTMLElement>('.sb-open-tabs-list');
+    const messageEl = menu.querySelector<HTMLElement>('.sb-open-tabs-empty');
+    if (!listEl || !messageEl) return;
     const hadFocus = listEl.contains(doc.activeElement);
-    listEl.removeAttribute('role');
-    listEl.innerHTML = `<div class="sb-open-tabs-empty" role="status">${text}</div>`;
-    if (hadFocus) btn.focus();
+    messageEl.textContent = text;
+    messageEl.hidden = false;
+    if (opts.onNewTab) listEl.setAttribute('role', 'menu');
+    else listEl.removeAttribute('role');
+    listEl.innerHTML = opts.onNewTab ? newTabHtml() : '';
+    if (hadFocus) (getFocusableItems(menu)[0] ?? btn).focus();
   }
 
   /** Drawing the rows again removes the focused one: go back to it, or to its neighbor if that tab closed. */
@@ -162,7 +180,9 @@ export function attachOpenTabsMenu(
     const oldIdx = oldRow ? rows().indexOf(oldRow) : -1;
     const oldId = oldRow ? tabIdOf(oldRow) : undefined;
     const onClose = Boolean(focused?.classList.contains('sb-open-tab-close'));
+    const onNew = Boolean(focused?.classList.contains('sb-open-tab-new'));
     draw();
+    if (onNew) listEl.querySelector<HTMLElement>('.sb-open-tab-new')?.focus();
     if (oldIdx < 0) return;
     const now = rows();
     const same = now.find((row) => tabIdOf(row) === oldId);
@@ -178,15 +198,16 @@ export function attachOpenTabsMenu(
     const listEl = menu.querySelector('.sb-open-tabs-list') as HTMLElement | null;
     if (!listEl) return;
     if (tabs.length === 0) {
-      showMessage(listEl, 'No open tabs');
-      positionMenu(menu);
+      showFinalMessage(menu, 'No open tabs');
       return;
     }
     const headerHtml = `<div class="sb-open-tabs-header" aria-hidden="true">Open tabs (${tabs.length})</div>`;
     const canClose = typeof opts.onCloseTab === 'function';
+    const footerHtml = opts.onNewTab ? `<div class="sb-menu-sep" role="separator"></div>${newTabHtml()}` : '';
+    menu.querySelector<HTMLElement>('.sb-open-tabs-empty')!.hidden = true;
     listEl.setAttribute('role', 'menu');
     keepFocus(listEl, () => {
-      listEl.innerHTML = headerHtml + tabs.map((tab) => renderOpenTabRowHtml(tab, canClose)).join('');
+      listEl.innerHTML = headerHtml + tabs.map((tab) => renderOpenTabRowHtml(tab, canClose)).join('') + footerHtml;
     });
     positionMenu(menu);
     if (focusFirstOnLoad) {
@@ -197,6 +218,15 @@ export function attachOpenTabsMenu(
     }
   }
 
+  /** No tabs to list: a keyboard user who entered the menu lands on "New tab". */
+  function showFinalMessage(menu: HTMLElement, text: string): void {
+    showMessage(menu, text);
+    positionMenu(menu);
+    if (!focusFirstOnLoad) return;
+    focusFirstOnLoad = false;
+    getFocusableItems(menu)[0]?.focus();
+  }
+
   function loadTabs(menu: HTMLElement): void {
     const seq = ++requestSeq;
     const listEl = menu.querySelector('.sb-open-tabs-list') as HTMLElement | null;
@@ -204,8 +234,7 @@ export function attachOpenTabsMenu(
     try {
       result = opts.getTabs();
     } catch {
-      showMessage(listEl, 'Could not load open tabs');
-      positionMenu(menu);
+      showFinalMessage(menu, 'Could not load open tabs');
       return;
     }
 
@@ -215,7 +244,7 @@ export function attachOpenTabsMenu(
     }
 
     if (listEl && !listEl.querySelector('.sb-open-tab-row')) {
-      showMessage(listEl, 'Loading open tabs…');
+      showMessage(menu, 'Loading open tabs…');
     }
     positionMenu(menu);
 
@@ -226,8 +255,7 @@ export function attachOpenTabsMenu(
       },
       () => {
         if (destroyed || seq !== requestSeq || activeMenu !== menu) return;
-        showMessage(listEl, 'Could not load open tabs');
-        positionMenu(menu);
+        showFinalMessage(menu, 'Could not load open tabs');
       },
     );
   }
@@ -247,7 +275,11 @@ export function attachOpenTabsMenu(
     const listEl = doc.createElement('div');
     listEl.className = 'sb-open-tabs-list';
     listEl.setAttribute('aria-label', 'Open tabs');
-    menu.appendChild(listEl);
+    const messageEl = doc.createElement('div');
+    messageEl.className = 'sb-open-tabs-empty';
+    messageEl.setAttribute('role', 'status');
+    messageEl.hidden = true;
+    menu.append(messageEl, listEl);
 
     // Place immediately after trigger so browsers avoid implicit aria-details.
     if (typeof btn.after === 'function') {
@@ -291,6 +323,12 @@ export function attachOpenTabsMenu(
         return;
       }
 
+      if (target?.closest?.('.sb-open-tab-new')) {
+        close(true);
+        opts.onNewTab?.();
+        return;
+      }
+
       const tabBtn = target?.closest?.('.sb-open-tab-btn') as HTMLElement | null;
       if (!tabBtn) return;
       const tabId = tabBtn.dataset.tabId;
@@ -325,7 +363,7 @@ export function attachOpenTabsMenu(
       inside: [menu, btn],
       close,
       items: () => getFocusableItems(menu),
-      current: (items) => items.findIndex((el) => focusedRow()?.contains(el)),
+      current: (items) => items.findIndex((el) => el === doc.activeElement || focusedRow()?.contains(el)),
       onKey: onRowKey,
       closeOnLeave: true,
     });

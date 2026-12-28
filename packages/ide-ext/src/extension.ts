@@ -1902,8 +1902,8 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
-          if (rel === BOARD_VIEW_PATH) {
-            openNewHomePanel(context, (headingSlug ?? ':all').slice(0, 2000));
+          if (!rel || rel === BOARD_VIEW_PATH) {
+            openNewHomePanel(context, rel ? (headingSlug ?? ':all').slice(0, 2000) : undefined);
             reply(true);
             break;
           }

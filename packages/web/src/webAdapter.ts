@@ -737,6 +737,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     initialView: env.initialView,
     async openInNewTab(rel, headingSlug, docRel, view) {
+      if (!rel) return env.openTab('', null);
       if (rel === BOARD_VIEW_PATH) return env.openTab(rel, headingSlug ?? null);
       const path = await resolveReadable(rel, docRel);
       if (isSpecBrowserFile(path)) env.openTab(path, headingSlug ?? null, view);

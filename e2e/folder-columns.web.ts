@@ -64,6 +64,12 @@ test.describe('@web folder columns', () => {
   let errors: string[] = [];
 
   test.beforeEach(async ({ page }) => {
+    // The pin button is hidden for now. Show it, so the pinned pane stays tested, also after a reload.
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        document.querySelector('#sb-folder-pane-btn[hidden]')?.removeAttribute('hidden');
+      }).observe(document, { childList: true, subtree: true });
+    });
     errors = [];
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => {

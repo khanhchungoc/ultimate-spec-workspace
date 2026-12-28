@@ -9,9 +9,9 @@ test('splitTabPath splits nested, backslash, and root paths', () => {
   assert.deepEqual(splitTabPath('README.md'), { base: 'README.md', dir: '' });
 });
 
-test('formatOpenTabCountBadge shows count only when 2 or more tabs are open', () => {
-  assert.deepEqual(formatOpenTabCountBadge(0), { text: '', label: 'Open tabs' });
-  assert.deepEqual(formatOpenTabCountBadge(1), { text: '', label: 'Open tabs' });
+test('formatOpenTabCountBadge shows the count, and names it from 2 tabs', () => {
+  assert.deepEqual(formatOpenTabCountBadge(0), { text: '0', label: 'Open tabs' });
+  assert.deepEqual(formatOpenTabCountBadge(1), { text: '1', label: 'Open tabs' });
   assert.deepEqual(formatOpenTabCountBadge(2), { text: '2', label: 'Open tabs (2)' });
   assert.deepEqual(formatOpenTabCountBadge(7), { text: '7', label: 'Open tabs (7)' });
 });

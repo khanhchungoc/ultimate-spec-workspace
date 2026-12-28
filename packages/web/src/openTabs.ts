@@ -7,6 +7,8 @@ export interface WebOpenTabsOptions {
   createChannel?: (name: string) => BroadcastChannelLike | null;
   /** Stable id of the opened folder: tabs showing other folders are not listed. */
   scope?: string;
+  /** The page starts on Home, which is not recorded as a path: list it until a path is. */
+  startsOnHome?: boolean;
   /** Tell the user about something this tab cannot do. */
   onNotice?: (message: string) => void;
 }
@@ -191,6 +193,8 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
         byPath.set(item.path, item);
         items.push(item);
       };
+
+      if (opts.startsOnHome && sessionPaths.length === 0) add({ id: 'path:', path: '', title: 'Home', active: true, canClose: false });
 
       for (const path of sessionPaths) {
         add({
