@@ -54,7 +54,9 @@
 
 /* One row for each option: label on the left, segmented control on the right. */
 .sb-settings-section + .sb-settings-section {
-  margin-top: var(--space-12);
+  margin-top: var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--sb-border);
 }
 
 .sb-settings-heading {
@@ -99,4 +101,9 @@
     outline: 2px solid CanvasText;
     outline-offset: 1px;
   }
+}
+
+/* The last divider has the same length as the dividers between the sections. */
+.sb-settings-submenu .sb-menu-sep {
+  margin: var(--space-8) 0;
 }
