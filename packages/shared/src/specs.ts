@@ -17,6 +17,13 @@ export const isSpecInput = (path: string): boolean => MARKDOWN_RE.test(path) || 
 /** Workspace-root config file that stores team-shared spec folder and template rules. */
 export const SPEC_CONFIG_FILE = '.spec-explorer.yaml';
 
+/** The config file at the top of a workspace folder. `folder` is its path prefix, '' for the only folder. */
+export const specConfigPath = (folder: string): string => (folder ? `${folder}/${SPEC_CONFIG_FILE}` : SPEC_CONFIG_FILE);
+
+/** True for a config file at the top of a workspace folder, never for a deeper one. `folders`: the prefixes, if several. */
+export const isSpecConfigPath = (path: string, folders: readonly string[]): boolean =>
+  folders.length ? folders.some((folder) => path === specConfigPath(folder)) : path === SPEC_CONFIG_FILE;
+
 /** Matching clues extracted from a user-picked example file or folder. */
 export type TemplateClueKind = 'folderPattern' | 'fileName' | 'frontmatterType' | 'frontmatterKeys' | 'headingPrefix';
 

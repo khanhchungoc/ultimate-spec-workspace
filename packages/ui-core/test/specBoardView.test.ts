@@ -143,7 +143,7 @@ test('the empty board tells about linked folders outside the workspace, and foll
       activeElement: null,
       createElement: () => ({ innerHTML: '', setAttribute: () => undefined, addEventListener: () => undefined, contains: () => false, remove: () => void (notice = null) }),
     },
-    querySelector: (selector: string) => (selector === '.sb-bp-outside' ? notice : selector === '.sb-bp-folder' ? null : part()),
+    querySelector: (selector: string) => (selector === '.sb-bp-outside' ? notice : part()),
     querySelectorAll: () => [],
     addEventListener: () => undefined,
     removeEventListener: () => undefined,

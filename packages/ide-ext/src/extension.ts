@@ -11,7 +11,7 @@ import type {
 import { PREVIEWABLE_EXTENSIONS, SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
 import { makeMover } from '../../shared/src/linkRewrite.ts';
 import { isSafeRelativePath, normalizePath } from '../../shared/src/paths.ts';
-import { BOARD_VIEW_PATH, SPEC_CONFIG_FILE, isSpecInput, type SpecFolderSetup } from '../../shared/src/specs.ts';
+import { BOARD_VIEW_PATH, SPEC_CONFIG_FILE, isSpecConfigPath, isSpecInput, type SpecFolderSetup } from '../../shared/src/specs.ts';
 import { createSpecPageTab, rememberSpecPage, specPageBootstrap } from './specPageTabs.ts';
 import type { SpecEvent, SpecPageMessage } from './webview/messages.ts';
 import { workspaceName } from './workspaceName';
@@ -39,6 +39,7 @@ import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfir
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { createLineLinkRedirect } from './lineLinkRedirect';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type WalkSpecTreeOptions } from './specTree';
+import { resolveInRoots, resolveReadable, type ResolvedWorkspacePath } from './workspacePaths';
 import { createLinkDescriber } from './linkInfo';
 import { createAllowedSpecLinks } from './allowedSpecLinks';
 import { createBackgroundSpecScan, type BackgroundSpecScan } from './backgroundSpecScan';
@@ -203,11 +204,6 @@ const DEFAULT_SETTINGS = {
   diffMode: 'sticky',
   outsideChangeHighlights: false,
 };
-
-interface ResolvedWorkspacePath {
-  rootDir: string;
-  resolved: string;
-}
 
 function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, '/');
@@ -587,6 +583,11 @@ function prefixedFolders(): { folder: vscode.WorkspaceFolder; prefix: string }[]
   return folders.map((folder, i) => ({ folder, prefix: prefixes[i] }));
 }
 
+/** A team file at the top of a workspace folder, by its path in the workspace. */
+function isTeamFile(relPath: string): boolean {
+  return isSpecConfigPath(relPath, getWorkspaceRootDescriptors(primaryRoot()).flatMap((r) => r.prefix || []));
+}
+
 function folderByPrefix(prefix: string): vscode.WorkspaceFolder | undefined {
   return prefixedFolders().find((f) => f.prefix === prefix)?.folder;
 }
@@ -669,74 +670,17 @@ function toWorkspaceRelPath(uri: vscode.Uri, fallbackRootDir: string): string {
 }
 
 function resolveWorkspacePath(relPath: string, fallbackRootDir: string): ResolvedWorkspacePath | null {
-  if (!relPath || path.isAbsolute(relPath)) return null;
-  const folders = vscode.workspace.workspaceFolders;
-
-  if (!folders || folders.length <= 1) {
-    const rootDir = folders?.[0]?.uri.fsPath ?? fallbackRootDir;
-    const resolved = path.resolve(rootDir, relPath);
-    return isInsideRoot(resolved, rootDir) ? { rootDir, resolved } : null;
-  }
-
-  const normalized = normalizeSlashes(relPath);
-  const slashIdx = normalized.indexOf('/');
-  if (slashIdx <= 0) return null;
-
-  const folderName = normalized.slice(0, slashIdx);
-  const innerRel = normalized.slice(slashIdx + 1);
-  if (!innerRel || path.isAbsolute(innerRel)) return null;
-
-  const folder = folderByPrefix(folderName);
-  if (!folder) return null;
-
-  const rootDir = folder.uri.fsPath;
-  const resolved = path.resolve(rootDir, innerRel);
-  return isInsideRoot(resolved, rootDir) ? { rootDir, resolved } : null;
+  return resolveInRoots(relPath, getWorkspaceRootDescriptors(fallbackRootDir));
 }
 
-async function resolveReadablePath(
+function resolveReadablePath(
   relPath: string,
   docRelativePath: string | undefined,
   fallbackRootDir: string,
   currentRelPath: string
 ): Promise<ResolvedWorkspacePath | null> {
-  if (!relPath || path.isAbsolute(relPath)) return null;
-
-  if (docRelativePath) {
-    const docTarget = resolveWorkspacePath(docRelativePath, fallbackRootDir);
-    if (docTarget) {
-      const docRelResolved = path.resolve(path.dirname(docTarget.resolved), relPath);
-      if (isInsideRoot(docRelResolved, docTarget.rootDir) && (await statAsync(docRelResolved))) {
-        return { rootDir: docTarget.rootDir, resolved: docRelResolved };
-      }
-      const rootRelResolved = path.resolve(docTarget.rootDir, relPath);
-      if (isInsideRoot(rootRelResolved, docTarget.rootDir) && (await statAsync(rootRelResolved))) {
-        return { rootDir: docTarget.rootDir, resolved: rootRelResolved };
-      }
-    }
-    const direct = resolveWorkspacePath(relPath, fallbackRootDir);
-    if (direct && (await statAsync(direct.resolved))) {
-      return direct;
-    }
-    return null;
-  }
-
-  const direct = resolveWorkspacePath(relPath, fallbackRootDir);
-  if (direct && (await statAsync(direct.resolved))) {
-    return direct;
-  }
-
-  if (currentRelPath) {
-    const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
-    if (docTarget) {
-      const resolved = path.resolve(path.dirname(docTarget.resolved), relPath);
-      if (isInsideRoot(resolved, docTarget.rootDir)) {
-        return { rootDir: docTarget.rootDir, resolved };
-      }
-    }
-  }
-
-  return direct;
+  const resolve = (rel: string) => resolveWorkspacePath(rel, fallbackRootDir);
+  return resolveReadable(relPath, docRelativePath, currentRelPath, resolve);
 }
 
 async function readHtmlDiagramsFromDisk(
@@ -3922,7 +3866,7 @@ export function activate(context: vscode.ExtensionContext) {
   const handleWorkspaceWatchEvent = async (uri: vscode.Uri, kind: WatchEventKind) => {
     const changedRel = toWorkspaceRelPath(uri, primaryRoot());
     // Also with no page open. A new or deleted name without an extension can be a folder.
-    if (changedRel && !hasSkippedDirSegment(changedRel) && (isSpecInput(changedRel) || changedRel === SPEC_CONFIG_FILE || (kind !== 'changed' && !path.extname(changedRel)))) {
+    if (changedRel && !hasSkippedDirSegment(changedRel) && (isSpecInput(changedRel) || isTeamFile(changedRel) || (kind !== 'changed' && !path.extname(changedRel)))) {
       specScan?.changed();
     }
     if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible() && !reviewedScanCache.has()) {
@@ -3933,7 +3877,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (!rel || hasSkippedDirSegment(rel)) return;
     if (wasOwnChange(uri.fsPath) || (kind !== 'deleted' && wasRecentlySaved(uri.fsPath))) {
       // Not an outside change, but the spec board still needs the new text.
-      if (kind !== 'deleted' && (isSpecInput(rel) || rel === SPEC_CONFIG_FILE)) postFilesRewritten([rel]);
+      if (kind !== 'deleted' && (isSpecInput(rel) || isTeamFile(rel))) postFilesRewritten([rel]);
       return;
     }
     if (kind !== 'changed' && (await isFolderEventAsync(uri.fsPath, kind))) {

@@ -34,6 +34,8 @@ export interface BoardPageData extends BoardPageMarks {
   about?: { summary: string } | null;
   /** Set for the page of a spec file. Without `tabs`, it has no Board and List, as for a story. */
   page?: { tabs: boolean };
+  /** The picked folder, if the board shows only the specs of one. */
+  folder?: string;
   /** Widths of the list columns after the first one, in pixels. */
   widths?: readonly number[];
 }
@@ -49,6 +51,8 @@ export interface BoardPageHost {
   peekSpec?(path: string, heading: string | null, findOpener: () => HTMLElement | null): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
+  /** Ends the pick of one folder. */
+  showAllFolders?(): void;
   /** Pins or unpins a parent. */
   togglePin?(key: string): void;
   /** Right-click, middle-click and Ctrl+click. Without it, they do nothing special. */
@@ -330,7 +334,11 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   if (!model) {
     return `<p class="sb-bp-empty" role="status">${data.failed ? 'The specs could not be read. Reload the page to try again.' : 'Reading specs…'}</p>`;
   }
-  if (model.items.size === 0) return `<p class="sb-bp-empty">No specs found in this workspace.</p>`;
+  if (model.items.size === 0) {
+    return data.folder
+      ? `<p class="sb-bp-empty">No specs found in ${escapeHtml(data.folder)}</p><button type="button" class="sb-btn" data-bp-all-folders>Show all specs</button>`
+      : '<p class="sb-bp-empty">No specs found in this workspace.</p>';
+  }
   const node = scopeNode(model, data.scope);
   if (data.view === 'files') {
     const parts = filesOf(data, node.item).length > 0 ? fileParts(data, node.item!) : [];
@@ -628,7 +636,7 @@ export function createBoardPage(
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
     const hit = event.target as Element;
-    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-all-folders],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
       rowTarget(hit);
     if (!el) return;
     const peek = el.getAttribute('data-bp-peek');
@@ -641,7 +649,9 @@ export function createBoardPage(
     const file = el.getAttribute('data-bp-file');
     const copy = el.getAttribute('data-bp-copy');
     const pin = el.getAttribute('data-bp-pin');
-    if (pin !== null) {
+    if (el.getAttribute('data-bp-all-folders') !== null) {
+      host.showAllFolders?.();
+    } else if (pin !== null) {
       host.togglePin?.(pin);
     } else if (copy !== null) {
       host.copyPath?.(copy);

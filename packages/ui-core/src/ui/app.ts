@@ -769,7 +769,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     knownFolders = folders;
     session.knownLazyDirs = lazyDirs;
     session.knownLinks = collectSpecLinks(nodes);
-    session.multiRoot = nodes.some((node) => node.workspaceRoot);
+    session.multiRoot = (session.rootFolders = nodes.filter((node) => node.workspaceRoot).map((node) => node.path)).length > 0;
     session.knownPaths = collectKnownPaths(nodes);
     verifiedLocalLinkExists.clear();
     markBrokenLinks();
