@@ -18,6 +18,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 - Version numbers in `package.json` files: CI bumps them on `main`.
 
 ## Commands (from the repo root)
+- Run tests with Node 24, as GitHub does. On Node 22, five tests of `packages/ide-ext` fail without a defect.
 - One test file: `node --experimental-strip-types --test packages/ui-core/test/linkSlicer.test.ts`. One case: add `--test-name-pattern="..."` before the path.
 - One package: `npm test --workspace=packages/ui-core`. Set `NODE_OPTIONS=--test-reporter=dot` first: 2 KB of output, not 124 KB. Failures still print in full.
 - Limits: `npm run check` (3 seconds). Run it before each commit.
