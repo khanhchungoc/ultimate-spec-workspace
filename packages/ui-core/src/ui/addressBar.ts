@@ -32,7 +32,8 @@ export interface AddressBarController {
  */
 export function formatNavbarPaths(
   activePath: string,
-  workspaceRoot: string
+  workspaceRoot: string,
+  workspaceRoots?: ReadonlyArray<{ prefix: string; rootPath: string }>
 ): { displayPath: string; fullPath: string } {
   if (!activePath) return { displayPath: '', fullPath: '' };
   const normPath = activePath.replace(/\\/g, '/').replace(/\/+/g, '/');
@@ -40,7 +41,18 @@ export function formatNavbarPaths(
   const isAbsPath = /^([a-zA-Z]:\/|\/)/.test(normPath);
 
   if (!isAbsPath) {
-    const fullPath = normRoot ? `${normRoot}/${normPath.replace(/^\//, '')}` : activePath;
+    const cleanRel = normPath.replace(/^\//, '');
+    if (workspaceRoots?.length) {
+      const slash = cleanRel.indexOf('/');
+      const first = slash === -1 ? cleanRel : cleanRel.slice(0, slash);
+      const matched = workspaceRoots.find((r) => r.prefix && r.prefix === first);
+      if (matched) {
+        const matchedRoot = matched.rootPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
+        const rest = slash === -1 ? '' : cleanRel.slice(slash + 1);
+        return { displayPath: normPath, fullPath: rest ? `${matchedRoot}/${rest}` : matchedRoot };
+      }
+    }
+    const fullPath = normRoot ? `${normRoot}/${cleanRel}` : activePath;
     return { displayPath: normPath, fullPath };
   }
 
@@ -137,7 +149,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     });
     copyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const toCopy = currentFullPath || currentPath;
+      const toCopy = currentPath;
       if (!toCopy) return;
       if (host.onCopyPath) {
         host.onCopyPath(toCopy);

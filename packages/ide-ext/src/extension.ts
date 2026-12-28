@@ -1680,9 +1680,11 @@ function bindSpecBrowserWebview(
             }
           }
           const canSendToChat = await canSendToChatPending;
+          const roots = getWorkspaceRootDescriptors(fallbackRootDir);
           reply(true, {
             settings,
             workspaceRoot,
+            workspaceRoots: roots.length > 1 ? roots : undefined,
             workspaceName: workspaceName({
               // An unsaved workspace has a made-up name.
               workspaceFile: vscode.workspace.workspaceFile?.scheme === 'untitled' ? undefined : vscode.workspace.workspaceFile?.path,

@@ -444,6 +444,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let htmlDiagrams: Record<string, string> = {};
   const isOutsideChangeHighlightsEnabled = () => session.settings.outsideChangeHighlights === true;
   let workspaceRoot = '';
+  let workspaceRoots: ReadonlyArray<{ prefix: string; rootPath: string }> = [];
   let workspaceName = '';
   let knownFolders: string[] = [];
   let workspaceTree: FileTreeNode[] = [];
@@ -1970,7 +1971,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setFilepath(path: string) {
     folderBrowser?.follow();
-    const { displayPath, fullPath } = formatNavbarPaths(session.activePath, workspaceRoot);
+    const { displayPath, fullPath } = formatNavbarPaths(session.activePath, workspaceRoot, workspaceRoots);
     addressBar.setPath(displayPath, fullPath);
     updateAddressBarBookmark();
     filepathEl.textContent = '';
@@ -13103,6 +13104,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const boot = await adapter.getBootstrap();
       loadedSettings = boot.settings;
       root = boot.workspaceRoot;
+      workspaceRoots = boot.workspaceRoots ?? [];
       workspaceName = boot.workspaceName ?? '';
       loadedHistory = boot.accessHistory;
       ideTheme = boot.theme;
