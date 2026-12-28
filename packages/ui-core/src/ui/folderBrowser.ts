@@ -6,6 +6,7 @@ import { isSpecialView } from '../accessHistory.ts';
 import { toAbsPath } from '../bookmarks.ts';
 import type { AppSession } from './appSession.ts';
 import { createColumnBrowser, type ColumnBrowser } from './columnBrowser.ts';
+import { attachDropResize } from './columnDropResize.ts';
 import { columnHost, type ColumnHostDeps } from './columnHost.ts';
 import { createColumnSearch, type ColumnSearch, type ColumnSearchHost } from './columnSearch.ts';
 import { contextMenuPoint, openContextMenu } from './contextMenu.ts';
@@ -39,8 +40,6 @@ export interface FolderBrowser {
   home(shown: boolean): HTMLElement | null;
 }
 
-/** The tallest dropdown. Below that it fits its content, see column-browser.css. */
-const HEIGHT = 380;
 const GAP = 4;
 const EDGE = 8;
 /** Opened by the columns or by the app for them: a press there leaves the columns open. */
@@ -68,17 +67,21 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
   let followedText = '';
   let followedSaved = '';
 
+  /** Set with `stop`: gives the dropdown its height. */
+  let resize: ReturnType<typeof attachDropResize> | null = null;
+  const dropTop = (): number => deps.toolbarEl.getBoundingClientRect().bottom + GAP;
+  const dropRoom = (): number =>
+    Math.max(160, Math.min(rootEl.getBoundingClientRect().bottom, doc.defaultView!.innerHeight) - dropTop() - EDGE);
+
   function place(): void {
     if (!browser || !stop) return;
-    const root = rootEl.getBoundingClientRect();
     // As wide as the toolbar, so that an open sidebar beside it stays in view.
     const bar = deps.toolbarEl.getBoundingClientRect();
-    const top = bar.bottom + GAP;
     const style = browser.el.style;
     style.left = `${bar.left + EDGE}px`;
-    style.top = `${top}px`;
+    style.top = `${dropTop()}px`;
     style.width = `${bar.width - 2 * EDGE}px`;
-    style.setProperty('--sb-colb-room', `${Math.max(160, Math.min(HEIGHT, Math.min(root.bottom, doc.defaultView!.innerHeight) - top - EDGE))}px`);
+    resize?.apply();
   }
 
   function create(): ColumnBrowser {
@@ -144,6 +147,14 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
         })
       : null;
     grown?.observe(made.el);
+    resize = attachDropResize(made.el, session, {
+      room: dropRoom,
+      save: () => void adapter.saveSettings(session.settings),
+      reset: () => {
+        peak = 0;
+        made.el.style.removeProperty('--sb-colb-peak');
+      },
+    });
     trigger()?.setAttribute('aria-expanded', 'true');
     const view = doc.defaultView;
     // In VS Code a press outside the page sends no event here: the page only loses the focus.
@@ -158,7 +169,10 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
       trigger()?.setAttribute('aria-expanded', 'false');
       view?.removeEventListener('resize', place);
       view?.removeEventListener('blur', onBlur);
+      made.el.querySelector(':scope > .sb-colb-drop-resize')?.remove();
+      resize = null;
     };
+    // `stop` is set, so this sizes the new dropdown.
     place();
     return made;
   }

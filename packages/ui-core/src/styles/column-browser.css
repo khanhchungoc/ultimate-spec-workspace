@@ -514,9 +514,24 @@
   background: linear-gradient(var(--sb-bar-edge), var(--sb-bar-edge)) top / 100% 1px no-repeat;
 }
 
+/* The dropdown has the same grip, unseen until it is pointed at, focused or dragged. */
+.sb-colb-drop-resize {
+  position: absolute;
+  z-index: 1;
+  inset-inline: var(--radius-md);
+  bottom: -5px;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+  background: center / 100% 2px no-repeat;
+}
+
 .sb-folder-pane-resize:hover,
 .sb-folder-pane-resize:focus-visible,
-.sb-folder-pane.is-resizing > .sb-folder-pane-resize {
+.sb-folder-pane.is-resizing > .sb-folder-pane-resize,
+.sb-colb-drop-resize:hover,
+.sb-colb-drop-resize:focus-visible,
+.sb-colb-drop.is-resizing > .sb-colb-drop-resize {
   outline: none;
   background-image: linear-gradient(var(--sb-accent), var(--sb-accent));
   background-size: 100% 2px;

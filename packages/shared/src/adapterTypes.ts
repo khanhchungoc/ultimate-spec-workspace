@@ -65,6 +65,8 @@ export interface UserSettings {
   /** The folder columns stay open as a pane under the toolbar, and the height of that pane. */
   folderPanePinned?: boolean;
   folderPaneHeight?: number;
+  /** The height chosen for the folder dropdown. Absent or 0: it fits its content. */
+  folderDropHeight?: number;
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
   rightPanelWidth?: number;
