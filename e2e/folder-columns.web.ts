@@ -488,6 +488,39 @@ test.describe('@web folder columns', () => {
     await expect(drawer).not.toHaveClass(/\bopen\b/);
   });
 
+  test('the dropdown is dragged taller, keeps the height over a reload, and a double-click resets it', async ({ page }) => {
+    await open(page);
+    const drop = page.locator('#app .sb-colb-drop');
+    const handle = drop.locator('.sb-colb-drop-resize');
+    const openDrop = async () => {
+      await crumb(page, 'docs').click();
+      await expect(drop).toBeVisible();
+    };
+    await openDrop();
+    const fitted = await heightOf(drop);
+    await page.mouse.move(5, 700);
+    await expect(handle).toHaveCSS('background-image', 'none');
+
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 150, { steps: 5 });
+    await page.mouse.up();
+    const dragged = await heightOf(drop);
+    expect(dragged).toBeGreaterThan(fitted + 100);
+
+    await page.keyboard.press('Escape');
+    await expect(drop).toHaveCount(0);
+    await openDrop();
+    expect(await heightOf(drop)).toBe(dragged);
+    await page.reload();
+    await openDrop();
+    expect(await heightOf(drop)).toBe(dragged);
+
+    await handle.dblclick();
+    await expect.poll(() => heightOf(drop)).toBe(fitted);
+  });
+
   test('the path bar opens the columns, the search covers the chosen folder, × widens it, a result opens', async ({ page }) => {
     const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`long/file-${String(i).padStart(2, '0')}.md`, '# Long\n']));
     await open(page, { ...TREE, ...many, 'docs/other.md': '# Other\n\nA booking.\n', 'archive/old.md': '# Old\n\nAn old booking.\n' });
