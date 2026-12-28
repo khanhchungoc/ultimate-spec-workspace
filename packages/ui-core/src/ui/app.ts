@@ -291,6 +291,7 @@ import {
 } from './viewState.ts';
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { appToolbarHtml } from './appToolbarHtml.ts';
+import type { ColumnSearchHost } from './columnSearch.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
 import { rootLabel } from './columnModel.ts';
 import { createFolderPane } from './folderPane.ts';
@@ -1390,6 +1391,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openLinkedPath(resolution.relPath, slug);
   }
 
+  /** Never opens a closed file sidebar. Null: missing, or a spot in a file, which the columns would cover. */
+  function openBookmarkInColumns(item: SuggestItem): { path: string; isDir: boolean } | null {
+    const bm = (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
+    const res = bm && resolveBookmark(bm, workspaceRoot, session.knownPaths);
+    if (!bm || !res || res.status === 'missing') return null;
+    const path = res.relPath;
+    const isDir = bm.kind === 'dir';
+    const { headingSlug, blockIndex, textHint } = bm.anchor ?? {};
+    if (!isDir && (headingSlug || blockIndex !== undefined || textHint)) return null;
+    recordRecentBookmark(bm.id);
+    if (!isDir) {
+      if (path !== session.activePath) void openFromList(path, null);
+    } else if (opensAsSpecs(bm) && adapter.capabilities.sidebarFileBrowser) {
+      board.pickFolder(path);
+      revealFolderPath(path, true);
+    } else if (opensAsSpecs(bm) && drawerEl.classList.contains('open') && (!dockedPanel || drawerPinned)) {
+      showFolderSpecs(path);
+    } else revealFolderPath(path, true);
+    return { path, isDir };
+  }
+
   function addBookmarkFromTree(relPath: string, kind: 'file' | 'dir', specs?: boolean) {
     const absPath = toAbsPath(workspaceRoot, relPath);
     const label = getFileBasename(relPath) || relPath || workspaceRoot || 'Workspace';
@@ -1593,26 +1615,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   addrSlotEl.appendChild(addressBar.el);
 
-  folderBrowser = createFolderBrowser(session, {
-    adapter,
-    pane: folderPane,
-    updateHome: () => activeHomePage?.update(buildHomePageData()),
-    rootEl,
-    toolbarEl,
-    addressEl: addressBar.el,
-    tree: () => workspaceTree,
-    lazyDirs: lazyDirCache,
-    loadDir: loadSearchFolderChildren,
-    rows: () => fileBrowser.rows,
-    reload: () => fileBrowser.reload(),
-    openFile: openFromList,
-    scrollToHeading: scrollToHeadingSlug,
-    bookmark: addBookmarkFromTree,
-    searchInFolder,
-    say: flashStatus,
-    workspaceRoot: () => workspaceRoot,
-    rootName,
-    search: {
+  function columnSearchHost(): ColumnSearchHost {
+    return {
       getSuggestions: (query, within) =>
         suggest(query, {
           files: session.knownFiles,
@@ -1642,10 +1646,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recordQuery: recordRecentSearchQuery,
       onSelect: (item) => void handleAddressBarSelect(item),
       onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
+      openBookmarkInColumns,
       onOpenPath: paste.open,
       cleanQuery: paste.query,
       onFullSearch: (query, withinPath) => openSearchView({ query, withinPath }),
-    },
+    };
+  }
+
+  folderBrowser = createFolderBrowser(session, {
+    adapter,
+    pane: folderPane,
+    updateHome: () => activeHomePage?.update(buildHomePageData()),
+    rootEl,
+    toolbarEl,
+    addressEl: addressBar.el,
+    tree: () => workspaceTree,
+    lazyDirs: lazyDirCache,
+    loadDir: loadSearchFolderChildren,
+    rows: () => fileBrowser.rows,
+    reload: () => fileBrowser.reload(),
+    openFile: openFromList,
+    scrollToHeading: scrollToHeadingSlug,
+    bookmark: addBookmarkFromTree,
+    searchInFolder,
+    say: flashStatus,
+    workspaceRoot: () => workspaceRoot,
+    rootName,
+    search: columnSearchHost(),
     canReveal: !dockedPanel,
     followInSidebar: (dir) => revealFolderPath(dir, true),
   });
