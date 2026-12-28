@@ -104,3 +104,25 @@ test('areFileTreesEqual detects structural, lazy, and hidden diffs accurately', 
   assert.equal(areFileTreesEqual(a, shallow), false);
   assert.equal(areFileTreesEqual(a, hiddenDiff), false);
 });
+
+test('areFileTreesEqual notices a link that leads elsewhere', () => {
+  const tree = (link: { real: string; inside?: string; top?: string; around?: boolean }) => [
+    { kind: 'dir' as const, name: 'x', path: 'x', symlink: true, link, children: [] },
+  ];
+  const before = tree({ real: '/r/specs', top: '/r' });
+  assert.equal(areFileTreesEqual(before, tree({ real: '/r/specs', top: '/r' })), true);
+  for (const after of [{ real: '/r/other', top: '/r' }, { real: '/r/specs' }, { real: '/r/specs', top: '/r', inside: 'specs' }, { real: '/r/specs', top: '/r', around: true }]) {
+    assert.equal(areFileTreesEqual(before, tree(after)), false, JSON.stringify(after));
+  }
+});
+
+test('a saved index of version 1 is not used: its links say nothing about their target', async (t) => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'cache.json');
+  const roots = [{ rootPath: '/repo', prefix: '', ignoredDirs: null, tree: [] }];
+  for (const [version, used] of [[1, false], [2, true]] as const) {
+    fs.writeFileSync(filePath, JSON.stringify({ version, roots }));
+    assert.equal(Boolean(await loadPersistedWorkspaceIndex(filePath, [{ rootPath: '/repo', prefix: '' }])), used);
+  }
+});
