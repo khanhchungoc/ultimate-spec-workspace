@@ -33,7 +33,7 @@ test('columns: Uncategorized only when the scope needs it, and it is last', () =
   assert.equal(render(data([item('a.md')])).includes('data-bp-col="none"'), false);
   const html = render(data([item('a.md'), item('b.md', { status: 'Shelved' })]));
   assert.ok(html.indexOf('data-bp-col="closed"') < html.indexOf('data-bp-col="none"'));
-  assert.ok(html.includes('<span>Shelved</span>'));
+  assert.ok(html.includes('</span>Shelved</span>'));
   // A search that hides the story keeps the column.
   assert.ok(render(data([item('a.md'), item('b.md', { status: 'Shelved' })]), { query: 'a.md' }).includes('data-bp-col="none"'));
 });
@@ -48,7 +48,7 @@ test('a card without a status is in Open, for stories and epics', () => {
   const html = render(data([epic, item('a.md', { status: '', parent: epic.key }), item('bare.md', { level: 'epic', title: 'Bare', status: '' })]));
   assert.equal(html.includes('data-bp-col="none"'), false);
   const open = html.split('data-bp-col="open"').slice(1).map((part) => part.split('</section>')[0]).join('');
-  assert.ok(open.includes('>Book loans</span></button>') && open.includes('>Bare</span></button>'));
+  assert.ok(open.includes('>Book loans</span></span></button>') && open.includes('>Bare</span></span></button>'));
 });
 
 test('a column shows 15 cards and names the next batch', () => {
@@ -70,7 +70,7 @@ test('blocked line shows only for started stories, with one link each', () => {
   assert.equal(count(html, 'class="sb-bp-ref"'), 2);
 });
 
-test('stage word is the current stage; without stages the exact status shows', () => {
+test('stage word is the current stage', () => {
   const html = render(data([item('a.md', {
     status: 'Doing',
     stages: [
@@ -81,11 +81,6 @@ test('stage word is the current stage; without stages the exact status shows', (
   })]));
   assert.ok(html.includes('<span>Dev</span>'));
   assert.ok(html.includes('BA: Published, Dev: Not started, Test: Not started'));
-  assert.equal(html.includes('<span>Doing</span>'), false);
-  assert.ok(render(data([item('a.md', { status: 'Doing' })])).includes('<span>Doing</span>'));
-  for (const status of ['In Progress', 'in-progress']) {
-    assert.equal(render(data([item('a.md', { status })])).includes(`<span>${status}</span>`), false, 'the column title says it');
-  }
 });
 
 test('new and changed files have the mark of the file list, and parents have a dot', () => {
@@ -165,7 +160,7 @@ test('board: an epic is one card in the column of its own status, and its storie
   const html = render(d);
   assert.equal(count(html, '<article'), 2, 'the epic and the story without an epic');
   const progress = html.split('data-bp-col="progress"')[1].split('</section>')[0];
-  assert.ok(progress.includes('>Book loans</span></button>') && progress.includes('1 of 2 closed'));
+  assert.ok(progress.includes('>Book loans</span></span></button>') && progress.includes('1 of 2 closed'));
   assert.equal(html.includes('Title a.md'), false, 'closed at first');
   assert.ok(html.includes(`class="sb-bp-cover" data-bp-scope="${epic.key}"`), 'the card opens the board of the epic');
   assert.ok(html.includes(`data-bp-peek="${epic.key}">Book loans</span>`), 'the title shows the spec');
@@ -236,7 +231,7 @@ test('board: an epic without stories is a card in the column of its own status',
   };
   const html = render(d);
   const cell = (column: string) => html.split(`data-bp-col="${column}"`)[1].split('</section>')[0];
-  assert.ok(cell('open').includes('>Planned</span></button>') && cell('closed').includes('>Retired</span></button>'));
+  assert.ok(cell('open').includes('>Planned</span></span></button>') && cell('closed').includes('>Retired</span></span></button>'));
   assert.ok(cell('open').includes(`class="sb-bp-cover" data-bp-scope="${planned.key}"`), 'the card opens the board');
   assert.ok(cell('open').includes(`data-bp-peek="${planned.key}">Planned</span>`), 'the title shows the spec');
   assert.ok(cell('open').includes('data-spec-tone="epic"'), 'the icon tells it from a story');
@@ -479,6 +474,25 @@ test('the buttons of a card are on the line of a problem, below a stage, or else
   assert.equal(line({}), 'sb-bp-meta');
   assert.equal(line({ status: 'Doing', stages }), 'sb-bp-problems');
   assert.equal(line({ status: 'Doing', stages, dependsOn: ['b.md'] }), 'sb-bp-problems');
+});
+
+test('a story card shows its exact status, unless it is the same as the column title', () => {
+  const statusOf = (extra: Partial<SpecItem>) =>
+    /class="sb-bp-state[^>]*><span[^>]*>Status: <\/span>([^<]*)</.exec(render(data([item('a.md', extra)])))?.[1] ?? null;
+  for (const status of ['Ready for Dev', 'Code Review', 'Done', 'Cancelled', 'Shelved']) assert.equal(statusOf({ status }), status);
+  for (const status of ['Open', 'in progress', 'in-progress', 'Closed', '']) assert.equal(statusOf({ status }), null, status);
+  const stages: SpecItem['stages'] = [{ name: 'Dev', value: 'Doing', state: 'doing' }];
+  assert.equal(statusOf({ status: 'Doing', stages }), 'Doing', 'also with delivery stages');
+  assert.equal(render(data([{ ...epic, status: 'Draft' }])).includes('sb-bp-state'), false, 'the column of an epic can come from its stories');
+});
+
+test('each card names its level before the title', () => {
+  const levelOf = (level: SpecItem['level']) =>
+    /class="sb-bp-cover"[^>]*><span class="sb-bp-level" data-spec-tone="(\w+)" title="(\w+)"/.exec(render(data([item('a.md', { level })])))?.slice(1);
+  assert.deepEqual(levelOf('story'), ['story', 'Story']);
+  assert.deepEqual(levelOf('feature'), ['feature', 'Feature']);
+  assert.deepEqual(levelOf('epic'), ['epic', 'Epic']);
+  assert.deepEqual(levelOf('initiative'), ['initiative', 'Initiative']);
 });
 
 test('one search finds epics, features and stories, also with words from both', () => {

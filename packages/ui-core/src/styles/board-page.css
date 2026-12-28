@@ -76,11 +76,13 @@
 /* Story card: the title button stretches over the whole card. */
 .sb-bp-card { position: relative; min-width: 0; padding: var(--space-10) var(--space-12); border: 1px solid var(--sb-border); border-radius: var(--radius-md); background: var(--sb-bg); }
 .sb-bp-card:hover { border-color: var(--sb-accent); }
-.sb-bp .sb-bp-cover { display: block; width: 100%; font-size: var(--text-lg); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+/* The title starts at the right of the level icon, also on its next lines. */
+.sb-bp .sb-bp-cover { display: flex; gap: var(--space-8); width: 100%; font-size: var(--text-lg); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .sb-bp-cover::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-md); }
 .sb-bp .sb-bp-cover:focus-visible { outline: 0; }
 .sb-bp .sb-bp-cover:focus-visible::after { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
 /* The title and the ID of a parent show its spec in the sheet. They lie above the stretched button, so the rest of the card opens its board. */
+.sb-bp-level { position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; height: 1lh; }
 .sb-bp-card .sb-bp-full { position: relative; z-index: 1; }
 .sb-bp-card :is(.sb-bp-full, .sb-bp-id[data-bp-peek]):hover { color: var(--sb-link); text-decoration: underline; text-underline-offset: 3px; }
 /* Copies the path. Its room is always there, so nothing moves on hover. On a card it lies over the end of the title. */
@@ -131,10 +133,11 @@
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
-/* It fills its line: the visuals at the left, the folder items at the right, so the card is not heavy on one side. No box at rest, so both line up with the card. */
-.sb-bp-extras { display: flex; flex: 1 1 auto; flex-wrap: wrap; margin: 0 calc(-1 * var(--space-6)); }
-.sb-bp-extras > .sb-bp-files-toggle { margin-left: auto; }
-.sb-bp-extras > .sb-bp-files-toggle ~ .sb-bp-files-toggle { margin-left: 0; }
+.sb-bp-state { max-width: 100%; }
+.sb-bp-state:not(:first-child) { margin-left: calc(-1 * var(--space-4)); }
+.sb-bp-state:not(:first-child)::before { content: '·' / ''; margin-right: var(--space-4); }
+/* The buttons are together at the right end, on their own line if the facts leave too little room. No box at rest, so they line up with the card. */
+.sb-bp-extras { display: flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; margin: 0 calc(-1 * var(--space-6)); }
 .sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4) var(--space-8); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
 .sb-bp-high { color: var(--sb-spec-high); }

@@ -375,7 +375,7 @@ test.describe('@web spec board', () => {
       { folder: FOLDER, text: story(1, 'EP-1', 'Done') }
     );
     await expect(page.locator('.sb-bp-head')).toContainText('6 of 30 closed', { timeout: 20_000 });
-    await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toHaveText('See free rooms 1');
+    await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toHaveText('Story: See free rooms 1');
     await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toBeFocused();
     // The card has the mark of the file list until its file is opened.
     const done = row.locator('[data-bp-col="closed"] .sb-bp-card').first();
