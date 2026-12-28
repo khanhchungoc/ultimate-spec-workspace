@@ -279,6 +279,8 @@ export interface FileActivityEvent {
 export interface BootstrapData {
   settings: UserSettings;
   workspaceRoot: string;
+  /** Multi-root folders and their tree prefixes, when the workspace has more than one root. */
+  workspaceRoots?: Array<{ prefix: string; rootPath: string }>;
   /** Name of the project, for the title of Home. Default: the last part of `workspaceRoot`. */
   workspaceName?: string;
   accessHistory: AccessHistoryEntry[];

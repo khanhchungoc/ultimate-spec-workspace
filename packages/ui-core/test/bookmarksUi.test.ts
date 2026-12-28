@@ -673,7 +673,7 @@ test('createAddressBar copy button shows when a path is set and copies it, witho
   bar.destroy();
 });
 
-test('formatNavbarPaths shows relative path for workspace and Windows paths, the bar copies the full one', async () => {
+test('formatNavbarPaths shows relative path for workspace and Windows paths, the bar copies the relative one', async () => {
   const { readFileSync } = await import('node:fs');
   assert.deepEqual(
     formatNavbarPaths('specs/auth/login.md', 'C:\\Users\\me\\dlp'),
@@ -689,6 +689,19 @@ test('formatNavbarPaths shows relative path for workspace and Windows paths, the
   );
   assert.deepEqual(formatNavbarPaths('', 'C:/Users/me/dlp'), { displayPath: '', fullPath: '' });
 
+  const multiRoots = [
+    { prefix: 'ultimate-spec-workspace', rootPath: 'c:/Users/me/ultimate/ultimate-spec-workspace' },
+    { prefix: 'other-repo', rootPath: 'c:/Users/me/ultimate/other-repo' },
+  ];
+  assert.deepEqual(
+    formatNavbarPaths('ultimate-spec-workspace/README.md', 'c:/Users/me/ultimate/ultimate-spec-workspace', multiRoots),
+    { displayPath: 'ultimate-spec-workspace/README.md', fullPath: 'c:/Users/me/ultimate/ultimate-spec-workspace/README.md' }
+  );
+  assert.deepEqual(
+    formatNavbarPaths('other-repo/docs/a.md', 'c:/Users/me/ultimate/ultimate-spec-workspace', multiRoots),
+    { displayPath: 'other-repo/docs/a.md', fullPath: 'c:/Users/me/ultimate/other-repo/docs/a.md' }
+  );
+
   const copied: string[] = [];
   const bar = createAddressBar(addressDoc(), {
     rootName: () => 'dlp',
@@ -701,7 +714,7 @@ test('formatNavbarPaths shows relative path for workspace and Windows paths, the
   bar.setPath(displayPath, fullPath);
   assert.equal(el.querySelector('.sb-addr-open').title, 'C:/Users/me/dlp/specs/auth/login.md');
   el.querySelector('.sb-addr-copy').fire('click', { stopPropagation() {} });
-  assert.deepEqual(copied, ['C:/Users/me/dlp/specs/auth/login.md']);
+  assert.deepEqual(copied, ['specs/auth/login.md']);
   bar.destroy();
 
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
