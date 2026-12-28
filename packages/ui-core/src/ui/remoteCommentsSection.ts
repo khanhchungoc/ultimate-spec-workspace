@@ -240,7 +240,7 @@ function buildPlatformPickerCard(doc: Document, suggestedPlatform: RemoteTracker
     const left = remoteEl(doc, 'span', 'sb-remote-platform-btn-label');
     left.append(remoteEl(doc, 'span', undefined, item.label), remoteEl(doc, 'code', 'sb-remote-platform-cli', item.cli));
     btn.appendChild(left);
-    if (suggestedPlatform === item.id) btn.appendChild(remoteEl(doc, 'span', 'sb-remote-detected-hint', 'Detected'));
+    if (suggestedPlatform === item.id) btn.appendChild(remoteEl(doc, 'span', 'sb-remote-detected-hint', 'Link found'));
     btn.addEventListener('click', () => onSelect(item.id));
     choices.appendChild(btn);
   }
