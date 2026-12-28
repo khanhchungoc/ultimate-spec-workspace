@@ -13,6 +13,12 @@ import type {
   RemoteTicketRef,
   RemoteTrackerPlatform,
 } from '../../shared/src/remoteComments.ts';
+import type {
+  RemoteCommentPostPayload,
+  RemoteCommentPostResult,
+  RemoteImageFetchRequest,
+  RemoteImageFetchResult,
+} from '../../shared/src/remoteCommentsReply.ts';
 import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { TextHit } from './search.ts';
 import type { ReadSpecFile, SavedSpecStore } from './specSource.ts';
@@ -23,6 +29,8 @@ export interface RemoteCommentsAccess {
   checkStatus(platform: RemoteTrackerPlatform): Promise<RemoteCliStatus>;
   fetchComments(ticket: RemoteTicketRef, options?: { forceRefresh?: boolean }): Promise<RemoteCommentsFetchResult>;
   runAction(platform: RemoteTrackerPlatform, action: RemoteCliAction): Promise<RemoteCliActionResult>;
+  fetchImage?(req: RemoteImageFetchRequest): Promise<RemoteImageFetchResult>;
+  postComment?(payload: RemoteCommentPostPayload): Promise<RemoteCommentPostResult>;
 }
 
 /** Read-only Git access (present when `capabilities.gitHistory` is true). */

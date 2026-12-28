@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import {
   formatAdoCommentBody,
@@ -63,13 +64,13 @@ interface ClassifiedError {
   message: string;
 }
 
-function extractNonEmptyString(value: unknown): string | undefined {
+export function extractNonEmptyString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function validateHttpUrl(rawUrl: string, label: string): { ok: true; value: string } | { ok: false; message: string } {
+export function validateHttpUrl(rawUrl: string, label: string): { ok: true; value: string } | { ok: false; message: string } {
   const trimmed = rawUrl.trim();
   if (!trimmed || CONTROL_CHARS_RE.test(trimmed) || /\s/.test(trimmed)) {
     return { ok: false, message: `Invalid ${label}. Must be an http or https URL.` };
@@ -100,7 +101,7 @@ function validateJiraSite(rawSite: string): { ok: true; value: string } | { ok: 
   return { ok: true, value: trimmed };
 }
 
-function validateRemoteTicket(
+export function validateRemoteTicket(
   ticket: RemoteTicketRef
 ): { ok: true; ticket: RemoteTicketRef } | { ok: false; message: string } {
   if (ticket.platform !== 'ado' && ticket.platform !== 'jira') {
@@ -144,12 +145,48 @@ function validateRemoteTicket(
   return { ok: true, ticket: { ...ticket, id, site } };
 }
 
-function buildWindowsCmdLine(command: string, args: readonly string[]): string {
+export function buildWindowsCmdLine(command: string, args: readonly string[]): string {
   const quoteToken = (token: string): string => {
     if (CONTROL_CHARS_RE.test(token)) throw new Error('Invalid control character in CLI argument.');
     return `"${token.replace(/"/g, '""').replace(/%/g, '%%')}"`;
   };
-  return [quoteToken(command), ...args.map(quoteToken)].join(' ');
+  const inner = [quoteToken(command), ...args.map(quoteToken)].join(' ');
+  // cmd.exe /d /s /c strips one outer pair of quotes, preserving inner quotes around paths with spaces.
+  return `"${inner}"`;
+}
+
+export function findWindowsCliPath(
+  command: 'az' | 'twg',
+  env: Record<string, string | undefined> = process.env,
+  fileExists: (p: string) => boolean = existsSync
+): string | null {
+  const candidates: string[] = [];
+  if (command === 'az') {
+    const roots = [
+      env.ProgramFiles,
+      env['ProgramFiles(x86)'],
+      env.LOCALAPPDATA ? `${env.LOCALAPPDATA}\\Programs` : undefined,
+      'C:\\Program Files',
+      'C:\\Program Files (x86)',
+    ];
+    for (const root of roots) {
+      if (root) candidates.push(`${root.replace(/[\\/]+$/, '')}\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd`);
+    }
+  } else {
+    if (env.LOCALAPPDATA) candidates.push(`${env.LOCALAPPDATA.replace(/[\\/]+$/, '')}\\twg\\twg.exe`);
+    if (env.USERPROFILE) {
+      const home = env.USERPROFILE.replace(/[\\/]+$/, '');
+      candidates.push(`${home}\\.local\\bin\\twg.exe`, `${home}\\.twg\\bin\\twg.exe`);
+    }
+  }
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (fileExists(candidate)) return candidate;
+  }
+  return null;
 }
 
 function normalizeCliExecError(err: unknown): CliExecResult {
@@ -175,7 +212,7 @@ function normalizeCliExecError(err: unknown): CliExecResult {
   };
 }
 
-function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
+export function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
   return async (command, args, options) => {
     const execOpts = {
       windowsHide: true,
@@ -183,31 +220,34 @@ function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
       maxBuffer: options?.maxBuffer ?? CLI_MAX_BUFFER,
       encoding: 'utf8' as const,
     };
+    if (platform === 'win32' && command === 'az') {
+      const comspec = process.env.ComSpec || 'cmd.exe';
+      const azTarget = findWindowsCliPath('az') ?? 'az.cmd';
+      try {
+        const { stdout, stderr } = await execFileAsync(
+          comspec,
+          ['/d', '/s', '/c', buildWindowsCmdLine(azTarget, args)],
+          { ...execOpts, windowsVerbatimArguments: true }
+        );
+        return { code: 0, stdout, stderr };
+      } catch (shellErr) {
+        return normalizeCliExecError(shellErr);
+      }
+    }
     try {
       const { stdout, stderr } = await execFileAsync(command, [...args], execOpts);
       return { code: 0, stdout, stderr };
     } catch (err) {
       const normalized = normalizeCliExecError(err);
-      if (platform === 'win32' && command === 'az' && (normalized.errnoCode === 'ENOENT' || normalized.errnoCode === 'EINVAL')) {
-        try {
-          const { stdout, stderr } = await execFileAsync('az.cmd', [...args], execOpts);
-          return { code: 0, stdout, stderr };
-        } catch (cmdErr) {
-          const cmdNormalized = normalizeCliExecError(cmdErr);
-          if (cmdNormalized.errnoCode === 'EINVAL') {
-            try {
-              const comspec = process.env.ComSpec || 'cmd.exe';
-              const { stdout, stderr } = await execFileAsync(
-                comspec,
-                ['/d', '/s', '/c', buildWindowsCmdLine('az.cmd', args)],
-                execOpts
-              );
-              return { code: 0, stdout, stderr };
-            } catch (shellErr) {
-              return normalizeCliExecError(shellErr);
-            }
+      if (platform === 'win32' && command === 'twg' && normalized.errnoCode === 'ENOENT') {
+        const twgPath = findWindowsCliPath('twg');
+        if (twgPath) {
+          try {
+            const { stdout, stderr } = await execFileAsync(twgPath, [...args], execOpts);
+            return { code: 0, stdout, stderr };
+          } catch (retryErr) {
+            return normalizeCliExecError(retryErr);
           }
-          return cmdNormalized;
         }
       }
       return normalized;
@@ -215,7 +255,7 @@ function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
   };
 }
 
-function parseJsonSafely(raw: string): { ok: true; value: unknown } | { ok: false } {
+export function parseJsonSafely(raw: string): { ok: true; value: unknown } | { ok: false } {
   const trimmed = raw.trim();
   if (!trimmed) return { ok: false };
   try {
@@ -225,7 +265,7 @@ function parseJsonSafely(raw: string): { ok: true; value: unknown } | { ok: fals
   }
 }
 
-function classifyRemoteCliError(platform: RemoteTrackerPlatform, res: CliExecResult): ClassifiedError {
+export function classifyRemoteCliError(platform: RemoteTrackerPlatform, res: CliExecResult): ClassifiedError {
   const combined = `${res.stderr}\n${res.stdout}`.trim();
   const cliName = platform === 'ado' ? 'Azure CLI (az)' : 'Atlassian CLI (twg)';
 
@@ -395,6 +435,7 @@ function parseAdoComments(rawStdout: string): RemoteCommentItem[] | null {
     const formatted = formatAdoCommentBody(rawBody);
     const updatedAt = extractNonEmptyString(c.modifiedDate);
     const commentUrl = extractNonEmptyString(c.url);
+    const authorId = extractNonEmptyString(createdBy?.id);
     return {
       id: String(c.id ?? c.commentId ?? idx),
       author:
@@ -402,11 +443,13 @@ function parseAdoComments(rawStdout: string): RemoteCommentItem[] | null {
         extractNonEmptyString(createdBy?.uniqueName) ??
         extractNonEmptyString(modifiedBy?.displayName) ??
         'Unknown',
+      ...(authorId ? { authorId } : {}),
       createdAt: typeof c.createdDate === 'string' ? c.createdDate : '',
       ...(updatedAt ? { updatedAt } : {}),
       ...(commentUrl ? { url: commentUrl } : {}),
       bodyHtml: formatted.bodyHtml,
       bodyText: formatted.bodyText,
+      ...(formatted.images?.length ? { images: formatted.images } : {}),
     };
   });
 }
@@ -446,6 +489,7 @@ function parseJiraComments(rawStdout: string, ticketUrl?: string): RemoteComment
     const updatedAt = extractNonEmptyString(c.updated) ?? extractNonEmptyString(c.updatedAt);
     const commentUrl = extractNonEmptyString(c.self) ?? extractNonEmptyString(c.url);
     const parentId = extractNonEmptyString(c.parentId) ?? extractNonEmptyString(c.parent_id) ?? (typeof c.parentId === 'number' ? String(c.parentId) : undefined);
+    const authorId = extractNonEmptyString(authorObj?.accountId) ?? extractNonEmptyString(authorObj?.id);
     return {
       id: String(c.id ?? c.commentId ?? idx),
       ...(parentId ? { parentId } : {}),
@@ -454,11 +498,13 @@ function parseJiraComments(rawStdout: string, ticketUrl?: string): RemoteComment
         extractNonEmptyString(authorObj?.name) ??
         extractNonEmptyString(updateAuthorObj?.displayName) ??
         'Unknown',
+      ...(authorId ? { authorId } : {}),
       createdAt: typeof c.created === 'string' ? c.created : typeof c.createdAt === 'string' ? c.createdAt : '',
       ...(updatedAt ? { updatedAt } : {}),
       ...(commentUrl ? { url: commentUrl } : {}),
       bodyHtml: formatted.bodyHtml,
       bodyText: formatted.bodyText,
+      ...(formatted.images?.length ? { images: formatted.images } : {}),
     };
   });
 }
@@ -467,7 +513,7 @@ function remoteCacheKey(ticket: RemoteTicketRef): string {
   return `${ticket.platform}:${ticket.orgUrl ?? ticket.site ?? ''}:${ticket.id}`;
 }
 
-async function runRemoteCliCommand(
+export async function runRemoteCliCommand(
   exec: CliExecFn,
   command: string,
   args: readonly string[],

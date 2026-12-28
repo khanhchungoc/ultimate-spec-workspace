@@ -1,6 +1,4 @@
-import DOMPurify from 'dompurify';
 import {
-  formatRemoteCommentForChat,
   learnRemoteTrackerRule,
   resolveSpecRemoteReference,
   type RemoteCliAction,
@@ -16,9 +14,14 @@ import {
   type RemoteTrackerPlatform,
   type SpecReferenceInput,
 } from '../../../shared/src/remoteComments.ts';
+import type { RemoteCommentPostPayload, RemoteCommentPostResult, RemoteImageFetchRequest, RemoteImageFetchResult, RemotePastedImage } from '../../../shared/src/remoteCommentsReply.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { iconSvg, type IconName } from './icons.ts';
 import { placeBelow, watchPopup } from './popup.ts';
+import { createRemoteCommentsComposer, type RemoteComposerTarget } from './remoteCommentsComposer.ts';
+import { buildRemoteCommentRowEl, sanitizeRemoteCommentHtml } from './remoteCommentsInlineImages.ts';
+
+export { sanitizeRemoteCommentHtml };
 
 export interface RemoteCommentsSectionDeps {
   getConfig: () => RemoteCommentsConfig;
@@ -26,64 +29,32 @@ export interface RemoteCommentsSectionDeps {
   checkStatus: (platform: RemoteTrackerPlatform) => Promise<RemoteCliStatus>;
   fetchComments: (ticket: RemoteTicketRef, options?: { forceRefresh?: boolean }) => Promise<RemoteCommentsFetchResult>;
   runAction: (platform: RemoteTrackerPlatform, action: RemoteCliAction) => Promise<RemoteCliActionResult>;
+  fetchImage?: (req: RemoteImageFetchRequest) => Promise<RemoteImageFetchResult>;
+  postComment?: (payload: RemoteCommentPostPayload) => Promise<RemoteCommentPostResult>;
   openExternalUrl: (url: string) => void;
   citeToAi: (text: string, specPath: string) => void;
   canSendToChat: () => boolean;
   onCountChange?: (count: number) => void;
 }
 
-export interface RemoteCommentsViewContext {
-  specPath: string;
-  specContent: string;
-  siblingFiles: readonly { path: string; content: string }[];
-}
-
-export interface RemoteCommentsSectionController {
-  update(host: HTMLElement | null, context: RemoteCommentsViewContext | null): void;
-  onWindowFocus(): void;
-  clear(): void;
-}
-
-export interface RemoteCommentThread {
-  root: RemoteCommentItem;
-  replies: RemoteCommentItem[];
-}
-
-interface ActionFeedback {
-  blocked?: boolean;
-  message: string;
-  installDocUrl?: string;
-}
+export interface RemoteCommentsViewContext { specPath: string; specContent: string; siblingFiles: readonly { path: string; content: string }[]; }
+export interface RemoteCommentsSectionController { update(host: HTMLElement | null, context: RemoteCommentsViewContext | null): void; onWindowFocus(): void; clear(): void; }
+export interface RemoteCommentThread { root: RemoteCommentItem; replies: RemoteCommentItem[]; }
+interface ActionFeedback { blocked?: boolean; message: string; installDocUrl?: string; }
 
 interface RemoteSectionState {
-  host: HTMLElement | null;
-  context: RemoteCommentsViewContext | null;
-  rootEl: HTMLElement | null;
-  loadGen: number;
-  lastContextSig: string;
-  cliStatus: RemoteCliStatus | null;
-  activeTicket: RemoteTicketRef | null;
-  manualTicket: RemoteTicketRef | null;
-  comments: RemoteCommentItem[] | null;
-  loadedTicketKey: string;
-  expandedThreads: Set<string>;
-  isCheckingStatus: boolean;
-  isFetchingComments: boolean;
-  awaitingAuth: boolean;
-  busyAction: RemoteCliAction | null;
-  actionFeedback: ActionFeedback | null;
-  fetchError: string | null;
-  learnError: string | null;
-  ruleUrlDraft: string;
+  host: HTMLElement | null; context: RemoteCommentsViewContext | null; rootEl: HTMLElement | null;
+  loadGen: number; lastContextSig: string; cliStatus: RemoteCliStatus | null;
+  activeTicket: RemoteTicketRef | null; manualTicket: RemoteTicketRef | null;
+  comments: RemoteCommentItem[] | null; loadedTicketKey: string; expandedThreads: Set<string>;
+  isCheckingStatus: boolean; isFetchingComments: boolean; awaitingAuth: boolean;
+  busyAction: RemoteCliAction | null; actionFeedback: ActionFeedback | null;
+  fetchError: string | null; learnError: string | null; ruleUrlDraft: string;
   closeOverflowMenu: (() => void) | null;
+  composerOpen: boolean; composerTarget: RemoteComposerTarget | null; composerText: string;
+  composerImages: RemotePastedImage[]; composerBusy: boolean; composerError: string | null;
+  imageCache: Map<string, string | null>;
 }
-
-const REMOTE_COMMENT_ALLOWED_TAGS = [
-  'p', 'br', 'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'code', 'pre',
-  'blockquote', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'span', 'del',
-];
-const REMOTE_COMMENT_ALLOWED_ATTR = ['href', 'title', 'target', 'rel'];
 
 function remoteEl<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -145,37 +116,6 @@ function remoteInstallGuideUrl(platform: RemoteTrackerPlatform, customUrl?: stri
 
 export function formatRemoteTicketKey(ticket: Pick<RemoteTicketRef, 'platform' | 'id'>): string {
   return ticket.platform === 'ado' ? `AB#${ticket.id}` : ticket.id;
-}
-
-function formatRemoteCommentWhen(iso: string, now: number): { label: string; title: string } {
-  const parsed = new Date(iso);
-  const ts = parsed.getTime();
-  if (Number.isNaN(ts)) return { label: iso, title: iso };
-  const full = parsed.toLocaleString();
-  const mins = Math.round((now - ts) / 60_000);
-  if (mins >= 0 && mins < 1) return { label: 'Just now', title: full };
-  if (mins >= 1 && mins < 60) return { label: `${mins}m ago`, title: full };
-  const hours = Math.round(mins / 60);
-  if (hours >= 1 && hours < 24) return { label: `${hours}h ago`, title: full };
-  const days = Math.round(hours / 24);
-  if (days >= 1 && days < 7) return { label: `${days}d ago`, title: full };
-  return { label: parsed.toLocaleDateString(), title: full };
-}
-
-export function sanitizeRemoteCommentHtml(rawHtml: string, fallbackText: string): string {
-  const source = rawHtml.trim();
-  if (!source) {
-    return fallbackText.trim() ? `<p>${escapeHtml(fallbackText.trim()).replace(/\r?\n/g, '<br>')}</p>` : '';
-  }
-  if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof DOMPurify?.sanitize === 'function') {
-    return DOMPurify.sanitize(source, {
-      ALLOWED_TAGS: REMOTE_COMMENT_ALLOWED_TAGS,
-      ALLOWED_ATTR: REMOTE_COMMENT_ALLOWED_ATTR,
-      ALLOW_DATA_ATTR: false,
-      KEEP_CONTENT: true,
-    });
-  }
-  return `<p>${escapeHtml(fallbackText.trim() || source)}</p>`;
 }
 
 export function groupRemoteCommentThreads(comments: readonly RemoteCommentItem[]): RemoteCommentThread[] {
@@ -300,7 +240,7 @@ function buildPlatformPickerCard(doc: Document, suggestedPlatform: RemoteTracker
     const left = remoteEl(doc, 'span', 'sb-remote-platform-btn-label');
     left.append(remoteEl(doc, 'span', undefined, item.label), remoteEl(doc, 'code', 'sb-remote-platform-cli', item.cli));
     btn.appendChild(left);
-    if (suggestedPlatform === item.id) btn.appendChild(remoteEl(doc, 'span', 'sb-remote-detected-hint', 'Detected'));
+    if (suggestedPlatform === item.id) btn.appendChild(remoteEl(doc, 'span', 'sb-remote-detected-hint', 'Link found'));
     btn.addEventListener('click', () => onSelect(item.id));
     choices.appendChild(btn);
   }
@@ -397,49 +337,6 @@ function buildRuleLearningCard(doc: Document, platform: RemoteTrackerPlatform, d
   return panel;
 }
 
-function buildRemoteCommentItemEl(
-  doc: Document,
-  opts: {
-    comment: RemoteCommentItem;
-    parentComment?: RemoteCommentItem;
-    ticket: RemoteTicketRef;
-    specPath: string;
-    canSendToChat: boolean;
-    now: number;
-    isReply: boolean;
-    onOpenExternal: (url: string) => void;
-    onCiteToAi: (text: string, specPath: string) => void;
-  }
-): HTMLElement {
-  const row = remoteEl(doc, opts.isReply ? 'div' : 'article', opts.isReply ? 'sb-remote-comment-reply' : 'sb-remote-comment-row');
-  const meta = remoteEl(doc, 'div', 'sb-remote-comment-meta');
-  const right = remoteEl(doc, 'div', 'sb-remote-comment-meta-right');
-  const when = formatRemoteCommentWhen(opts.comment.createdAt, opts.now);
-  const time = remoteEl(doc, 'time', 'sb-remote-comment-date', when.label);
-  time.dateTime = opts.comment.createdAt;
-  time.title = when.title;
-
-  const citeLabel = opts.canSendToChat ? 'Cite to AI' : 'Copy for AI';
-  const citeBtn = remoteActionBtn(
-    doc, citeLabel, 'sb-remote-cite-btn',
-    () => opts.onCiteToAi(formatRemoteCommentForChat(opts.specPath, opts.ticket, opts.comment, opts.parentComment), opts.specPath),
-    false, opts.canSendToChat ? 'cite' : 'copy'
-  );
-  citeBtn.setAttribute('aria-label', citeLabel);
-  right.append(time, citeBtn);
-  meta.append(remoteEl(doc, 'span', 'sb-remote-comment-author sb-truncate', opts.comment.author || 'Unknown author'), right);
-
-  const body = remoteEl(doc, 'div', 'sb-remote-comment-body');
-  body.innerHTML = sanitizeRemoteCommentHtml(opts.comment.bodyHtml, opts.comment.bodyText);
-  body.addEventListener('click', (e) => {
-    const anchor = (e.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    const rawHref = anchor?.getAttribute('href') ?? '';
-    if (anchor && /^(https?:|mailto:)/i.test(rawHref)) { e.preventDefault(); opts.onOpenExternal(rawHref); }
-  });
-  row.append(meta, body);
-  return row;
-}
-
 export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): RemoteCommentsSectionController {
   const s: RemoteSectionState = {
     host: null, context: null, rootEl: null, loadGen: 0, lastContextSig: '',
@@ -447,12 +344,17 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     expandedThreads: new Set(), isCheckingStatus: false, isFetchingComments: false, awaitingAuth: false,
     busyAction: null, actionFeedback: null, fetchError: null, learnError: null, ruleUrlDraft: '',
     closeOverflowMenu: null,
+    composerOpen: false, composerTarget: null, composerText: '', composerImages: [], composerBusy: false, composerError: null,
+    imageCache: new Map(),
   };
 
   const resetSpecState = (keepCliStatus: boolean) => {
     s.expandedThreads.clear();
-    Object.assign(s, { activeTicket: null, manualTicket: null, comments: null, loadedTicketKey: '', fetchError: null, learnError: null, ruleUrlDraft: '', isFetchingComments: false });
-    if (!keepCliStatus) Object.assign(s, { cliStatus: null, isCheckingStatus: false, awaitingAuth: false, busyAction: null, actionFeedback: null });
+    Object.assign(s, { activeTicket: null, manualTicket: null, comments: null, loadedTicketKey: '', fetchError: null, learnError: null, ruleUrlDraft: '', isFetchingComments: false, composerOpen: false, composerTarget: null, composerText: '', composerImages: [], composerBusy: false, composerError: null });
+    if (!keepCliStatus) {
+      s.imageCache.clear();
+      Object.assign(s, { cliStatus: null, isCheckingStatus: false, awaitingAuth: false, busyAction: null, actionFeedback: null });
+    }
   };
 
   const resolveForCurrent = (config: RemoteCommentsConfig): RemoteReferenceResolution => {
@@ -600,12 +502,49 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     items()[0]?.focus({ preventScroll: true });
   };
 
+  const openComposer = (target: RemoteComposerTarget) => {
+    s.composerOpen = true; s.composerTarget = target; s.composerError = null; render();
+  };
+
+  const submitComposer = async (ticket: RemoteTicketRef, markdown: string, images: RemotePastedImage[]) => {
+    if (!deps.postComment || s.composerBusy) return;
+    s.composerBusy = true; s.composerError = null; s.composerText = markdown; s.composerImages = images;
+    render();
+    try {
+      const t = s.composerTarget;
+      const res = await deps.postComment({
+        ticket, markdown,
+        ...(t?.parentId ? { parentId: t.parentId } : {}),
+        ...(t?.replyTo ? { replyTo: t.replyTo } : {}),
+        ...(images.length > 0 ? { images } : {}),
+      });
+      if (!res.ok) {
+        s.composerBusy = false; s.composerError = res.errorMessage || 'Could not post comment.'; render(); return;
+      }
+      s.composerOpen = false; s.composerTarget = null; s.composerText = ''; s.composerImages = []; s.composerBusy = false; s.composerError = null;
+      await fetchForTicket(ticket, true, ++s.loadGen);
+    } catch (err) {
+      s.composerBusy = false; s.composerError = err instanceof Error ? err.message : String(err); render();
+    }
+  };
+
   const renderCommentsList = (doc: Document, ticket: RemoteTicketRef, allComments: readonly RemoteCommentItem[]): HTMLElement => {
     const list = remoteEl(doc, 'div', 'sb-remote-comments-list');
     const byId = new Map(allComments.map((c) => [c.id, c]));
     const now = Date.now(); const canSend = deps.canSendToChat(); const specPath = s.context?.specPath ?? '';
+    const canPost = Boolean(deps.postComment);
+    if (allComments.length === 0) {
+      list.appendChild(remoteEl(doc, 'div', 'sb-remote-empty', 'No comments on this ticket yet.'));
+    }
     for (const thread of groupRemoteCommentThreads(allComments)) {
-      const row = buildRemoteCommentItemEl(doc, { comment: thread.root, ticket, specPath, canSendToChat: canSend, now, isReply: false, onOpenExternal: deps.openExternalUrl, onCiteToAi: deps.citeToAi });
+      const makeReplyHandler = (c: RemoteCommentItem) => canPost
+        ? () => openComposer({
+            platform: ticket.platform,
+            ...(ticket.platform === 'jira' ? { parentId: thread.root.id } : {}),
+            replyTo: { name: c.author || 'Unknown', ...(c.authorId ? { accountId: c.authorId } : {}) },
+          })
+        : undefined;
+      const row = buildRemoteCommentRowEl(doc, { comment: thread.root, ticket, specPath, canSendToChat: canSend, now, isReply: false, imageCache: s.imageCache, fetchImage: deps.fetchImage, onOpenExternal: deps.openExternalUrl, onCiteToAi: deps.citeToAi, onReply: makeReplyHandler(thread.root) });
       if (thread.replies.length > 0) {
         const repliesWrap = remoteEl(doc, 'div', 'sb-remote-comment-replies');
         const collapsible = thread.replies.length >= 3;
@@ -622,12 +561,29 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
         if (isExpanded) {
           for (const reply of thread.replies) {
             const parentComment = (reply.parentId && byId.get(reply.parentId)) || thread.root;
-            repliesWrap.appendChild(buildRemoteCommentItemEl(doc, { comment: reply, parentComment, ticket, specPath, canSendToChat: canSend, now, isReply: true, onOpenExternal: deps.openExternalUrl, onCiteToAi: deps.citeToAi }));
+            repliesWrap.appendChild(buildRemoteCommentRowEl(doc, { comment: reply, parentComment, ticket, specPath, canSendToChat: canSend, now, isReply: true, imageCache: s.imageCache, fetchImage: deps.fetchImage, onOpenExternal: deps.openExternalUrl, onCiteToAi: deps.citeToAi, onReply: makeReplyHandler(reply) }));
           }
         }
         row.appendChild(repliesWrap);
       }
       list.appendChild(row);
+    }
+    if (canPost) {
+      if (s.composerOpen) {
+        list.appendChild(createRemoteCommentsComposer(doc, {
+          target: s.composerTarget ?? { platform: ticket.platform },
+          initialText: s.composerText, initialImages: s.composerImages,
+          errorMessage: s.composerError, busy: s.composerBusy,
+          onDraftChange: (text, imgs) => { s.composerText = text; s.composerImages = imgs; },
+          onClearReplyTarget: () => { s.composerTarget = { platform: ticket.platform }; render(); },
+          onCancel: () => { s.composerOpen = false; s.composerTarget = null; s.composerError = null; render(); },
+          onSubmit: (md, imgs) => void submitComposer(ticket, md, imgs),
+        }));
+      } else {
+        const addWrap = remoteEl(doc, 'div', 'sb-remote-add-row');
+        addWrap.appendChild(remoteActionBtn(doc, 'Add comment', 'sb-remote-add-btn', () => openComposer({ platform: ticket.platform })));
+        list.appendChild(addWrap);
+      }
     }
     return list;
   };
@@ -685,7 +641,6 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
       return panel;
     }
     if (s.comments === null) return null;
-    if (s.comments.length === 0) return remoteEl(doc, 'div', 'sb-remote-empty', 'No comments on this ticket yet.');
     return renderCommentsList(doc, s.activeTicket ?? resolution.ref, s.comments);
   };
 
