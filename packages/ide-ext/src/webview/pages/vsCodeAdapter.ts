@@ -263,6 +263,19 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
       signal.addEventListener('abort', onAbort, { once: true });
       return result.finally(() => signal.removeEventListener('abort', onAbort));
     },
+    findReferences: (relativePath, opts) => {
+      const signal = opts?.signal;
+      const cancelled = () => new DOMException('References scan cancelled', 'AbortError');
+      if (signal?.aborted) return Promise.reject(cancelled());
+      const { id, result } = channel.request('findReferences', { relativePath });
+      if (!signal) return result;
+      const onAbort = () => {
+        note('cancelFindReferences', { requestId: id });
+        channel.fail(id, cancelled());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      return result.finally(() => signal.removeEventListener('abort', onAbort));
+    },
     revealFolder: (relativePath, options) => call('revealFolder', { relativePath, onlyIfVisible: options?.onlyIfVisible }),
     onSettingsChanged: settingsChanged.on,
     onAccessHistoryChanged: accessHistoryChanged.on,

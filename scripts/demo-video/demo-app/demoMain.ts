@@ -13,6 +13,8 @@ import type {
   StorageAdapter,
   UserSettings,
 } from '@ui-core/index.ts';
+import { isLinkingExtension } from '../../../packages/shared/src/linkScan.ts';
+import { createReferenceScanner } from '../../../packages/shared/src/references.ts';
 import {
   README_ACTIVE_PATH,
   README_AI_EDITS,
@@ -285,6 +287,16 @@ const adapter: StorageAdapter = {
       });
     }
     return hits.slice(0, opts?.limit ?? 50);
+  },
+  async findReferences(relativePath: string, opts?: { signal?: AbortSignal }) {
+    if (opts?.signal?.aborted) throw new DOMException('References scan cancelled', 'AbortError');
+    const scanner = createReferenceScanner({ targetPath: relativePath });
+    for (const [p, entry] of files) {
+      if (opts?.signal?.aborted) throw new DOMException('References scan cancelled', 'AbortError');
+      if (!isLinkingExtension(p)) continue;
+      if (!scanner.scanFile({ path: p, text: entry.content })) break;
+    }
+    return scanner.finish();
   },
   git: {
     async getLog(relativePath: string) {

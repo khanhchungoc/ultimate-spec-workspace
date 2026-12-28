@@ -6,9 +6,9 @@
 import type { AccessHistoryEntry } from '../../../shared/src/accessHistory.ts';
 import type {
   BootstrapData, CommentOrigin, ConfirmDialogRequest, ExternalChangeEvent, FileActivityEvent, FileMetadata, FileOp,
-  FileOpResult, FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitLogResult, GitSelectionLogResult,
-  GitSetupState, GitWorkingChange, OpenTabItem, ReviewedScanResult, ReviewSyncState, SendToChatOutcome,
-  SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
+  FileOpResult, FileTreeNode, FindReferencesResult, GitCommitAndPushResult, GitDiscardResult, GitLogResult,
+  GitSelectionLogResult, GitSetupState, GitWorkingChange, OpenTabItem, ReviewedScanResult, ReviewSyncState,
+  SendToChatOutcome, SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
 } from '../../../shared/src/adapterTypes.ts';
 import type { TextHit } from '../../../shared/src/search.ts';
 import type { SpecLevelsMode, SpecPageSpot, SpecPageView } from '../../../shared/src/specs.ts';
@@ -157,6 +157,7 @@ export interface SpecCalls extends CommonCalls {
   getAccessHistory: Call<NoArgs, AccessHistoryEntry[]>;
   saveAccessHistory: Call<{ entries: AccessHistoryEntry[] }>;
   searchText: Call<{ query: string; limit?: number; scope?: 'spec' | 'full'; withinPath?: string }, TextHit[]>;
+  findReferences: Call<{ relativePath: string }, FindReferencesResult>;
   takePendingSearchFolder: Call<NoArgs, string | null>;
   takePendingOpenBoard: Call<NoArgs, string | null>;
   takePendingSpecFolders: Call<NoArgs, { dir: string; mode: SpecLevelsMode } | null>;
@@ -193,6 +194,8 @@ export interface SpecNotes {
   unloadReady: Call;
   /** `requestId` is the id of the `searchText` request. */
   cancelSearch: Call<{ requestId: number }>;
+  /** `requestId` is the id of the `findReferences` request. */
+  cancelFindReferences: Call<{ requestId: number }>;
   confirmDialogResult: Call<{ dialogId: number; choice: string | null }>;
   dirtyStateChanged: Call<{ dirty: boolean; path: string; content: string | null; baseText: string | null }>;
 }

@@ -1,9 +1,9 @@
 import type { SpecPageSpot, SpecPageView } from '../../shared/src/specs.ts';
 import type {
   BootstrapData, CommentOrigin, ExternalChangeEvent, FileActivityEvent, FileMetadata, FileOp, FileOpResult,
-  FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitLogResult, GitSelectionLogResult, GitSetupState,
-  GitWorkingChange, OpenTabItem, ReviewSyncState, ReviewedScanResult, SendToChatOutcome, SendToChatPayload,
-  UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
+  FileTreeNode, FindReferencesResult, GitCommitAndPushResult, GitDiscardResult, GitLogResult, GitSelectionLogResult,
+  GitSetupState, GitWorkingChange, OpenTabItem, ReviewSyncState, ReviewedScanResult, SendToChatOutcome,
+  SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
 } from '../../shared/src/adapterTypes.ts';
 import type {
   RemoteCliAction,
@@ -240,6 +240,8 @@ export interface StorageAdapter {
     query: string,
     opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string; signal?: AbortSignal }
   ): Promise<TextHit[]>;
+  /** Find Markdown and HTML files in the workspace that link to `relativePath`. */
+  findReferences?(relativePath: string, opts?: { signal?: AbortSignal }): Promise<FindReferencesResult>;
   /** Another view (the VS Code sidebar) asked for the board of an item. */
   onOpenBoard?(callback: (scope: string) => void): () => void;
   /** Another view (the VS Code sidebar) asked to open the Spec Folders page in the main tab. */

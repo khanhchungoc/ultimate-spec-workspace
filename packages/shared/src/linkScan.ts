@@ -20,6 +20,15 @@ const BINARY_EXTENSIONS = new Set([
 export const MAX_SCAN_BYTES = 2 * 1024 * 1024;
 const NUL_CHECK_BYTES = 8 * 1024;
 
+/** Files whose links are scanned and rewritten (.md / .html). */
+export const LINKING_EXTENSIONS = new Set(['.md', '.html']);
+
+export function isLinkingExtension(filePath: string): boolean {
+  const clean = filePath.split(/[?#]/)[0];
+  const dot = clean.lastIndexOf('.');
+  return dot !== -1 && LINKING_EXTENSIONS.has(clean.slice(dot).toLowerCase());
+}
+
 export function isBinaryExtension(file: string): boolean {
   const dot = file.lastIndexOf('.');
   return dot !== -1 && BINARY_EXTENSIONS.has(file.slice(dot).toLowerCase());
