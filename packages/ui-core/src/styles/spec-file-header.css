@@ -105,13 +105,6 @@ button.sb-spec-hdr-crumb:hover {
   overflow-wrap: anywhere;
 }
 
-.sb-spec-hdr-summary.is-clamped:not(.is-open) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-
 .sb-spec-hdr-meta {
   display: flex;
   flex-direction: column;
@@ -130,12 +123,8 @@ button.sb-spec-hdr-crumb:hover {
   font-size: var(--text-md);
 }
 
-.sb-spec-hdr-kv:not([hidden]) {
+.sb-spec-hdr-kv {
   display: contents;
-}
-
-.sb-spec-hdr-kv[hidden] {
-  display: none;
 }
 
 .sb-spec-hdr .spec-frontmatter-key {
@@ -152,7 +141,7 @@ button.sb-spec-hdr-crumb:hover {
   gap: var(--space-8);
 }
 
-:is(.sb-spec-hdr-more, .sb-spec-hdr-edit) {
+.sb-spec-hdr-edit {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -164,12 +153,9 @@ button.sb-spec-hdr-crumb:hover {
   background: none;
   font: inherit;
   font-size: var(--text-sm);
+  color: var(--sb-muted);
   cursor: pointer;
   white-space: nowrap;
-}
-
-:is(.sb-spec-hdr-more, .sb-spec-hdr-edit) {
-  color: var(--sb-muted);
 }
 
 /* The text of the first button starts under the key column, not after the button padding. */
@@ -177,11 +163,7 @@ button.sb-spec-hdr-crumb:hover {
   margin-inline-start: calc(-1 * var(--space-6));
 }
 
-.sb-spec-hdr-more[hidden] {
-  display: none;
-}
-
-/* The visuals and files buttons sit between Show more and Edit. Their look is that of the board. */
+/* The visuals and files buttons stand before Edit. Their look is that of the board. */
 .sb-spec-hdr-extras {
   display: contents;
 }
@@ -212,12 +194,12 @@ button.sb-spec-hdr-crumb:hover {
   }
 }
 
-:is(.sb-spec-hdr-more, .sb-spec-hdr-edit):hover {
+.sb-spec-hdr-edit:hover {
   background: var(--sb-action-hover);
   color: var(--sb-fg);
 }
 
-:is(button.sb-spec-hdr-crumb, .sb-spec-hdr-more, .sb-spec-hdr-edit):focus-visible {
+:is(button.sb-spec-hdr-crumb, .sb-spec-hdr-edit):focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: 1px;
   border-radius: var(--radius-sm);
@@ -248,7 +230,7 @@ button.sb-spec-hdr-crumb:hover {
 }
 
 @media (pointer: coarse) {
-  :is(button.sb-spec-hdr-crumb, .sb-spec-hdr-more, .sb-spec-hdr-edit) {
+  :is(button.sb-spec-hdr-crumb, .sb-spec-hdr-edit) {
     min-height: 44px;
     min-width: 44px;
   }

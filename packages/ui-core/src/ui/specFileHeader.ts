@@ -22,7 +22,6 @@ import { createFrontmatterTable } from './frontmatterTable.ts';
 import { iconSvg } from './icons.ts';
 
 export const BOARD_METADATA_LIMIT = 5;
-export const HEADER_METADATA_LIMIT = 3;
 
 const HEADER_EXCLUDED_KEYS = new Set(['type', 'id', 'title', 'description', 'status', 'priority']);
 /** Fields that name the parent spec. The breadcrumb already shows it. */
@@ -53,8 +52,6 @@ export interface SpecHeaderMetadata {
   hasStatusKey: boolean;
   hasPriorityKey: boolean;
   allFacts: CompactMetadataField[];
-  topFacts: CompactMetadataField[];
-  restFacts: CompactMetadataField[];
   hasParsedEntries: boolean;
 }
 
@@ -195,8 +192,6 @@ export function extractHeaderMetadata(rawYaml: string): SpecHeaderMetadata {
     hasStatusKey,
     hasPriorityKey,
     allFacts,
-    topFacts: allFacts.slice(0, HEADER_METADATA_LIMIT),
-    restFacts: allFacts.slice(HEADER_METADATA_LIMIT),
     hasParsedEntries: parseYamlFrontmatter(rawYaml).entries.length > 0,
   };
 }
@@ -344,33 +339,24 @@ export function renderSpecBreadcrumbHtml(
   return `<nav aria-label="Path"><ol class="${opts.navClass}">${list}</ol></nav>`;
 }
 
-/** Picks the rows that are visible without "Show more". The rest keep their frontmatter order. */
-export function splitHeaderFacts(facts: readonly CompactMetadataField[], parentShown: boolean) {
-  const top = facts
-    .filter((fact) => !parentShown || !PARENT_KEYS.has(fact.key.trim().toLowerCase()))
-    .slice(0, HEADER_METADATA_LIMIT);
-  return { top, rest: facts.filter((fact) => !top.includes(fact)) };
+/** Without the fields that name the parent spec, for a header that shows the parent in its breadcrumb. */
+export function withoutParentFacts(facts: readonly CompactMetadataField[]): CompactMetadataField[] {
+  return facts.filter((fact) => !PARENT_KEYS.has(fact.key.trim().toLowerCase()));
 }
 
-/** Renders a 2-column vertical key-value grid. Rows after `visible` are collapsed by default. */
-export function renderSpecKeyValueGridHtml(
-  facts: readonly CompactMetadataField[],
-  renderValue: (entry: FrontmatterEntry) => string,
-  expanded = false,
-  visible = HEADER_METADATA_LIMIT
-): string {
+/** Renders a 2-column vertical key-value grid. */
+export function renderSpecKeyValueGridHtml(facts: readonly CompactMetadataField[], renderValue: (entry: FrontmatterEntry) => string): string {
   if (facts.length === 0) return '';
   const rows = facts
-    .map((fact, idx) => {
-      const isExtra = idx >= visible;
-      const extraAttr = isExtra ? (expanded ? ' data-spec-hdr-extra' : ' data-spec-hdr-extra hidden') : '';
-      return `<div class="sb-spec-hdr-kv" data-spec-key="${escapeHtml(fact.key)}"${extraAttr}><dt class="spec-frontmatter-key">${escapeHtml(fact.name)}</dt><dd class="spec-frontmatter-val">${renderValue(fact.entry)}</dd></div>`;
-    })
+    .map(
+      (fact) =>
+        `<div class="sb-spec-hdr-kv" data-spec-key="${escapeHtml(fact.key)}"><dt class="spec-frontmatter-key">${escapeHtml(fact.name)}</dt><dd class="spec-frontmatter-val">${renderValue(fact.entry)}</dd></div>`
+    )
     .join('');
   return `<dl class="spec-frontmatter-grid sb-spec-hdr-grid">${rows}</dl>`;
 }
 
-/** Renders the read-only compact header + top 3 vertical list and optional Show more/less toggle for bottom sheets. */
+/** Renders the read-only compact header and its vertical list for bottom sheets. */
 export function renderCompactFrontmatterHtml(
   rawYaml: string,
   renderValue: (entry: FrontmatterEntry) => string
@@ -387,50 +373,10 @@ export function renderCompactFrontmatterHtml(
   const priorityHtml = renderPriorityBadgeHtml(meta.priority);
   const subHtml = statusHtml || priorityHtml ? `<div class="sb-spec-hdr-sub">${statusHtml}${priorityHtml}</div>` : '';
   const summaryHtml = meta.description ? `<p class="sb-spec-hdr-summary">${escapeHtml(meta.description)}</p>` : '';
-  const hasRest = meta.restFacts.length > 0;
-  const gridHtml = renderSpecKeyValueGridHtml(meta.allFacts, renderValue, false);
-  // Hidden without extra rows, until the description turns out to be cut.
-  const moreBtn = hasRest || meta.description
-    ? `<div class="sb-spec-hdr-actions"><button type="button" class="sb-spec-hdr-more" data-spec-hdr-toggle aria-expanded="false"${hasRest ? '' : ' hidden'}>Show more</button></div>`
-    : '';
-  const metaHtml = (gridHtml ? `<div class="sb-spec-hdr-meta">${gridHtml}</div>` : '') + moreBtn;
+  const gridHtml = renderSpecKeyValueGridHtml(meta.allFacts, renderValue);
+  const metaHtml = gridHtml ? `<div class="sb-spec-hdr-meta">${gridHtml}</div>` : '';
   if (!titleHtml && !subHtml && !summaryHtml && !metaHtml) return '';
   return `<header class="sb-spec-hdr is-sheet">${titleHtml}${subHtml}${summaryHtml}${metaHtml}</header>`;
-}
-
-/** Handles clicking the read-only Show more / Show less toggle inside a bottom sheet or full spec header. */
-export function toggleSpecHeaderRest(toggleBtn: HTMLElement): boolean {
-  const header = toggleBtn.closest('.sb-spec-hdr');
-  if (!header) return false;
-  const nextOpen = toggleBtn.getAttribute('aria-expanded') !== 'true';
-  header.querySelectorAll<HTMLElement>('[data-spec-hdr-extra]').forEach((row) => {
-    row.hidden = !nextOpen;
-  });
-  header.querySelector('.sb-spec-hdr-summary')?.classList.toggle('is-open', nextOpen);
-  toggleBtn.setAttribute('aria-expanded', String(nextOpen));
-  toggleBtn.textContent = nextOpen ? 'Show less' : 'Show more';
-  return true;
-}
-
-/** Show more is there only if it reveals something: more rows, or the rest of a cut description. */
-function syncSpecHeaderMore(header: HTMLElement): void {
-  const button = header.querySelector<HTMLElement>('[data-spec-hdr-toggle]');
-  if (!button) return;
-  const summary = header.querySelector<HTMLElement>('.sb-spec-hdr-summary');
-  // An open or not yet shown description cannot be measured, so the last answer stays.
-  if (summary && !summary.classList.contains('is-open') && summary.clientHeight > 0) {
-    summary.dataset.clipped = String(summary.scrollHeight > summary.clientHeight + 1);
-  }
-  const editing = header.querySelector('[data-spec-hdr-edit]')?.getAttribute('aria-expanded') === 'true';
-  button.hidden = editing || (!header.querySelector('[data-spec-hdr-extra]') && summary?.dataset.clipped !== 'true');
-}
-
-/** Cuts the description to three lines, and measures again when its width changes. The observer goes with the header. */
-export function watchSpecHeaderClamp(header: HTMLElement): void {
-  const summary = header.querySelector<HTMLElement>('.sb-spec-hdr-summary');
-  if (!summary) return;
-  summary.classList.add('is-clamped');
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => syncSpecHeaderMore(header)).observe(summary);
 }
 
 /** Builds the unified in-page header for a detected spec inside the full spec tab. */
@@ -476,15 +422,12 @@ export function createSpecFileHeader(opts: SpecFileHeaderOptions): HTMLElement {
   const summaryHtml = meta.description ? `<p class="sb-spec-hdr-summary">${escapeHtml(meta.description)}</p>` : '';
   const linkFor = (key: string, text: string) => resolveFrontmatterLink(key, text, getActivePath?.() ?? path, knownFiles);
   const parentShown = crumbs.slice(0, -1).some((c) => c.level);
-  const { top, rest } = splitHeaderFacts(meta.allFacts, parentShown);
-  const gridHtml = renderSpecKeyValueGridHtml([...top, ...rest], (entry) => renderValue(entry, linkFor), false, top.length);
+  const facts = parentShown ? withoutParentFacts(meta.allFacts) : meta.allFacts;
+  const gridHtml = renderSpecKeyValueGridHtml(facts, (entry) => renderValue(entry, linkFor));
   const metaHtml = gridHtml ? `<div class="sb-spec-hdr-meta"${editing ? ' hidden' : ''}>${gridHtml}</div>` : '';
-  const moreHtml = rest.length > 0 || meta.description
-    ? `<button type="button" class="sb-spec-hdr-more" data-spec-hdr-toggle aria-expanded="false"${editing || rest.length === 0 ? ' hidden' : ''}>Show more</button>`
-    : '';
   const editHtml = `<button type="button" class="sb-spec-hdr-edit" data-spec-hdr-edit aria-expanded="${editing}">${editing ? 'Done' : 'Edit'}</button>`;
 
-  header.innerHTML = `${navHtml}<h1 class="sb-spec-hdr-h1">${levelIcon}<span>${escapeHtml(title)}</span></h1>${subHtml}${summaryHtml}${metaHtml}<div class="sb-spec-hdr-actions">${moreHtml}${editHtml}</div>`;
+  header.innerHTML = `${navHtml}<h1 class="sb-spec-hdr-h1">${levelIcon}<span>${escapeHtml(title)}</span></h1>${subHtml}${summaryHtml}${metaHtml}<div class="sb-spec-hdr-actions">${editHtml}</div>`;
 
   const detailsHost = document.createElement('div');
   detailsHost.className = 'sb-spec-hdr-details';
@@ -502,18 +445,12 @@ export function createSpecFileHeader(opts: SpecFileHeaderOptions): HTMLElement {
     mountDetailsEditor(detailsHost);
   }
 
-  const toggleBtn = header.querySelector<HTMLButtonElement>('[data-spec-hdr-toggle]');
-  toggleBtn?.addEventListener('click', () => {
-    toggleSpecHeaderRest(toggleBtn);
-  });
-
   const editBtn = header.querySelector<HTMLButtonElement>('[data-spec-hdr-edit]');
   editBtn?.addEventListener('click', () => {
     const next = Boolean(detailsHost.hidden);
     detailsHost.hidden = !next;
     if (metaHost) metaHost.hidden = next;
     editBtn.setAttribute('aria-expanded', String(next));
-    syncSpecHeaderMore(header);
     editBtn.textContent = next ? 'Done' : 'Edit';
     if (next && !mounted) {
       mounted = true;
@@ -537,7 +474,6 @@ export function createSpecFileHeader(opts: SpecFileHeaderOptions): HTMLElement {
     });
   }
 
-  watchSpecHeaderClamp(header);
   opts.decorate?.(header, path);
   return header;
 }

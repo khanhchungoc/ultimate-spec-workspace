@@ -18,7 +18,7 @@ import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg } from './icons.ts';
 import type { createLinkActionController } from './linkPreview.ts';
 import { showSpecColumns } from './specColumns.ts';
-import { extractCompactFactsFromMarkdown, watchSpecHeaderClamp } from './specFileHeader.ts';
+import { extractCompactFactsFromMarkdown } from './specFileHeader.ts';
 import { decorateSpecHeader, labelSpecRefs, specRefLabel } from './specHeaderExtras.ts';
 import { createSpecFoldersPage, type SpecFoldersPageController } from './specFoldersPage.ts';
 import { specFiles, type SpecFiles } from './specTree.ts';
@@ -54,7 +54,7 @@ export interface SpecBoardDeps {
 export interface SpecBoard {
   /** Fills the header of a spec tab with spec names, visuals and files. */
   decorateHeader(header: HTMLElement, path: string): void;
-  /** The same names and the description clamp for the read-only header in a preview. */
+  /** The same names for the read-only header in a preview. */
   decorateSheet(body: HTMLElement, path: string): void;
   /** Shared by the file drawer and the board page. Null when the host cannot read many files at once. */
   readonly source: SpecSource | null;
@@ -362,9 +362,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
 
   function decorateSheet(body: HTMLElement, path: string) {
     const header = body.querySelector<HTMLElement>('.sb-spec-hdr');
-    if (!header) return;
-    if (boardModel) labelSpecRefs(header, boardModel, path, session.knownFiles);
-    watchSpecHeaderClamp(header);
+    if (header && boardModel) labelSpecRefs(header, boardModel, path, session.knownFiles);
   }
 
   function renderBoardView() {

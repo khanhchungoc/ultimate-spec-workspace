@@ -6,7 +6,6 @@ import {
 import { wantsNewTab } from './contextMenu.ts';
 import { iconSvg } from './icons.ts';
 import { isMotionEnabled } from './motion.ts';
-import { toggleSpecHeaderRest } from './specFileHeader.ts';
 import { escapeHtml, isSafeLocalFileUrl, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
@@ -503,11 +502,6 @@ export function createLinkActionController(
 
       const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
       bodyEl.addEventListener('click', (e) => {
-        const toggleBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-spec-hdr-toggle]');
-        if (toggleBtn && toggleSpecHeaderRest(toggleBtn)) {
-          e.preventDefault();
-          return;
-        }
         const active = currentModalParsed;
         if (!active) return;
         const targetAnchor = (e.target as HTMLElement | null)?.closest('a') as HTMLAnchorElement | null;
@@ -608,10 +602,6 @@ export function createLinkActionController(
     });
 
     const bodyEl = accordion.querySelector('.sb-link-accordion-body') as HTMLElement;
-    bodyEl.addEventListener('click', (e) => {
-      const toggleBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-spec-hdr-toggle]');
-      if (toggleBtn && toggleSpecHeaderRest(toggleBtn)) e.preventDefault();
-    });
     try {
       const cleanup = await mountLinkPreviewBody(bodyEl, parsed, callbacks, () => !accordion.isConnected);
       if (!accordion.isConnected) {

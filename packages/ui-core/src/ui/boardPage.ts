@@ -226,7 +226,7 @@ function aboutHtml(node: SpecNode, marks: BoardPageMarks, state: BoardPageState,
   const facts = renderCompactFactsHtml(about.facts, 'sb-bp-facts');
   return (
     `<div class="sb-bp-about${summary || facts ? '' : ' is-bare'}">${summary}<div class="sb-bp-foot">${facts}` +
-    `<div class="sb-bp-links"><button type="button" class="sb-bp-read" data-bp-peek="${escapeHtml(item.key)}">Read full spec</button>` +
+    `<div class="sb-bp-links"><button type="button" class="sb-bp-read" data-bp-peek="${escapeHtml(item.key)}">View full spec</button>` +
     `${visualsHtml(marks, item)}${filesButtonHtml(marks, item, state)}</div></div>${filesHtml(marks, item, state)}</div>`
   );
 }
