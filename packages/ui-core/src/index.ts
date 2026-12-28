@@ -22,6 +22,7 @@ import './styles/app/block-editor.css';
 import './styles/app/tables.css';
 import './styles/app/link-preview.css';
 import './styles/app/diagrams.css';
+import './styles/app/diagram-creator.css';
 import './styles/app/diffs.css';
 import './styles/app/previews.css';
 import './styles/app/undo-and-move.css';

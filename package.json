@@ -1,6 +1,6 @@
 {
   "name": "ultimate-spec-explorer",
-  "version": "1.1.20",
+  "version": "1.1.21",
   "private": true,
   "repository": {
     "type": "git",
@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "ultimate-diagram": "^1.14.0",
+    "ultimate-diagram": "^1.14.1",
     "vite": "^8.4.5"
   }
 }

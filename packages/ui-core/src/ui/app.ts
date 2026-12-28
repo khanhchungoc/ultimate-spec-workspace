@@ -129,7 +129,6 @@ import {
   isRenderableHtmlBlock,
   moveBlockLines,
   parseSpecBlocks,
-  replaceFencedBlockContent,
   serializeTableMarkdown,
   spliceBlockLines,
   type SpecBlock,
@@ -200,7 +199,7 @@ import { createNavigationHistory, type NavigationEntry } from './navigationHisto
 import { wantsNewTab } from './contextMenu.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import type { SpecItem } from '../specBoard.ts';
-import { isSpecInput } from '../specSidecars.ts';
+import { collectSpecLinks } from '../specLinks.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
 import {
@@ -245,6 +244,7 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { createHtmlExchange } from './htmlExchange.ts';
+import { createDiagramCreator } from './diagramCreator.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
 import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import { parentDir, relativePath as relativeFilePath } from './fileManage.ts';
@@ -824,6 +824,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     collectFolders(nodes);
     knownFolders = folders;
     session.knownLazyDirs = lazyDirs;
+    session.knownLinks = collectSpecLinks(nodes);
+    session.multiRoot = nodes.some((node) => node.workspaceRoot);
     session.knownPaths = collectKnownPaths(nodes);
     verifiedLocalLinkExists.clear();
     markBrokenLinks();
@@ -1460,8 +1462,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (inFile && path === session.activePath && !item.line) return false;
     if (!inFile) {
       const from = activeLoadSeq;
-      const items = await board.source
-        .load(session.knownFiles.filter(isSpecInput).sort(), session.settings.specFolders)
+      const items = await board.paths()
+        .then((paths) => board.source!.load(paths, session.settings.specFolders))
         .catch((): SpecItem[] => []);
       // The user opened something else in the meantime.
       if (from !== activeLoadSeq) return true;
@@ -2891,6 +2893,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function releaseCurrentDiagramsForNavigation() {
+    diagramCreator.reset();
     const windowPaths = getNavWindowPaths(
       navHistory.getBackList(),
       navHistory.current(),
@@ -8959,47 +8962,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             : undefined,
           onCopyText: (t) => adapter.copyToClipboard(t),
           onDirtyChange: () => updateSaveUi(),
-          onSaveMermaidDiagram: (nextMermaid) => {
-            if (block.diagram?.source === 'embed' && block.diagramPath) {
-              return adapter.saveHtmlDiagram(session.activePath, block.diagramPath, nextMermaid);
-            }
-            if (block.diagram?.source === 'fence') {
-              const { text: updated, endLine: nextEndLine } = replaceFencedBlockContent(
-                session.currentText,
-                block.startLine,
-                block.endLine,
-                nextMermaid
-              );
-              block.endLine = nextEndLine;
-              applyDocumentMutation(updated);
-              updateSaveUi();
-              updateRightPanelMetadata();
-              const path = session.activePath;
-              return guardedSave(path, updated).then((ok) => {
-                if (!ok) throw new Error('The spec was not saved');
-                if (session.activePath !== path) return;
-                session.savedText = updated;
-                session.lastReviewedText = updated;
-                session.isDirty = session.currentText !== session.savedText;
-                updateSaveUi();
-                void refreshActiveFileMetadata(path);
-              });
-            }
-          },
+          onSaveMermaidDiagram: diagramCreator.buildMermaidSaveHandler(block),
           onEditSource:
             block.type === 'diagram' && block.diagram.source === 'fence'
               ? () => openBlockEditor(wrapper, blocks, i)
               : undefined,
         };
 
-        const isEagerDiagram = diagramMountOrdinal < 2;
+        const isCreating = diagramCreator.isCreatingBlock(block);
+        const isEagerDiagram = isCreating || diagramMountOrdinal < 2;
         diagramMountOrdinal++;
         if (block.diagram.kind === 'mermaid') {
           const detected = initialContent ? detectUltimateDiagram(initialContent) : { kind: null };
           if (detected.kind) neededUltimateKinds.add(detected.kind);
           else needsMermaidWarmup = true;
         }
-        const cached = reusablePool.get(cacheKey)?.shift();
+        const cached =
+          reusablePool.get(cacheKey)?.shift() ??
+          (isCreating ? diagramCreator.takePooledEntry(reusablePool) : undefined);
         if (cached) {
           cached.handle.updateCallbacks(callbacks);
           if ('rebindHost' in cached.handle && typeof cached.handle.rebindHost === 'function') {
@@ -9013,6 +8993,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           cached.path = block.diagramPath;
           cached.makeKey = makeKey;
           renderedDiagrams.push(cached);
+          if (isCreating) diagramCreator.onBlockMounted(block, cached.handle);
           if (
             block.type === 'diagram' &&
             block.diagram.source === 'embed' &&
@@ -9043,6 +9024,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             makeKey,
           };
           renderedDiagrams.push(entry);
+          if (isCreating) diagramCreator.onBlockMounted(block, handle);
           if (
             block.type === 'diagram' &&
             block.diagram.source === 'embed' &&
@@ -11228,6 +11210,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return true;
   }
 
+  function initDiagramCreator() {
+    return createDiagramCreator(session, {
+      adapter, rootEl, docEl, closeOrCommitActiveEditor, applyDocumentMutation, guardedSave,
+      recomputeDiffs, updateSaveUi, updateRightPanelMetadata, refreshActiveFileMetadata,
+      renderDocument, openBlockEditor, flashStatus,
+      getScrollPos: () => ({ windowY: isContainerScroller ? container.scrollTop : window.scrollY, docTop: docEl.scrollTop }),
+      restoreScrollPos: (pos) => {
+        requestAnimationFrame(() => {
+          docEl.scrollTop = pos.docTop;
+          if (isContainerScroller) container.scrollTop = pos.windowY;
+          else window.scrollTo(0, pos.windowY);
+        });
+      },
+    });
+  }
+  const diagramCreator = initDiagramCreator();
+
   let activeCalloutSlashCleanup: (() => void) | null = null;
   const actionBar = createActionBar(rootEl, {
     onInlineFormat: (cmd, triggerBtn) => {
@@ -11241,6 +11240,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeCalloutSlashCleanup = null;
       discardInsertDraft();
       insertSyntaxBelow(actionBarAnchor.afterLine ?? 0, kind);
+    },
+    onInsertDiagram: (choice) => {
+      activeCalloutSlashCleanup?.();
+      activeCalloutSlashCleanup = null;
+      discardInsertDraft();
+      diagramCreator.startAddDiagram(actionBarAnchor.afterLine ?? 0, choice);
     },
     onConvertSyntax: (kind) => {
       if (actionBar.getMode() === 'selection') {
@@ -13014,6 +13019,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.knownFiles = [];
       knownFolders = [];
       session.knownPaths = new Set(['']);
+      session.knownLinks = new Map();
       lazyDirCache.clear();
       treeStale = true;
     }

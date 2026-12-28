@@ -1,0 +1,81 @@
+/* Inline Diagram submenu, host-actions fullscreen hide, and modal/toast z-index */
+
+/* Keep modal dialogs and toast feedback visible above fullscreen diagrams. */
+.sb-root > .sb-dialog-backdrop {
+  z-index: calc(var(--sb-z-modal) + 250);
+}
+
+.sb-root:has(.sb-diagram-fullscreen) .sb-toast-stack {
+  z-index: calc(var(--sb-z-modal) + 260);
+}
+
+/* Native host actions live inside the diagram iframe header, so hide the host top bar. */
+.sb-diagram-card.sb-diagram-fullscreen.has-host-actions > .sb-diagram-floating-toolbar {
+  display: none;
+}
+
+/* Fallback actions layout when host actions are not supported by the template. */
+.sb-diagram-creator-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex-shrink: 0;
+}
+
+.sb-diagram-actions .sb-diagram-cancel-btn {
+  height: 28px;
+  padding: 0 var(--space-10);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.sb-diagram-actions .sb-diagram-cancel-btn:hover:not(:disabled) {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+/* Inline expandable Diagram submenu inside the + / / block menu. */
+.sb-insert-diagram-toggle .sb-actionbar-menu-icon,
+.sb-insert-diagram-choice:not(.is-other) .sb-actionbar-menu-icon {
+  color: var(--sb-ft-diagram);
+}
+
+.sb-insert-diagram-chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--sb-muted);
+}
+
+.sb-insert-diagram-sub {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  background: var(--sb-surface);
+}
+
+.sb-insert-diagram-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.sb-insert-diagram-grid .sb-actionbar-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-insert-diagram-sub > .sb-insert-diagram-choice.is-other {
+  border-top: 1px solid var(--sb-border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  padding-top: var(--space-6);
+  color: var(--sb-secondary);
+}

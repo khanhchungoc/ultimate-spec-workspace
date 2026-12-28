@@ -826,7 +826,7 @@ export function mountVisualBlockEditor(
     }
   };
 
-  if (block.type === 'code' || block.type === 'frontmatter' || block.type === 'tagged') {
+  if (block.type === 'code' || block.type === 'frontmatter' || block.type === 'tagged' || (block.type === 'diagram' && block.diagram?.source === 'fence')) {
     const isFrontmatter = block.type === 'frontmatter';
     const isTagged = block.type === 'tagged';
     const lang = block.lang ?? '';

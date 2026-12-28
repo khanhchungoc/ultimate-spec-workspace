@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createActionBar,
   formatShortcutHint,
   getActionBarGroups,
   getBlockMenuItems,
@@ -873,5 +874,349 @@ test('getActionBarGroups exposes Copy table and Delete table when a whole table 
   assert.ok(ids.includes('submenu:comment'));
   assert.ok(ids.includes('action:quote'));
 });
+
+function withActionBarMockDom(run: (doc: any) => void): void {
+  type Listener = (ev: any) => void;
+  class MiniEl {
+    tagName: string;
+    ownerDocument: MiniDoc;
+    parentNode: MiniEl | null = null;
+    parentElement: MiniEl | null = null;
+    children: MiniEl[] = [];
+    attrs: Record<string, string> = {};
+    dataset: Record<string, string> = {};
+    style: Record<string, string> = {};
+    hidden = false;
+    tabIndex = 0;
+    offsetWidth = 220;
+    offsetHeight = 160;
+    listeners = new Map<string, Listener[]>();
+    private classes = new Set<string>();
+    classList = {
+      add: (...names: string[]) => names.forEach((n) => this.classes.add(n)),
+      remove: (...names: string[]) => names.forEach((n) => this.classes.delete(n)),
+      toggle: (name: string, force?: boolean) => {
+        if (force === undefined) {
+          if (this.classes.has(name)) this.classes.delete(name);
+          else this.classes.add(name);
+        } else if (force) this.classes.add(name);
+        else this.classes.delete(name);
+      },
+      contains: (name: string) => this.classes.has(name),
+    };
+
+    constructor(tagName: string, doc: MiniDoc) {
+      this.tagName = tagName.toUpperCase();
+      this.ownerDocument = doc;
+    }
+
+    get className() {
+      return Array.from(this.classes).join(' ');
+    }
+    set className(val: string) {
+      this.classes = new Set(val.split(/\s+/).filter(Boolean));
+    }
+    get isConnected() {
+      let cur: MiniEl | null = this;
+      while (cur) {
+        if (cur === this.ownerDocument.body || cur === this.ownerDocument.documentElement) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    appendChild(child: MiniEl) {
+      child.remove();
+      child.parentNode = this;
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes: MiniEl[]) {
+      for (const n of nodes) this.appendChild(n);
+    }
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+      this.parentElement = null;
+      this.parentNode = null;
+    }
+    contains(other: MiniEl | null) {
+      let cur: MiniEl | null = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    setAttribute(name: string, value: string) {
+      this.attrs[name] = value;
+      if (name === 'class') this.className = value;
+      if (name.startsWith('data-')) {
+        const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        this.dataset[camel] = value;
+      }
+    }
+    getAttribute(name: string): string | null {
+      if (name === 'class') return this.className || null;
+      return this.attrs[name] ?? null;
+    }
+    removeAttribute(name: string) {
+      delete this.attrs[name];
+    }
+    matches(selector: string): boolean {
+      return selector
+        .split(',')
+        .map((s) => s.trim())
+        .some((part) => {
+          if (!part) return false;
+          let rem = part;
+          const tagMatch = rem.match(/^[a-zA-Z0-9_-]+/);
+          if (tagMatch) {
+            if (this.tagName !== tagMatch[0].toUpperCase()) return false;
+            rem = rem.slice(tagMatch[0].length);
+          }
+          while (rem.length > 0) {
+            if (rem.startsWith('.')) {
+              const cls = rem.match(/^\.([a-zA-Z0-9_-]+)/);
+              if (!cls || !this.classes.has(cls[1])) return false;
+              rem = rem.slice(cls[0].length);
+            } else if (rem.startsWith('[')) {
+              const attr = rem.match(/^\[([^=\]]+)(?:="([^"]*)")?\]/);
+              if (!attr) return false;
+              const val = this.getAttribute(attr[1]);
+              if (attr[2] !== undefined ? val !== attr[2] : val === null) return false;
+              rem = rem.slice(attr[0].length);
+            } else if (rem.startsWith(':not(')) {
+              const closeIdx = rem.indexOf(')');
+              if (closeIdx < 0) return false;
+              const inner = rem.slice(5, closeIdx);
+              if (inner === ':disabled' && this.getAttribute('disabled') !== null) return false;
+              rem = rem.slice(closeIdx + 1);
+            } else {
+              return false;
+            }
+          }
+          return true;
+        });
+    }
+    closest(selector: string): MiniEl | null {
+      let cur: MiniEl | null = this;
+      while (cur) {
+        if (cur.matches(selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelectorAll(selector: string): MiniEl[] {
+      const out: MiniEl[] = [];
+      const visit = (node: MiniEl) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) out.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
+      return out;
+    }
+    querySelector(selector: string): MiniEl | null {
+      return this.querySelectorAll(selector)[0] ?? null;
+    }
+    addEventListener(type: string, fn: Listener) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    removeEventListener(type: string, fn: Listener) {
+      const list = this.listeners.get(type);
+      if (!list) return;
+      this.listeners.set(type, list.filter((f) => f !== fn));
+    }
+    click() {
+      const ev: any = {
+        type: 'click',
+        bubbles: true,
+        target: this,
+        currentTarget: this,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {},
+      };
+      let cur: MiniEl | null = this as MiniEl;
+      while (cur) {
+        ev.currentTarget = cur;
+        for (const fn of [...(cur.listeners.get('click') ?? [])]) fn(ev);
+        cur = cur.parentElement;
+      }
+    }
+    focus() {}
+    scrollIntoView() {}
+    getBoundingClientRect() {
+      return { top: 100, bottom: 120, left: 50, right: 250, width: 200, height: 20 };
+    }
+    set innerHTML(html: string) {
+      this.children = [];
+      if (!html) return;
+      let target: MiniEl = this;
+      if (html.includes('sb-actionbar-menu')) {
+        const menu = this.ownerDocument.createElement('div');
+        menu.className = 'sb-actionbar-menu';
+        this.appendChild(menu);
+        target = menu;
+      }
+      const buttonRe = /<button([^>]*)>([\s\S]*?)<\/button>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = buttonRe.exec(html))) {
+        const btn = this.ownerDocument.createElement('button');
+        const attrRe = /([a-zA-Z0-9_-]+)="([^"]*)"/g;
+        let am: RegExpExecArray | null;
+        while ((am = attrRe.exec(match[1]))) btn.setAttribute(am[1], am[2]);
+        target.appendChild(btn);
+      }
+    }
+    get innerHTML() {
+      return '';
+    }
+  }
+
+  class MiniDoc {
+    documentElement: MiniEl;
+    body: MiniEl;
+    activeElement: MiniEl | null = null;
+    listeners = new Map<string, Listener[]>();
+    constructor() {
+      this.documentElement = new MiniEl('html', this);
+      this.body = new MiniEl('body', this);
+      this.documentElement.appendChild(this.body);
+    }
+    createElement(tag: string) {
+      return new MiniEl(tag, this);
+    }
+    querySelectorAll(sel: string) {
+      return this.body.querySelectorAll(sel);
+    }
+    querySelector(sel: string) {
+      return this.body.querySelector(sel);
+    }
+    addEventListener(type: string, fn: Listener) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    removeEventListener(type: string, fn: Listener) {
+      const list = this.listeners.get(type);
+      if (!list) return;
+      this.listeners.set(type, list.filter((f) => f !== fn));
+    }
+  }
+
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const prevNode = (globalThis as any).Node;
+  const prevElement = (globalThis as any).Element;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  const prevCaf = (globalThis as any).cancelAnimationFrame;
+
+  const doc = new MiniDoc();
+  (globalThis as any).document = doc;
+  (globalThis as any).window = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    getSelection: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  (globalThis as any).Node = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
+  (globalThis as any).Element = MiniEl;
+  (globalThis as any).requestAnimationFrame = () => 1;
+  (globalThis as any).cancelAnimationFrame = () => {};
+
+  try {
+    run(doc);
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).Node = prevNode;
+    (globalThis as any).Element = prevElement;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+    (globalThis as any).cancelAnimationFrame = prevCaf;
+  }
+}
+
+test('insert menu expands inline Diagram choices, collapses cleanly, and direct slash filters match gantt/flowchart', () => {
+  withActionBarMockDom((doc) => {
+    const host = doc.createElement('div');
+    const anchor = doc.createElement('div');
+    doc.body.append(host, anchor);
+    const insertedDiagrams: string[] = [];
+    const bar = createActionBar(host as any, {
+      onInlineFormat: () => {},
+      onInsertSyntax: () => {},
+      onInsertDiagram: (choice) => insertedDiagrams.push(choice),
+      onConvertSyntax: () => {},
+      onTableAction: () => {},
+      onFreezeTable: () => {},
+      onAddComment: () => {},
+      onQuoteToChat: () => {},
+      onEditBlock: () => {},
+      onDeleteBlock: () => {},
+      onOpenInsertBelow: () => {},
+    });
+
+    bar.openInsertMenu(anchor as any);
+    const subPop = host.querySelector('.sb-actionbar-popover');
+    assert.ok(subPop);
+
+    const toggle = subPop.querySelector('[data-menu-toggle="diagrams"]');
+    assert.ok(toggle, 'Unfiltered insert menu should render Diagram toggle');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(subPop.querySelectorAll('[data-diagram-choice]').length, 0);
+
+    // Expanding shows all 8 choices inline without closing the menu.
+    toggle.click();
+    const expandedChoices = subPop.querySelectorAll('[data-diagram-choice]').map((el: any) => el.dataset.diagramChoice);
+    assert.deepEqual(expandedChoices, [
+      'flowchart',
+      'sequence',
+      'erd',
+      'c4',
+      'state',
+      'usecase',
+      'gantt',
+      'other-mermaid',
+    ]);
+    assert.equal(subPop.querySelector('[data-menu-toggle="diagrams"]')?.getAttribute('aria-expanded'), 'true');
+
+    // Second click collapses inline choices; close() also resets expanded state.
+    subPop.querySelector('[data-menu-toggle="diagrams"]').click();
+    assert.equal(subPop.querySelectorAll('[data-diagram-choice]').length, 0);
+    subPop.querySelector('[data-menu-toggle="diagrams"]').click();
+    assert.equal(subPop.querySelectorAll('[data-diagram-choice]').length, 8);
+    bar.close();
+
+    // Reopening starts collapsed again.
+    bar.openInsertMenu(anchor as any);
+    assert.equal(subPop.querySelectorAll('[data-diagram-choice]').length, 0);
+    assert.equal(subPop.querySelector('[data-menu-toggle="diagrams"]')?.getAttribute('aria-expanded'), 'false');
+
+    // Direct slash search bypasses the Diagram toggle and picks matching diagram choice on Enter.
+    bar.setMenuFilter('gantt');
+    assert.equal(subPop.querySelector('[data-menu-toggle="diagrams"]'), null);
+    assert.ok(subPop.querySelector('button[data-diagram-choice="gantt"]'));
+    assert.equal(bar.pickFirstMenuItem(), true);
+    assert.deepEqual(insertedDiagrams, ['gantt']);
+
+    bar.openInsertMenu(anchor as any);
+    bar.setMenuFilter('flowchart');
+    assert.equal(subPop.querySelector('[data-menu-toggle="diagrams"]'), null);
+    assert.ok(subPop.querySelector('button[data-diagram-choice="flowchart"]'));
+    assert.equal(bar.pickFirstMenuItem(), true);
+    assert.deepEqual(insertedDiagrams, ['gantt', 'flowchart']);
+
+    bar.destroy();
+  });
+});
+
 
 
