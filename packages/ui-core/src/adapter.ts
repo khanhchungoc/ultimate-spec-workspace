@@ -168,6 +168,8 @@ export interface StorageAdapter {
         compareLabel?: string;
         /** Set when the open file itself was renamed or moved: its earlier path. Unsaved edits follow it. */
         movedFrom?: string;
+        /** 1-based line of the file to scroll to and highlight. */
+        line?: number;
       }
     ) => void
   ): () => void;

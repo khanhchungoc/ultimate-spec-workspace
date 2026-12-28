@@ -524,6 +524,11 @@
           "default": false,
           "description": "Reuse a single standalone Spec Browser tab when opening files from Spec Explorer or inside a spec. When disabled, files open in a new tab unless already open."
         },
+        "baSpecBrowser.openLineLinksInViewer": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a link opens a Markdown file at a line (for example from an AI chat), show the file in Spec Explorer at that line. Turn this off to keep the text editor."
+        },
         "baSpecBrowser.promptDiagramSkillInstall": {
           "type": "boolean",
           "default": false,

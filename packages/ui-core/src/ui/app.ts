@@ -12530,7 +12530,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (nextPath && nextPath !== session.activePath) {
-      void loadFile(nextPath, headingSlug);
+      void loadFile(nextPath, headingSlug, { line: opts?.line });
+    } else if (opts?.line) {
+      scrollToLine(opts.line, headingSlug);
     } else if (headingSlug) {
       scrollToHeadingSlug(headingSlug);
     }

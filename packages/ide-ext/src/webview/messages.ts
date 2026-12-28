@@ -206,6 +206,8 @@ export interface SwitchFileOptions {
   compareLabel?: string;
   /** Set when the open file itself was moved: its earlier path. */
   movedFrom?: string;
+  /** 1-based line of the file to scroll to and highlight. */
+  line?: number;
 }
 
 /** Events for both pages. */
