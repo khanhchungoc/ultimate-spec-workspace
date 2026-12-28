@@ -534,7 +534,7 @@ test('a card, a row and the title copy the path of their file, and a folder copi
 
 test('the path before the title leads back to all specs, and all specs has none', () => {
   const d = data([epic, item('a.md', { parent: epic.key })], epic.key);
-  assert.match(render(d), /sb-bp-trail"><nav aria-label="Path">.*data-bp-scope=":all" title="All specs">All specs<\/button>.*<\/nav><h1/s);
+  assert.match(render(d), /sb-bp-trail"><nav aria-label="Path">.*data-bp-scope=":all" title="All specs">.*?All specs<\/button>.*<\/nav><h1/s);
   assert.equal(render({ ...d, scope: ALL_SPECS }).includes('sb-bp-crumb'), false);
 });
 

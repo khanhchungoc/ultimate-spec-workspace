@@ -13,7 +13,7 @@ import { plainText } from '../markdown/specVisuals.ts';
 import type { SpecItem, SpecLevel } from '../specBoard.ts';
 import { realValue } from '../specFile.ts';
 import { priorityTone, statusTone } from '../specStatus.ts';
-import { columnCounts, priorityOf, specFilePath, type PriorityLevel, type SpecModel, type SpecNode } from '../specView.ts';
+import { ALL_SPECS, columnCounts, priorityOf, specFilePath, type PriorityLevel, type SpecModel, type SpecNode } from '../specView.ts';
 import { baseName, relativePath as relativeFilePath } from './fileManage.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
 import { iconSvg } from './icons.ts';
@@ -277,13 +277,16 @@ export function renderSpecBreadcrumbHtml(
   const list = items
     .map((entry, idx) => {
       const isLast = entry.current ?? idx === items.length - 1;
-      const cls = `${opts.itemClass}${isLast ? ' is-current' : ''}`;
+      // The way back to all specs is larger than the other parts, and has the icon of its sidebar row.
+      const isRoot = entry.scope === ALL_SPECS;
+      const cls = `${opts.itemClass}${isLast ? ' is-current' : ''}${isRoot ? ' is-root' : ''}`;
+      const icon = isRoot ? iconSvg('blocks', iconSize) : '';
       const currentAttr = isLast ? ' aria-current="page"' : '';
       const sep = idx < items.length - 1 ? sepTag : '';
       if (entry.scope === null) {
         return `<li><span class="${cls}" title="${escapeHtml(entry.title)}"${currentAttr}>${escapeHtml(entry.crumb)}</span>${sep}</li>`;
       }
-      return `<li><button type="button" class="${cls}" ${opts.scopeAttr}="${escapeHtml(entry.scope)}" title="${escapeHtml(entry.title)}"${currentAttr}>${escapeHtml(entry.crumb)}</button>${sep}</li>`;
+      return `<li><button type="button" class="${cls}" ${opts.scopeAttr}="${escapeHtml(entry.scope)}" title="${escapeHtml(entry.title)}"${currentAttr}>${icon}${escapeHtml(entry.crumb)}</button>${sep}</li>`;
     })
     .join('');
   return `<nav aria-label="Path"><ol class="${opts.navClass}">${list}</ol></nav>`;

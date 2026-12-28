@@ -22,8 +22,29 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   color: var(--sb-muted);
+}
+
+/* "All specs" in the path of a board or a spec page: a large target to go back. The negative margin keeps its text in line. */
+:is(.sb-bp, .sb-spec-hdr) button[class*="-crumb"].is-root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 32px;
+  margin-left: calc(-1 * var(--space-8));
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-md);
+}
+
+:is(.sb-bp, .sb-spec-hdr) button[class*="-crumb"].is-root:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+  text-decoration: none;
+}
+
+@media (pointer: coarse) {
+  :is(.sb-bp, .sb-spec-hdr) button[class*="-crumb"].is-root { min-height: 44px; }
 }
 
 .sb-spec-hdr-path li {
