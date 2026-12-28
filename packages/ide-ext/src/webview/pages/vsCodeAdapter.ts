@@ -171,6 +171,7 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
       sidebarFileBrowser: true,
       hostShowsFilePath: true,
       openInTextEditor: true,
+      remoteComments: true,
     },
     git: {
       getLog: (relativePath, opts) => call('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
@@ -332,6 +333,20 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
     onFilesRewritten: filesRewritten.on,
     onTreeChanged: treeChanged.on,
     onOpenTabsChanged: openTabsChanged.on,
+    remoteComments: {
+      checkStatus: (platform) =>
+        call('remoteComments', { request: { op: 'checkStatus', platform } }) as Promise<
+          import('../../../../shared/src/remoteComments.ts').RemoteCliStatus
+        >,
+      fetchComments: (ticket, opts) =>
+        call('remoteComments', {
+          request: { op: 'fetchComments', ticket, forceRefresh: opts?.forceRefresh },
+        }) as Promise<import('../../../../shared/src/remoteComments.ts').RemoteCommentsFetchResult>,
+      runAction: (platform, action) =>
+        call('remoteComments', { request: { op: 'runAction', platform, action } }) as Promise<
+          import('../../../../shared/src/remoteComments.ts').RemoteCliActionResult
+        >,
+    },
   };
   return adapter;
 }

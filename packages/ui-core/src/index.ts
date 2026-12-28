@@ -28,6 +28,7 @@ import './styles/app/previews.css';
 import './styles/app/undo-and-move.css';
 import './styles/app/action-bar.css';
 import './styles/app/comments.css';
+import './styles/app/remote-comments.css';
 import './styles/app/dialogs.css';
 import './styles/app/find-bar.css';
 import './styles/app/version-history.css';

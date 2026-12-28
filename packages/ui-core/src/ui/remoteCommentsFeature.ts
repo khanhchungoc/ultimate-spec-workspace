@@ -1,0 +1,253 @@
+/** Feature bridge connecting the Remote Comments UI section into the Comments side panel in Spec mode. */
+import type { RemoteCommentsConfig } from '../../../shared/src/remoteComments.ts';
+import type { StorageAdapter } from '../adapter.ts';
+import type { SpecModel } from '../specView.ts';
+import { specFilePath } from '../specView.ts';
+import type { AppSession } from './appSession.ts';
+import {
+  createRemoteCommentsSection,
+  type RemoteCommentsSectionController,
+} from './remoteCommentsSection.ts';
+
+export interface RemoteCommentsFeatureDeps {
+  adapter: StorageAdapter;
+  rightPanelBtnEl: HTMLButtonElement;
+  rightPanelEl: HTMLElement;
+  getSpecModel: () => SpecModel | null;
+  readSiblingText: (path: string) => string | null;
+  saveSettings: () => void;
+  showStatus: (message: string) => void;
+}
+
+export interface RemoteCommentsFeature {
+  /** Prepares the Comments pane with a Remote Comments host above the local Markdown comments host. */
+  mountHosts(paneEl: HTMLElement): void;
+  /** Updates local Markdown comments in their host and syncs remote comments for Spec mode. */
+  syncWithLocal(
+    updateLocal: (host: HTMLElement | null) => void,
+    fallbackHost: HTMLElement | null,
+    localOpenCount: number
+  ): void;
+  /** Cleans up listeners when the app unmounts. */
+  destroy(): void;
+}
+
+function parentFolderOf(path: string): string {
+  const idx = path.lastIndexOf('/');
+  return idx >= 0 ? path.slice(0, idx) : '';
+}
+
+function isMarkdownPath(path: string): boolean {
+  return /\.(md|markdown)$/i.test(path);
+}
+
+function formatBadgeCount(count: number): string {
+  return count > 99 ? '99+' : String(count);
+}
+
+export function createRemoteCommentsFeature(
+  session: AppSession,
+  deps: RemoteCommentsFeatureDeps
+): RemoteCommentsFeature {
+  const { adapter, rightPanelBtnEl, rightPanelEl } = deps;
+  const supported = Boolean(adapter.capabilities.remoteComments && adapter.remoteComments);
+
+  let remoteHostEl: HTMLElement | null = null;
+  let localHeaderEl: HTMLElement | null = null;
+  let localHostEl: HTMLElement | null = null;
+  let section: RemoteCommentsSectionController | null = null;
+  let syncSeq = 0;
+  let localCount = 0;
+  let remoteCount = 0;
+
+  function syncCommentBadges(): void {
+    const total = Math.max(0, localCount) + Math.max(0, remoteCount);
+    const label = total > 0 ? formatBadgeCount(total) : '';
+
+    // 1. Right sidebar toggle button badge
+    let btnBadge = rightPanelBtnEl.querySelector<HTMLElement>('.sb-right-panel-btn-badge');
+    if (total > 0) {
+      if (!btnBadge) {
+        btnBadge = document.createElement('span');
+        btnBadge.className = 'sb-right-panel-btn-badge';
+        btnBadge.setAttribute('aria-hidden', 'true');
+        rightPanelBtnEl.appendChild(btnBadge);
+      }
+      btnBadge.textContent = label;
+      const suffix = total === 1 ? '1 comment' : `${total} comments`;
+      rightPanelBtnEl.title = `Show/hide file info and comments (${suffix})`;
+      rightPanelBtnEl.setAttribute('aria-label', `File info and comments panel (${suffix})`);
+    } else {
+      btnBadge?.remove();
+      rightPanelBtnEl.title = 'Show/hide file info and comments';
+      rightPanelBtnEl.setAttribute('aria-label', 'File info and comments panel');
+    }
+
+    // 2. Comments tab header count badge
+    const tabBtn = rightPanelEl.querySelector<HTMLElement>('#sb-rp-tab-comments');
+    if (tabBtn) {
+      let tabBadge = tabBtn.querySelector<HTMLElement>('.sb-right-panel-tab-count');
+      if (total > 0) {
+        if (!tabBadge) {
+          tabBadge = document.createElement('span');
+          tabBadge.className = 'sb-right-panel-tab-count';
+          tabBtn.appendChild(tabBadge);
+        }
+        tabBadge.textContent = label;
+      } else {
+        tabBadge?.remove();
+      }
+    }
+  }
+
+  if (supported && adapter.remoteComments) {
+    const remote = adapter.remoteComments;
+    section = createRemoteCommentsSection({
+      getConfig: () => session.settings.remoteComments ?? {},
+      saveConfig: (next: RemoteCommentsConfig) => {
+        session.settings = { ...session.settings, remoteComments: next };
+        deps.saveSettings();
+      },
+      checkStatus: (platform) => remote.checkStatus(platform),
+      fetchComments: (ticket, opts) => remote.fetchComments(ticket, opts),
+      runAction: (platform, action) => remote.runAction(platform, action),
+      openExternalUrl: (url) => {
+        if (adapter.openExternalUrl) void adapter.openExternalUrl(url);
+        else window.open(url, '_blank', 'noopener,noreferrer');
+      },
+      citeToAi: (text, specPath) => {
+        void adapter.copyToClipboard(text, 'Remote comment');
+        if (session.canSendToChat && adapter.sendToChat) {
+          void adapter.sendToChat({ text, filePaths: [specPath], preserveFocus: false }).then(
+            (outcome) => {
+              deps.showStatus(
+                outcome === 'prefilled' ? 'Sent comment to AI chat' : 'Copied comment for AI chat'
+              );
+            },
+            () => deps.showStatus('Copied comment for AI chat')
+          );
+        } else {
+          deps.showStatus('Copied comment for AI chat');
+        }
+      },
+      canSendToChat: () => session.canSendToChat,
+      onCountChange: (count) => {
+        if (remoteCount === count) return;
+        remoteCount = count;
+        syncCommentBadges();
+      },
+    });
+  }
+
+  const onFocus = () => {
+    section?.onWindowFocus();
+  };
+  if (supported && typeof window !== 'undefined') {
+    window.addEventListener('focus', onFocus);
+  }
+
+  function isInSpecMode(path: string): boolean {
+    if (!path || !isMarkdownPath(path)) return false;
+    const model = deps.getSpecModel();
+    if (!model) return false;
+    return specFilePath(model, path).length > 0;
+  }
+
+  async function collectSiblings(activePath: string): Promise<{ path: string; content: string }[]> {
+    const dir = parentFolderOf(activePath);
+    if (!dir) return [];
+    const prefix = `${dir}/`;
+    const candidatePaths = session.knownFiles
+      .filter((p) => p !== activePath && p.startsWith(prefix) && !p.slice(prefix.length).includes('/') && isMarkdownPath(p))
+      .slice(0, 8);
+    if (candidatePaths.length === 0) return [];
+
+    const out: { path: string; content: string }[] = [];
+    const missing: string[] = [];
+    for (const p of candidatePaths) {
+      const cached = deps.readSiblingText(p);
+      if (cached !== null) out.push({ path: p, content: cached });
+      else missing.push(p);
+    }
+    if (missing.length > 0 && adapter.readMarkdownFiles) {
+      try {
+        const loaded = await adapter.readMarkdownFiles(missing);
+        for (const file of loaded) {
+          if (typeof file.text === 'string') out.push({ path: file.path, content: file.text });
+        }
+      } catch {
+        // Ignore sibling read errors; active file matching still runs.
+      }
+    }
+    return out;
+  }
+
+  function mountHosts(paneEl: HTMLElement): void {
+    if (!supported) {
+      remoteHostEl = null;
+      localHeaderEl = null;
+      localHostEl = paneEl;
+      return;
+    }
+    paneEl.innerHTML = '';
+    const rHost = document.createElement('div');
+    rHost.id = 'sb-rp-remote-comments';
+    rHost.className = 'sb-remote-comments-slot';
+
+    const localLabel = document.createElement('div');
+    localLabel.className = 'sb-local-comments-heading';
+    localLabel.textContent = 'File Comments (Markdown)';
+    localLabel.hidden = true;
+
+    const lHost = document.createElement('div');
+    lHost.id = 'sb-rp-local-comments';
+    lHost.className = 'sb-local-comments-slot';
+
+    paneEl.append(rHost, localLabel, lHost);
+    remoteHostEl = rHost;
+    localHeaderEl = localLabel;
+    localHostEl = lHost;
+  }
+
+  function syncWithLocal(
+    updateLocal: (host: HTMLElement | null) => void,
+    fallbackHost: HTMLElement | null,
+    localOpenCount: number
+  ): void {
+    localCount = localOpenCount;
+    updateLocal(localHostEl && localHostEl.isConnected ? localHostEl : fallbackHost);
+    if (!supported || !section || !remoteHostEl) {
+      remoteCount = 0;
+      syncCommentBadges();
+      return;
+    }
+    const activePath = session.activePath;
+    const specContent = session.currentText;
+    if (!isInSpecMode(activePath)) {
+      if (localHeaderEl) localHeaderEl.hidden = true;
+      remoteCount = 0;
+      section.clear();
+      remoteHostEl.innerHTML = '';
+      syncCommentBadges();
+      return;
+    }
+    if (localHeaderEl) localHeaderEl.hidden = false;
+    syncCommentBadges();
+    const seq = ++syncSeq;
+    const host = remoteHostEl;
+    section.update(host, { specPath: activePath, specContent, siblingFiles: [] });
+    void collectSiblings(activePath).then((siblingFiles) => {
+      if (seq !== syncSeq || session.activePath !== activePath || siblingFiles.length === 0) return;
+      section?.update(host, { specPath: activePath, specContent: session.currentText, siblingFiles });
+    });
+  }
+
+  function destroy(): void {
+    if (supported && typeof window !== 'undefined') {
+      window.removeEventListener('focus', onFocus);
+    }
+    section?.clear();
+  }
+
+  return { mountHosts, syncWithLocal, destroy };
+}
