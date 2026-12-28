@@ -291,6 +291,7 @@ import {
 } from './viewState.ts';
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { appToolbarHtml } from './appToolbarHtml.ts';
+import { settingsMenuHtml } from './settingsMenuHtml.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
 import { rootLabel } from './columnModel.ts';
 import { createFolderPane } from './folderPane.ts';
@@ -527,7 +528,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const hostFileList = adapter.capabilities.sidebarFileBrowser === true;
   let drawerPinned = dockedPanel;
   let drawerWidth = 280;
-  let contentWidth: 'centered' | 'full' = 'full';
+  let contentWidth: 'centered' | 'full' = 'centered';
   let rightPanelCollapsed = false;
   // In a narrow window the panel starts closed. Its state there is not saved, so it never changes the wide view.
   const narrowPanelMq = typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_PANEL_QUERY) : null;
@@ -647,71 +648,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               <span>Settings</span>
               <span class="sb-more-menu-hint" aria-hidden="true">${iconSvg('chevron-right', 14)}</span>
             </button>
-            <div class="sb-menu sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
-              <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-fs="small" type="button">S</button>
-                <button class="sb-btn" data-fs="medium" type="button">M</button>
-                <button class="sb-btn" data-fs="large" type="button">L</button>
-              </div>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
-              <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes with lighter weights">Inter</button>
-                <button class="sb-btn" data-font-opt="geist" type="button" title="Geist: clean Swiss sans-serif similar to Apple SF Pro">Geist</button>
-                <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
-              </div>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Code font</div>
-              <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-code-font-opt="open-mono" type="button" title="OpenMono: OpenCode monospace font">OpenMono</button>
-                <button class="sb-btn" data-code-font-opt="jetbrains" type="button" title="JetBrains Mono: open-source coding font">JetBrains</button>
-                <button class="sb-btn" data-code-font-opt="vscode" type="button" title="Use the VS Code editor monospace font">VS Code</button>
-              </div>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Theme</div>
-              <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-theme-opt="auto" type="button">Auto</button>
-                <button class="sb-btn" data-theme-opt="light" type="button">Light</button>
-                <button class="sb-btn" data-theme-opt="dark" type="button">Dark</button>
-              </div>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Content width</div>
-              <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-width-opt="centered" type="button">Centered</button>
-                <button class="sb-btn" data-width-opt="full" type="button">Full</button>
-              </div>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights <span style="font-weight:400;color:var(--sb-muted);">(Beta)</span></div>
-              <div style="display:flex;gap:6px;">
-                <button class="sb-btn" data-diff-flag="off" type="button" title="Do not track or highlight outside changes">Off</button>
-                <button class="sb-btn" data-diff-flag="on" type="button" title="Track and highlight changes made outside the viewer">On</button>
-              </div>
-              <div id="sb-diff-mode-row" style="margin-top:8px;" hidden>
-                <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Highlight duration</div>
-                <div style="display:flex;gap:6px;">
-                  <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
-                  <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
-                </div>
-              </div>
-              <div style="font-weight:600;margin:10px 0 6px;font-size:12px;">Pinned bookmarks <span style="font-weight:400;color:var(--sb-muted);">(Beta)</span></div>
-              <div style="display:flex;gap:6px;">
-                <button class="sb-btn" data-pinned-bm-flag="off" type="button" title="Keep standard bookmarks behavior">Off</button>
-                <button class="sb-btn" data-pinned-bm-flag="on" type="button" title="Browse bookmarked folders in place and drag files onto them to move">On</button>
-              </div>
-              ${
-                adapter.capabilities.hostShowsFilePath
-                  ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
-              <div style="display:flex;gap:6px;">
-                <button class="sb-btn" data-crumb-opt="auto" type="button" title="Hide VS Code's breadcrumb bar while this viewer is open (temporarily changes your VS Code setting)">Auto-hide</button>
-                <button class="sb-btn" data-crumb-opt="show" type="button" title="Always show VS Code's breadcrumb bar; never change the VS Code setting">Always show</button>
-              </div>`
-                  : ''
-              }
-              ${
-                adapter.clearAllLocalData
-                  ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--sb-border);">
-                <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Local data</div>
-                <button class="sb-btn" id="sb-clear-local-data-btn" type="button" style="width:100%;color:var(--sb-danger,#dc2626);" title="Remove locally saved settings, history, and cached copies">Clear All Local Data</button>
-              </div>`
-                  : ''
-              }
-            </div>
+            ${settingsMenuHtml(Boolean(adapter.capabilities.hostShowsFilePath), Boolean(adapter.clearAllLocalData), Boolean(adapter.readMarkdownFiles))}
           </div>
         </div>
       </div>
@@ -2829,11 +2766,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function setSettingsSubmenuOpen(open: boolean) {
     settingsSubmenuEl.hidden = !open;
     settingsSubmenuBtnEl.setAttribute('aria-expanded', String(open));
-    if (open) {
-      positionSettingsSubmenu();
-    } else {
-      settingsSubmenuEl.classList.remove('is-inline');
-    }
+    if (open) positionSettingsSubmenu();
+    else settingsSubmenuEl.classList.remove('is-inline');
+    // An inline submenu changes the size of the popover around it.
+    if (settingsPopEl.classList.contains('open')) positionSettingsPopover();
   }
 
   function positionSettingsPopover() {
@@ -10235,7 +10171,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.settings = { ...session.settings, contentWidth };
       applyContentWidthLayout();
       void adapter.saveSettings(session.settings);
-      setSettingsOpen(false);
     });
   });
 
@@ -11468,6 +11403,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     e.stopPropagation();
     setSettingsSubmenuOpen(Boolean(settingsSubmenuEl.hidden));
   });
+  // A choice can change the size of the menu (text size, font, the highlight duration row).
+  settingsSubmenuEl.addEventListener('click', () => {
+    if (settingsPopEl.classList.contains('open')) positionSettingsPopover();
+  });
   settingsPopEl.addEventListener('keydown', (e) => {
     const active = document.activeElement as HTMLElement | null;
     const inSubmenu = Boolean(active && settingsSubmenuEl.contains(active));
@@ -11505,7 +11444,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const fs = (btn as HTMLElement).dataset.fs as UserSettings['fontSize'];
       applySettings({ ...session.settings, fontSize: fs });
       void adapter.saveSettings(session.settings);
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-font-opt]').forEach((btn) => {
@@ -11515,7 +11453,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         raw === 'geist' || raw === 'vscode' ? raw : 'inter';
       applySettings({ ...session.settings, fontFamily });
       void adapter.saveSettings(session.settings);
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((btn) => {
@@ -11525,7 +11462,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         raw === 'jetbrains' || raw === 'vscode' ? raw : 'open-mono';
       applySettings({ ...session.settings, codeFontFamily });
       void adapter.saveSettings(session.settings);
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((btn) => {
@@ -11534,23 +11470,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applySettings({ ...session.settings, theme });
       void adapter.saveSettings(session.settings);
       renderDocument();
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       applySettings({ ...session.settings, autoHideBreadcrumbs: (btn as HTMLElement).dataset.crumbOpt === 'auto' });
       void adapter.saveSettings(session.settings);
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const enabled = (btn as HTMLElement).dataset.diffFlag === 'on';
-      if (enabled === isOutsideChangeHighlightsEnabled()) {
-        setSettingsOpen(false);
-        return;
-      }
+      if (enabled === isOutsideChangeHighlightsEnabled()) return;
       applySettings({ ...session.settings, outsideChangeHighlights: enabled });
       void adapter.saveSettings(session.settings);
       if (enabled) {
@@ -11575,7 +11506,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           renderDocument();
         }
       }
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((btn) => {
@@ -11583,7 +11513,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const enabled = (btn as HTMLElement).dataset.pinnedBmFlag === 'on';
       applySettings({ ...session.settings, pinnedBookmarks: enabled });
       void adapter.saveSettings(session.settings);
-      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
@@ -11593,8 +11522,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.saveSettings(session.settings);
       if (diffMode === 'flash' && diffEntries.length > 0) scheduleFlashClear();
       else clearFlashTimer();
-      setSettingsOpen(false);
     });
+  });
+  settingsPopEl.querySelector('#sb-spec-folders-btn')?.addEventListener('click', () => {
+    setSettingsOpen(false);
+    board.openFolders('', session.settings.specFolders ? 'change' : 'setup');
   });
   settingsPopEl.querySelector('#sb-clear-local-data-btn')?.addEventListener('click', () => {
     setSettingsOpen(false);

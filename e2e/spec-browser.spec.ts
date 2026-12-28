@@ -258,9 +258,7 @@ test.describe('Ultimate Spec Explorer E2E', () => {
 
     await jetBrainsBtn.click();
     await expect(sbRoot).toHaveAttribute('data-code-font', 'jetbrains');
-
-    await page.locator('#sb-settings-btn').click();
-    await page.locator('#sb-settings-submenu-btn').hover();
+    await expect(settingsSubmenu).toBeVisible();
     await expect(jetBrainsBtn).toHaveAttribute('aria-pressed', 'true');
     await vscodeCodeBtn.click();
     await expect(sbRoot).toHaveAttribute('data-code-font', 'vscode');
