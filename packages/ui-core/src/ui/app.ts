@@ -138,6 +138,7 @@ import {
   parseYamlFrontmatter,
   renderBlockHtml,
   renderCodeBlockHtml,
+  renderFrontmatterValueHtml,
   renderInlineMarkdown,
   renderMarkdownDocument,
 } from '../markdown/renderer.ts';
@@ -196,7 +197,11 @@ import { createSpecBoard } from './specBoardView.ts';
 import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
-import { wantsNewTab } from './contextMenu.ts';
+import {
+  createFrontmatterDetailsPanel,
+  createSpecFileHeader,
+  findSpecDuplicateTitleHeadingIndex,
+} from './specFileHeader.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { isSpecInput } from '../specSidecars.ts';
@@ -206,7 +211,6 @@ import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
   headingJumpOffset,
-  STICKY_BREADCRUMB_HEIGHT,
   splitFilePath,
   computeStickyTableHeaderOffset,
   computeStickyTableCellOffset,
@@ -244,9 +248,7 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { createHtmlExchange } from './htmlExchange.ts';
-import { createFrontmatterTable } from './frontmatterTable.ts';
-import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
-import { parentDir, relativePath as relativeFilePath } from './fileManage.ts';
+import { parentDir } from './fileManage.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
@@ -541,6 +543,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let panelMetaOpen = false;
   let detailsCollapsed = false;
   let rawFrontmatter = false;
+  let specHeaderEditing = false;
+  let lastJiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
+  let renderedSpecHeaderKey: string | null = null;
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
   let activeCommentsHostEl: HTMLElement | null = null;
@@ -734,9 +739,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       </div>
       <div id="sb-conflict-host"></div>
       <div id="sb-notice-host"></div>
-      <nav class="sb-spec-path" id="sb-spec-path" aria-label="Spec path" hidden>
-        <div class="sb-spec-path-inner"></div>
-      </nav>
       <div class="sb-main-layout" id="sb-main-layout">
         <div class="sb-doc" id="sb-doc"></div>
         <aside class="sb-right-panel" id="sb-right-panel" aria-label="File info and comments" hidden></aside>
@@ -1098,6 +1100,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     loadFile: (path, headingSlug) => loadFile(path, headingSlug),
     updateHome: () => activeHomePage?.update(buildHomePageData()),
+    onModelChange: () => syncSpecFileHeader(),
     flashStatus,
     scheduleStickyUpdate,
     updateNavUi,
@@ -1898,8 +1901,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
-  const breadcrumbsEl = container.querySelector('#sb-spec-path') as HTMLElement;
-  const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-spec-path-inner') as HTMLElement;
   const mainLayoutEl = container.querySelector('#sb-main-layout') as HTMLElement;
   const outlineDots = createOutlineDots(container.querySelector('#sb-dots') as HTMLElement, (blockId) => {
     const target = docEl.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
@@ -2645,8 +2646,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function currentJumpOffset(): number {
     const toolbarH = toolbarEl.getBoundingClientRect().height;
-    const barH = breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
-    return computeHeadingJumpOffsets(toolbarH, barH, !breadcrumbsEl.hidden).jumpOffset;
+    return computeHeadingJumpOffsets(toolbarH, 0, false).jumpOffset;
   }
 
   function computeJumpTargetTop(
@@ -2669,7 +2669,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       expiresAt: Date.now() + 1500,
     };
     // The scroll padding of the page counts too, so only the rest goes on the heading.
-    const pagePadding = isContainerScroller ? 0 : headingJumpOffset(!breadcrumbsEl.hidden);
+    const pagePadding = isContainerScroller ? 0 : headingJumpOffset(false);
     target.style.scrollMarginTop = `${Math.max(0, jumpOffset - pagePadding)}px`;
     target.scrollIntoView({ behavior: jumpBehavior(target), block: 'start' });
     highlightElement(target);
@@ -3352,14 +3352,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     // Not at startup, not for a reload of the same page, and not when the open file got a new name.
     const isOtherPage = startupSettled && relPath !== session.activePath && !options?.keepsUnsavedText;
+    if (relPath !== session.activePath && !options?.keepsUnsavedText) {
+      specHeaderEditing = false;
+      renderedSpecHeaderKey = null;
+    }
     const fromBoard = session.activePath === BOARD_VIEW_PATH ? board.scope() : undefined;
     session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
     if (relPath !== BOARD_VIEW_PATH || session.activePath !== BOARD_VIEW_PATH) board.destroyPage();
-    // Now, so that the bar does not move the page after its scroll place is set.
-    renderSpecPath();
     fileBrowser.setActivePath(relPath);
     if (isMarkdownFile(relPath)) board.showCurrent();
     session.editingBlockId = null;
@@ -3842,8 +3844,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   };
 
   let stickyRafId: number | null = null;
-  /** What the path bar was drawn for. */
-  let specPathFor: { model: SpecModel | null; path: string } | null = null;
 
   function syncStickyTableScrollbar(wrapEl: HTMLElement, hiddenBySection: boolean, viewportBottom = window.innerHeight) {
     let bar = wrapEl.nextElementSibling as HTMLElement | null;
@@ -4037,9 +4037,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateStickyHeaders() {
     stickyRafId = null;
     const toolbarBottom = toolbarEl.getBoundingClientRect().bottom || 44;
-    renderSpecPath();
-    const barBox = breadcrumbsEl.getBoundingClientRect();
-    const stickyBottom = breadcrumbsEl.hidden ? toolbarBottom : barBox.bottom || toolbarBottom;
+    const stickyBottom = toolbarBottom;
     // In a narrow window the open side panel covers the page, so the dots would stand on the text.
     const panelCoversPage = Boolean(narrowPanelMq?.matches) && !rightPanelEl.hidden;
     const showDots =
@@ -4048,8 +4046,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (showDots) {
       const { activeThreshold } = computeHeadingJumpOffsets(
         toolbarEl.getBoundingClientRect().height || toolbarBottom,
-        barBox.height || STICKY_BREADCRUMB_HEIGHT,
-        !breadcrumbsEl.hidden
+        0,
+        false
       );
       const paneBottom = window.innerHeight || document.documentElement.clientHeight || 0;
       const headingItems: HeadingLayoutItem[] = [];
@@ -4074,9 +4072,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       outlineDots.setPlace({ currentId: current?.id ?? '', visibleIds });
     }
 
-    const stickyTopY = breadcrumbsEl.hidden
-      ? toolbarBottom
-      : breadcrumbsEl.getBoundingClientRect().bottom || toolbarBottom;
+    const stickyTopY = toolbarBottom;
 
     updateTableStickyIn(docEl, stickyTopY, window.innerHeight);
 
@@ -4096,44 +4092,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     stickyRafId = requestAnimationFrame(updateStickyHeaders);
   }
 
-  /** Shows for each open spec, also while the Specs section is folded. Only a change of the page or the specs changes the path, not a scroll. */
-  function renderSpecPath() {
-    const boardModel = board.model();
-    if (specPathFor?.model === boardModel && specPathFor.path === session.activePath) return;
-    specPathFor = { model: boardModel, path: session.activePath };
-    const path = boardModel && isMarkdownFile(session.activePath) ? specFilePath(boardModel, session.activePath) : [];
-    breadcrumbsEl.hidden = path.length === 0;
-    document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(path.length > 0)}px`;
-    breadcrumbsInnerEl.innerHTML = path
-      .map(({ scope, title, level }, idx, all) => {
-        const isLast = idx === all.length - 1;
-        const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
-        const cls = `sb-breadcrumb-item${isLast ? ' is-current' : ''}`;
-        const current = isLast ? ' aria-current="page"' : '';
-        const name = level ? level[0].toUpperCase() + level.slice(1) : '';
-        const icon = level
-          ? `<span class="sb-breadcrumb-level" data-spec-tone="${level}" title="${name}">${iconSvg(`spec-${level}`, 14)}<span class="sb-sr-only">${name}: </span></span>`
-          : '';
-        const label = `${icon}<span class="sb-breadcrumb-label">${escapeHtml(title)}</span>`;
-        return sep + (scope === null
-          ? `<span class="${cls}" title="${escapeHtml(title)}"${current}>${label}</span>`
-          : `<button type="button" class="${cls}" data-spec-scope="${escapeHtml(scope)}" title="Open the board of ${escapeHtml(title)}"${current}>${label}</button>`);
-      })
-      .join('');
+  /** Refreshes the in-page spec header when the workspace spec model finishes loading or changes. */
+  function syncSpecFileHeader() {
+    if (
+      !session.activePath ||
+      board.handles(session.activePath) ||
+      session.activePath === HISTORY_VIEW_PATH ||
+      session.activePath === SEARCH_VIEW_PATH ||
+      !isMarkdownFile(session.activePath) ||
+      session.isRawDocMode ||
+      session.activePreviewHandle ||
+      detectMergeConflict(session.currentText)
+    ) {
+      return;
+    }
+    const topAccordionsEl = docEl.querySelector<HTMLElement>(':scope > .sb-doc-top-accordions');
+    if (!topAccordionsEl || topAccordionsEl.contains(document.activeElement)) return;
+    const nextKey = computeSpecHeaderKey(board.model(), session.activePath);
+    if (nextKey === renderedSpecHeaderKey) return;
+    if (!renderedSpecHeaderKey && nextKey && !session.activeEditor) {
+      renderDocument();
+      return;
+    }
+    renderDocumentTopAccordions(topAccordionsEl, lastJiraFrontmatter);
   }
-
-  const onSpecPathClick = (e: MouseEvent) => {
-    const scope = (e.target as HTMLElement).closest<HTMLElement>('[data-spec-scope]')?.dataset.specScope;
-    if (!scope || e.button > 1) return;
-    if (board.openInNewTab && wantsNewTab(e)) board.openInNewTab(scope);
-    else if (e.button === 0) board.open(scope);
-  };
-  breadcrumbsInnerEl.addEventListener('click', onSpecPathClick);
-  breadcrumbsInnerEl.addEventListener('auxclick', onSpecPathClick);
-  // Without this, a middle press starts the scroll mode of the browser.
-  breadcrumbsInnerEl.addEventListener('mousedown', (e) => {
-    if (e.button === 1) e.preventDefault();
-  });
 
   let liveSyncTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingLiveDiffSync = false;
@@ -8839,11 +8821,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let diagramMountOrdinal = 0;
     let needsMermaidWarmup = false;
     const neededUltimateKinds = new Set<UltimateDiagramKind>();
+    const duplicateTitleHeadingIdx = findSpecDuplicateTitleHeadingIndex(
+      isMarkdownFile(session.activePath) ? board.model() : null,
+      session.activePath,
+      blocks,
+      (b) => b.details !== 'open' && !isRenderableHtmlBlock(b.raw),
+      (b) => Boolean(diffByNewId.get(b.id))
+    );
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       if (block.type === 'table') hasDocTablesToFit = true;
       const activeDiff = diffByNewId.get(block.id);
       pushRemoved(removedBefore.get(block.id));
+      if (i === duplicateTitleHeadingIdx) continue;
 
       if (block.type === 'heading') {
         const depth = block.depth ?? 1;
@@ -9597,6 +9587,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
+    lastJiraFrontmatter = jiraFrontmatter;
     renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter);
     renderRightPanel();
     applyHeadingCollapse();
@@ -9673,195 +9664,43 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
   }
 
-  function createDetailsAccordion(jiraFrontmatter: {
-    block: SpecBlock | null;
-    blockIdx: number;
-  }): HTMLElement {
-    const wrap = document.createElement('div');
-    wrap.className = 'sb-doc-details-wrap sb-jira-panel-header';
-    wrap.style.position = 'relative';
-
-    const card = document.createElement('details');
-    card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
-    card.style.border = 'none';
-    card.style.borderRadius = '0';
-    card.style.background = 'transparent';
-    const fmEntries = jiraFrontmatter.block ? parseYamlFrontmatter(jiraFrontmatter.block.value ?? '').entries : [];
-    const hasFrontmatter = Boolean(jiraFrontmatter.block);
-    card.open = fmEntries.length > 0 && !detailsCollapsed;
-    card.setAttribute('aria-label', 'Document details');
-    let detailsLastOpen = card.open;
-    card.addEventListener('toggle', () => {
-      if (card.open === detailsLastOpen) return;
-      detailsLastOpen = card.open;
-      if (hasFrontmatter) setDetailsCollapsed(!card.open);
-    });
-
-    const header = document.createElement('summary');
-    header.className = 'sb-file-meta-summary';
-    if (jiraFrontmatter.block) header.style.paddingRight = '76px';
-    header.innerHTML = `<span class="sb-file-meta-title">Details</span>`;
-
-    const rawBtn = document.createElement('button');
-    rawBtn.type = 'button';
-    rawBtn.className = 'sb-btn sb-btn-compact sb-jira-raw-btn';
-    rawBtn.setAttribute('aria-pressed', String(rawFrontmatter));
-    rawBtn.title = rawFrontmatter ? 'Switch to table view' : 'Switch to raw YAML';
-    rawBtn.textContent = 'Raw YAML';
-    rawBtn.style.position = 'absolute';
-    rawBtn.style.top = '2px';
-    rawBtn.style.right = '4px';
-    rawBtn.style.zIndex = '1';
-    rawBtn.hidden = !jiraFrontmatter.block;
-
-    const body = document.createElement('div');
-    body.className = 'sb-jira-panel-body';
-    let pendingFmCell: { key: string; col: 'key' | 'value' } | null = null;
-    body.addEventListener(
-      'mousedown',
-      (e) => {
-        const target = e.target as HTMLElement | null;
-        const row = target?.closest<HTMLTableRowElement>('tr[data-fm-key]');
-        const cell = target?.closest<HTMLTableCellElement>('td');
-        if (!row || !cell || !row.dataset.fmKey) {
-          pendingFmCell = null;
-          return;
-        }
-        const col = cell === row.cells[0] ? 'key' : 'value';
-        pendingFmCell = { key: row.dataset.fmKey, col };
-        setTimeout(() => {
-          pendingFmCell = null;
-        }, 0);
+  function createDetailsAccordion(
+    jiraFrontmatter: { block: SpecBlock | null; blockIdx: number },
+    embedded = false
+  ): HTMLElement {
+    return createFrontmatterDetailsPanel({
+      block: jiraFrontmatter.block,
+      embedded,
+      detailsCollapsed,
+      rawFrontmatter,
+      getText: () => session.currentText,
+      getActivePath: () => session.activePath,
+      getKnownFiles: () => session.knownFiles,
+      getFileInfo: adapter.getFileInfo ? (p) => adapter.getFileInfo!(p) : undefined,
+      isInRightPanel: (body) => rightPanelEl.contains(body),
+      getFocusScope: (inRightPanel) => (inRightPanel ? rightPanelEl : docEl),
+      captureScrollPositions,
+      applyMutation: (nextText) => {
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
       },
-      true
-    );
-
-    const mountRawEditor = () => {
-      if (!jiraFrontmatter.block) return;
-      refreshDetailsTable = null;
-      body.innerHTML = '';
-      const val = jiraFrontmatter.block.value ?? '';
-      const textarea = document.createElement('textarea');
-      textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
-      textarea.value = val;
-      textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
-      textarea.setAttribute('aria-label', 'Raw YAML frontmatter');
-      let fmStart = jiraFrontmatter.block.startLine;
-      let fmEnd = jiraFrontmatter.block.endLine;
-      textarea.addEventListener('input', () => {
-        const nextMd = `---\n${textarea.value}\n---`;
-        const nextText = spliceBlockLines(session.currentText, fmStart, fmEnd, nextMd);
-        if (nextText !== session.currentText) {
-          fmEnd = fmStart + nextMd.split('\n').length - 1;
-          applyDocumentMutation(nextText);
-          recomputeDiffs();
-          updateSaveUi();
-        }
-        textarea.rows = Math.max(4, textarea.value.split(/\r?\n/).length + 1);
-      });
-      body.appendChild(textarea);
-    };
-
-    const renderGrid = () => {
-      body.innerHTML = '';
-      const fmDocPath = session.activePath;
-      body.appendChild(
-        createFrontmatterTable({
-          entries: parseYamlFrontmatter(jiraFrontmatter.block?.value ?? '').entries,
-          getText: () => session.currentText,
-          linkFor: (key, text) => resolveFrontmatterLink(key, text, session.activePath, session.knownFiles),
-          apply: (next) => {
-            const targetCell = pendingFmCell;
-            pendingFmCell = null;
-            const inRightPanel = rightPanelEl.contains(body);
-            const restoreScroll = captureScrollPositions();
-            applyDocumentMutation(next);
-            recomputeDiffs();
-            updateSaveUi();
-            renderDocument();
-            // Editing a field must not move the page, however the page scrolls (window or a parent panel).
-            restoreScroll();
-            requestAnimationFrame(restoreScroll);
-            if (targetCell) {
-              const scope = inRightPanel ? rightPanelEl : docEl;
-              const nextRow = Array.from(scope.querySelectorAll<HTMLTableRowElement>('.sb-fm-table tr[data-fm-key]')).find(
-                (r) => r.dataset.fmKey === targetCell.key
-              );
-              const nextEl = nextRow?.querySelector<HTMLElement>(
-                targetCell.col === 'key' ? '.sb-fm-crud-key' : '.sb-fm-crud-value'
-              );
-              if (nextEl) {
-                if (nextEl.contentEditable === 'true') nextEl.focus();
-                else nextEl.click();
-              }
-            }
-          },
-        })
-      );
-      if (adapter.getFileInfo && fmDocPath) {
-        const getFileInfo = adapter.getFileInfo.bind(adapter);
-        const slashIdx = fmDocPath.lastIndexOf('/');
-        const currentDir = slashIdx > 0 ? fmDocPath.slice(0, slashIdx) : '';
-        body.querySelectorAll<HTMLSpanElement>('.spec-frontmatter-link-warn').forEach((warnEl) => {
-          const anchor = warnEl.previousElementSibling as HTMLAnchorElement | null;
-          if (!anchor || anchor.tagName !== 'A') return;
-          const rawVal = (anchor.textContent ?? '').trim();
-          const hashIdx = rawVal.indexOf('#');
-          const fragment = hashIdx === -1 ? '' : rawVal.slice(hashIdx);
-          const candidates = frontmatterCandidatePaths(rawVal, fmDocPath);
-          if (candidates.length === 0) return;
-          void (async () => {
-            for (const candidate of candidates) {
-              try {
-                await getFileInfo(candidate);
-                if (session.activePath !== fmDocPath || !anchor.isConnected) return;
-                anchor.setAttribute('href', relativeFilePath(currentDir, candidate) + fragment);
-                warnEl.remove();
-                return;
-              } catch {
-                // Try next nearest candidate.
-              }
-            }
-          })();
-        });
-      }
-    };
-    if (rawFrontmatter && jiraFrontmatter.block) {
-      mountRawEditor();
-    } else {
-      renderGrid();
-    }
-    let refreshWaiting = false;
-    refreshDetailsTable = () => {
-      if (!body.isConnected || rawFrontmatter) return;
-      // Not while someone is typing in the table: redraw once they leave it.
-      if (body.contains(document.activeElement)) {
-        refreshWaiting = true;
-        return;
-      }
-      refreshWaiting = false;
-      renderGrid();
-    };
-    body.addEventListener('focusout', () => {
-      if (!refreshWaiting) return;
-      // Let a pending edit commit first (it redraws the page itself), then catch up.
-      setTimeout(() => {
-        if (refreshWaiting && body.isConnected && !body.contains(document.activeElement)) refreshDetailsTable?.();
-      }, 0);
+      onEditCommit: () => renderDocument(),
+      onRawChange: (nextRaw) => setRawFrontmatter(nextRaw),
+      onDetailsCollapsedChange: (collapsed) => setDetailsCollapsed(collapsed),
+      setRefreshCallback: (fn) => {
+        refreshDetailsTable = fn;
+      },
     });
+  }
 
-    card.append(header, body);
-    wrap.append(card, rawBtn);
-
-    rawBtn.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      if (!jiraFrontmatter.block) return;
-      setDetailsCollapsed(false);
-      setRawFrontmatter(!rawFrontmatter);
-      renderDocument();
-    });
-
-    return wrap;
+  function computeSpecHeaderKey(model: SpecModel | null, path: string): string {
+    if (!model || !isMarkdownFile(path)) return '';
+    const crumbs = specFilePath(model, path);
+    if (crumbs.length === 0) return '';
+    const own = [...model.items.values()].find((item) => item.path === path && item.heading === null) ?? null;
+    const node = own ? model.nodes.get(own.key) ?? null : null;
+    return JSON.stringify([crumbs.map((c) => [c.scope, c.crumb]), own?.key ?? null, own?.status ?? '', own?.priority ?? '', node?.closed ?? 0, node?.stories.length ?? 0]);
   }
 
   function renderDocumentTopAccordions(
@@ -9893,6 +9732,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     hostEl.hidden = false;
+    const model = board.model();
+    const crumbs = model && isMarkdownFile(session.activePath) ? specFilePath(model, session.activePath) : [];
+    renderedSpecHeaderKey = computeSpecHeaderKey(model, session.activePath);
+    if (crumbs.length > 0 && model) {
+      const own = [...model.items.values()].find((item) => item.path === session.activePath && item.heading === null) ?? null;
+      const node = own ? model.nodes.get(own.key) ?? null : null;
+      hostEl.appendChild(
+        createSpecFileHeader({
+          model,
+          path: session.activePath,
+          crumbs,
+          item: own,
+          node,
+          frontmatterYaml: jiraFrontmatter?.block?.value ?? '',
+          editing: specHeaderEditing,
+          onToggleEditing: (next) => {
+            specHeaderEditing = next;
+            if (!next) renderDocument();
+          },
+          onOpenScope: (scope, newTab) => {
+            if (newTab && board.openInNewTab) board.openInNewTab(scope);
+            else board.open(scope);
+          },
+          mountDetailsEditor: (detailsHost) => {
+            detailsHost.replaceChildren(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }, true));
+          },
+          renderValue: renderFrontmatterValueHtml,
+          knownFiles: session.knownFiles,
+          getActivePath: () => session.activePath,
+          getFileInfo: adapter.getFileInfo ? (p) => adapter.getFileInfo!(p) : undefined,
+        })
+      );
+      return;
+    }
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
   }
 

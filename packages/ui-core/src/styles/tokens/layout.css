@@ -5,7 +5,7 @@
 :root,
 .sb-root {
   --sb-toolbar-height: 44px;
-  --sb-scroll-offset: 78px; /* mirrors HEADING_JUMP_OFFSET in stickyHeaders.ts; the page changes it with the path bar */
+  --sb-scroll-offset: 48px; /* mirrors headingJumpOffset(false) in stickyHeaders.ts */
   --sb-gutter-width: 20px;
   --sb-doc-pad-top: var(--space-16);
   --sb-doc-pad-right: 36px; /* 2px gap, the outline dots (24px), then the page scrollbar (10px) */

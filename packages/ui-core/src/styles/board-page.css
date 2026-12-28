@@ -8,8 +8,8 @@
   cursor: default;
 }
 
-.sb-bp :is(h1, h2, h3, ul, p) { margin: 0; padding: 0; }
-.sb-bp ul { list-style: none; }
+.sb-bp :is(h1, h2, h3, ul, ol, p) { margin: 0; padding: 0; }
+.sb-bp :is(ul, ol) { list-style: none; }
 .sb-bp li { margin: 0; }
 /* No weight of its own, so the shared controls keep their look. */
 :where(.sb-bp) button:where(:not(.sb-btn, .sb-seg-btn)) { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
@@ -17,19 +17,18 @@
 .sb-bp :is(button, input):focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
 
 /* Header */
-/* The path and the title are one line. The parents are smaller, so the title stands out. */
-.sb-bp-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); margin: var(--space-4) 0 var(--space-8); font-size: var(--text-2xl); }
-.sb-bp-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); font-size: var(--text-xl); color: var(--sb-muted); }
-.sb-bp-path li { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
+/* Breadcrumb on its own top line above the title. */
+.sb-bp-trail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); margin: var(--space-4) 0 var(--space-8); }
+.sb-bp-path { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); }
+.sb-bp-path li { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .sb-bp .sb-bp-crumb { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.sb-bp .sb-bp-crumb.is-current { max-width: none; color: var(--sb-fg); font-weight: var(--weight-semibold); }
 .sb-bp .sb-bp-crumb:hover { color: var(--sb-link); }
 .sb-bp .sb-bp-crumb:hover,
 .sb-bp .sb-bp-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp .sb-bp-title:hover { color: var(--sb-link); }
-.sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: inherit; font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
+.sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: var(--text-2xl); font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
 .sb-bp-level { display: inline-flex; }
-.sb-bp-h1 .sb-bp-id { color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-regular); }
-.sb-bp-title > .sb-bp-id { margin-right: var(--space-4); }
 .sb-bp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-16); margin-bottom: var(--space-16); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-bar { display: flex; gap: var(--space-2); width: 140px; height: 8px; border-radius: var(--radius-sm); overflow: hidden; }
 .sb-bp-bar i { flex-basis: 0; background: currentColor; }

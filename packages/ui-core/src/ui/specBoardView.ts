@@ -8,7 +8,7 @@ import { headingSections } from '../specFile.ts';
 import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
 import { isSpecInput } from '../specSidecars.ts';
 import { createSpecSource, type SpecSource } from '../specSource.ts';
-import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
+import { specSummary, type SpecFact } from '../specSummary.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
 import type { AppSession } from './appSession.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
@@ -18,6 +18,7 @@ import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg } from './icons.ts';
 import type { createLinkActionController } from './linkPreview.ts';
 import { showSpecColumns } from './specColumns.ts';
+import { extractCompactFactsFromMarkdown } from './specFileHeader.ts';
 import { createSpecFoldersPage, type SpecFoldersPageController } from './specFoldersPage.ts';
 import { specFiles, type SpecFiles } from './specTree.ts';
 
@@ -38,6 +39,8 @@ export interface SpecBoardDeps {
   loadFile(path: string, headingSlug?: string | null): Promise<void>;
   /** Draws Home again when it is open: it shows the specs too. */
   updateHome(): void;
+  /** Notifies the document view when the spec model updates. */
+  onModelChange?(): void;
   flashStatus(text: string): void;
   scheduleStickyUpdate(): void;
   updateNavUi(): void;
@@ -104,7 +107,7 @@ export function boardAbout(
     if (other.path === item.path && other !== item && other.heading !== null && !other.row) inside.add(other.heading);
   }
   // The fields of a file are about the whole file, not about an item inside it.
-  return { summary: specSummary(own, inside), facts: item.heading === null ? specFacts(own) : [] };
+  return { summary: specSummary(own, inside), facts: item.heading === null ? extractCompactFactsFromMarkdown(own) : [] };
 }
 
 /** What the card of each item can show. It needs the texts of the files. */
@@ -522,6 +525,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   function setBoardModel(items: readonly SpecItem[]) {
     boardModel = buildSpecModel(items, session.settings.specStatuses);
     updateHome();
+    deps.onModelChange?.();
   }
 
   function setBoardVisuals(items: readonly SpecItem[]) {

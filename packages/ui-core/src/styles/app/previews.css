@@ -278,11 +278,6 @@
   cursor: default;
 }
 
-.sb-spec-path:not([hidden]) + .sb-main-layout .sb-spreadsheet-preview {
-  height: calc(100vh - var(--sb-toolbar-height, 44px) - var(--sb-breadcrumb-height, 30px));
-  height: calc(100dvh - var(--sb-toolbar-height, 44px) - var(--sb-breadcrumb-height, 30px));
-}
-
 .sb-link-modal-body .sb-spreadsheet-preview {
   height: 100%;
 }
