@@ -3,7 +3,13 @@ import * as path from 'path';
 import * as fs from 'fs';
 import type { ConfirmDialogRequest, FileOp, FileOpResult } from '../../shared/src/adapterTypes.ts';
 import { makeMover, rewriteLinks, type Move } from '../../shared/src/linkRewrite.ts';
-import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES } from '../../shared/src/linkScan.ts';
+import {
+  createLinkScanner,
+  isBinaryExtension,
+  LINKING_EXTENSIONS,
+  looksBinary,
+  MAX_SCAN_BYTES,
+} from '../../shared/src/linkScan.ts';
 import {
   collectLinkingFiles,
   decodeUtf8Exact,
@@ -59,8 +65,7 @@ export interface FileOpsDeps {
 
 const isWin = process.platform === 'win32';
 const slash = (p: string) => p.replace(/\\/g, '/');
-/** Files whose links are kept up to date on moves. */
-export const LINKING_EXTENSIONS = new Set(['.md', '.html']);
+export { LINKING_EXTENSIONS };
 /** Maximum decoded size allowed for webview fileOp import payloads (50 MB). */
 export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 

@@ -10,6 +10,7 @@ import type {
 } from '../../shared/src/adapterTypes.ts';
 import { PREVIEWABLE_EXTENSIONS, SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
 import { makeMover } from '../../shared/src/linkRewrite.ts';
+import { isSafeRelativePath, normalizePath } from '../../shared/src/paths.ts';
 import { BOARD_VIEW_PATH, SPEC_CONFIG_FILE, isSpecInput, type SpecFolderSetup } from '../../shared/src/specs.ts';
 import { createSpecPageTab, rememberSpecPage, specPageBootstrap } from './specPageTabs.ts';
 import type { SpecEvent, SpecPageMessage } from './webview/messages.ts';
@@ -92,6 +93,7 @@ import {
 import { clearPersistedWorkspaceIndex, type WorkspaceRootDescriptor } from './workspaceTreeIndex';
 import { createWorkspaceTree } from './workspaceTree';
 import { createRequestAborts, searchWorkspaceText } from './searchText';
+import { collectReferenceCandidates, findWorkspaceReferences } from './findReferences';
 import { readMarkdownFiles } from './readMarkdownFiles';
 import { createSavedSpecs, type SavedSpecs } from './savedSpecs';
 import { followMovesInBookmarks } from './bookmarkMoves';
@@ -1425,6 +1427,28 @@ function bindSpecBrowserWebview(
   // Cache webview before disposal: VS Code's panel.webview getter throws afterward.
   const panelWebview = webviewPanel.webview;
   const searches = createRequestAborts();
+  const referenceScans = createRequestAborts();
+  const runFindReferences = async (id: unknown, rawRel: unknown, reply: (ok: boolean, data?: unknown, error?: string) => void) => {
+    const raw = typeof rawRel === 'string' ? rawRel : '';
+    if (!isSafeRelativePath(raw) || !resolvePanelPath(raw)) return reply(false, undefined, 'Invalid file path');
+    const rel = normalizePath(raw);
+    if (!resolveWorkspacePath(rel, fallbackRootDir)) return reply(true, { groups: [], totalMatches: 0 });
+    const signal = referenceScans.start(id);
+    try {
+      const tree = await ensureFullWorkspaceTree(fallbackRootDir);
+      const multiRoot = (vscode.workspace.workspaceFolders?.length ?? 0) > 1;
+      const candidates = collectReferenceCandidates(
+        flattenTreeFiles(tree),
+        (c) => resolveWorkspacePath(c, fallbackRootDir)?.resolved ?? null,
+        multiRoot
+      );
+      const res = await findWorkspaceReferences(rel, candidates, { signal });
+      if (signal.aborted) reply(false, undefined, 'References scan cancelled');
+      else reply(true, res);
+    } finally {
+      referenceScans.done(id);
+    }
+  };
   /** Diagram files as last sent to this page, by path: a save must not overwrite a newer version. */
   const sentDiagrams = new Map<string, string>();
   const noteSentDiagram = (absPath: string, content: string) => {
@@ -2500,6 +2524,12 @@ function bindSpecBrowserWebview(
         case 'cancelSearch':
           searches.cancel(msg.requestId);
           break;
+        case 'findReferences':
+          await runFindReferences(id, msg.relativePath, reply);
+          break;
+        case 'cancelFindReferences':
+          referenceScans.cancel(msg.requestId);
+          break;
         case 'takePendingSearchFolder':
           reply(true, pendingSearchFolder);
           pendingSearchFolder = null;
@@ -2789,6 +2819,7 @@ function bindSpecBrowserWebview(
     const pendingUnsaved = unsavedState;
     unsavedState = null;
     searches.abortAll();
+    referenceScans.abortAll();
     clearTimeout(readyFallback);
     retryQueue.clear();
     specOutboxes.delete(panelWebview);

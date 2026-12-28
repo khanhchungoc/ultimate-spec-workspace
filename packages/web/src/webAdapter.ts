@@ -5,6 +5,7 @@ import type {
   FileOp,
   FileOpResult,
   FileTreeNode,
+  FindReferencesResult,
   OpenTabItem,
   ReviewedScanResult,
   StorageAdapter,
@@ -22,10 +23,13 @@ import { makeMover, rewriteLinks, type Move } from '../../shared/src/linkRewrite
 import {
   createLinkScanner,
   isBinaryExtension as isLinkBinaryExtension,
+  isLinkingExtension,
+  LINKING_EXTENSIONS,
   looksBinary,
   MAX_SCAN_BYTES,
   type ScanFile,
 } from '../../shared/src/linkScan.ts';
+import { createReferenceScanner } from '../../shared/src/references.ts';
 import {
   isSpecSearchFile,
   MAX_SEARCH_FILE_BYTES,
@@ -58,7 +62,6 @@ const MAX_MARKDOWN_BYTES = 1024 * 1024;
 /** Settings that belong to the opened folder, not to the browser. */
 const FOLDER_SETTING_KEYS = ['specsOpen', 'specsHeight', 'specFolders', 'specStatuses', 'specSort', 'specView', 'specScope', 'remoteComments'] as const;
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
-const LINKING_EXTENSIONS = new Set(['.md', '.html']);
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.bmp', '.avif', '.ico',
 ]);
@@ -652,6 +655,54 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     return hits;
   }
 
+  async function findReferences(
+    relativePath: string,
+    opts?: { signal?: AbortSignal }
+  ): Promise<FindReferencesResult> {
+    const signal = opts?.signal;
+    throwIfAborted(signal);
+    const targetPath = normalizePath(relativePath);
+    if (!targetPath) return { groups: [], totalMatches: 0 };
+
+    const files = [...flattenFiles(await walk('', signal))].filter(
+      (file) => isLinkingExtension(file) && !isLinkBinaryExtension(file)
+    );
+    const scanner = createReferenceScanner({ targetPath });
+    const SCAN_CONCURRENCY = 8;
+    let hitCap = false;
+
+    const readCandidate = async (path: string): Promise<{ path: string; text: string } | null> => {
+      try {
+        throwIfAborted(signal);
+        const info = await store.info(path);
+        if (!info || info.size > MAX_SCAN_BYTES) return null;
+        throwIfAborted(signal);
+        const bytes = await store.readBytes(path);
+        if (bytes.length > MAX_SCAN_BYTES || looksBinary(bytes)) return null;
+        return { path, text: decoder.decode(bytes) };
+      } catch {
+        throwIfAborted(signal);
+        return null;
+      }
+    };
+
+    for (let idx = 0; idx < files.length && !hitCap; idx += SCAN_CONCURRENCY) {
+      throwIfAborted(signal);
+      const batch = files.slice(idx, idx + SCAN_CONCURRENCY);
+      const results = await Promise.all(batch.map(readCandidate));
+      throwIfAborted(signal);
+      for (const item of results) {
+        if (!item) continue;
+        if (!scanner.scanFile(item)) {
+          hitCap = true;
+          break;
+        }
+      }
+    }
+
+    return scanner.finish();
+  }
+
   async function changed(path: string): Promise<boolean> {
     const info = await store.info(path);
     const before = known.get(path);
@@ -919,6 +970,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     getWorkspaceRoot: async () => store.name,
     searchText,
+    findReferences,
     getTheme: async () => env.getTheme(),
     async saveReviewSnip(fileName, pngBase64) {
       assertWritable();

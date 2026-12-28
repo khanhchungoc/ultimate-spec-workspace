@@ -193,6 +193,7 @@ import {
 } from './leftMoveTab.ts';
 import { createReviewMode } from './reviewMode.ts';
 import { createCompareView } from './compareView.ts';
+import { createReferencesFeature } from './referencesFeature.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createSpecBoard } from './specBoardView.ts';
 import { createSpecPage } from './specPage.ts';
@@ -560,6 +561,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
   let activeCommentsHostEl: HTMLElement | null = null;
+  let activeReferencesHostEl: HTMLElement | null = null;
   let activeFileMeta: FileMetadata | null = null;
   let activeFileMetaPath = '';
   let activeFileMetaState: FileMetaLoadState = 'idle';
@@ -845,13 +847,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docEl.style.minHeight = '';
     lastRenderedPath = '';
     conflictHostEl.innerHTML = '';
-    hasRightPanelContent = false;
-    activeOutlineHostEl = null;
-    activeCommentsHostEl = null;
-    openCommentsCount = 0;
-    commentsController.clearHighlights();
-    rightPanelEl.innerHTML = '';
-    applyRightPanelLayout();
+    clearRightPanel();
     if (activeHomePage) {
       activeHomePage.destroy();
       activeHomePage = null;
@@ -1881,6 +1877,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   toolbarEl.after(findBar.el);
   const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
+  const references = createReferencesFeature(session, { adapter, rightPanelEl, isPanelOpen: () => hasRightPanelContent && isRightPanelOpen(), openReference: (path, line) => void loadFile(path, null, { line }) });
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
       mutateCommentsMarkdown((md) => editCommentInMarkdown(md, commentBlockId, nextText)),
@@ -1947,13 +1944,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     syncEditSep();
     if (isBinary) {
       setEditingToolbar(false);
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
+      clearRightPanel();
     }
   }
 
@@ -2061,6 +2052,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     else rightPanelCollapsed = !open;
   }
 
+  function parseRightPanelTab(value: unknown): RightPanelTab | null {
+    return value === 'outline' || value === 'comments' || value === 'references' ? value : null;
+  }
+
   function applyRightPanelLayout() {
     const clampedWidth = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(600, Math.round(rightPanelWidth)));
     rightPanelWidth = clampedWidth;
@@ -2076,6 +2071,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeCommentsHostEl) {
       activeCommentsHostEl.hidden = rightPanelTab !== 'comments';
     }
+    if (activeReferencesHostEl) {
+      activeReferencesHostEl.hidden = rightPanelTab !== 'references';
+    }
     const tab = shownRightPanelTab();
     if (activeOutlineHostEl && tab !== rightPanelTab) {
       activeOutlineHostEl.hidden = false;
@@ -2089,6 +2087,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tabBtn.classList.toggle('is-active', isSelected);
       tabBtn.tabIndex = isSelected ? 0 : -1;
     });
+    references.sync();
     // The outline dots stand at the edge of this panel.
     scheduleStickyUpdate();
   }
@@ -2252,9 +2251,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (typeof session.settings.rightPanelWidth === 'number' && Number.isFinite(session.settings.rightPanelWidth)) {
       rightPanelWidth = session.settings.rightPanelWidth;
     }
-    if (session.settings.rightPanelTab === 'outline' || session.settings.rightPanelTab === 'comments') {
-      rightPanelTab = session.settings.rightPanelTab;
-    }
+    rightPanelTab = parseRightPanelTab(session.settings.rightPanelTab) ?? rightPanelTab;
     if (typeof session.settings.detailsCollapsed === 'boolean') {
       detailsCollapsed = session.settings.detailsCollapsed;
     }
@@ -3174,6 +3171,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  function resetDocScroll() {
+    docEl.scrollTop = 0;
+    for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
+      if (el.scrollTop > 0) el.scrollTop = 0;
+    }
+    window.scrollTo(0, 0);
+  }
+
   async function loadFile(
     relPath: string,
     headingSlug?: string | null,
@@ -3251,6 +3256,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const fromPage = relPath !== session.activePath ? specPage.from() : undefined;
     specPage.open(relPath, headingSlug ?? null, options?.view, Boolean(headingSlug || options?.line));
     if (fromBoard === undefined) board.destroyPage(); // Before the path changes: its saved setting draws an open board.
+    if (relPath !== session.activePath) references.clear();
     session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
@@ -3301,13 +3307,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderDocument();
       const isOtherBoard = isBoard && fromBoard !== undefined && fromBoard !== board.scope();
       if (isOtherPage || isOtherBoard) fadeInContent(docEl);
-      if (relPath === SEARCH_VIEW_PATH) {
-        docEl.scrollTop = 0;
-        for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
-          if (el.scrollTop > 0) el.scrollTop = 0;
-        }
-        window.scrollTo(0, 0);
-      }
+      if (relPath === SEARCH_VIEW_PATH) resetDocScroll();
       // No file is open now: the host forgets the last one, so a click on it opens it again.
       if (!relPath || board.handles(relPath)) void adapter.openFile('', isBoard ? { boardScope: board.scope() } : undefined).catch(() => {});
       if (!relPath || board.handles(relPath)) board.showCurrent();
@@ -3643,11 +3643,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       pendingBlockAnchor = null;
       scrollToBlockAnchor(targetAnchor);
     } else {
-      docEl.scrollTop = 0;
-      for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
-        if (el.scrollTop > 0) el.scrollTop = 0;
-      }
-      window.scrollTo(0, 0);
+      resetDocScroll();
     }
   }
 
@@ -3666,13 +3662,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     jumpPill.update(diffEntries);
     updateSaveUi();
     conflictHostEl.innerHTML = '';
-    hasRightPanelContent = false;
-    activeOutlineHostEl = null;
-    activeCommentsHostEl = null;
-    openCommentsCount = 0;
-    commentsController.clearHighlights();
-    rightPanelEl.innerHTML = '';
-    applyRightPanelLayout();
+    clearRightPanel();
     setFilepath(relPath);
     renderMissingFilePrompt(docEl, {
       path: relPath,
@@ -9543,8 +9533,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     hasRightPanelContent = false;
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
+    activeReferencesHostEl = null;
     openCommentsCount = 0;
     commentsController.clearHighlights();
+    references.clear();
     rightPanelEl.innerHTML = '';
     applyRightPanelLayout();
   }
@@ -9628,6 +9620,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
+    activeReferencesHostEl = null;
     compare.releaseHistoryHost();
     hasRightPanelContent = Boolean(session.activePath);
     if (!hasRightPanelContent) {
@@ -9647,48 +9640,46 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-right-panel-tabs" role="tablist" aria-label="Right panel views">
         <button type="button" role="tab" id="sb-rp-tab-outline" class="sb-right-panel-tab" data-rp-tab="outline" aria-controls="sb-rp-pane-outline" aria-selected="${String(rightPanelTab === 'outline')}">${outlineLabel}</button>
         <button type="button" role="tab" id="sb-rp-tab-comments" class="sb-right-panel-tab" data-rp-tab="comments" aria-controls="sb-rp-pane-comments" aria-selected="${String(rightPanelTab === 'comments')}"><span>Comments</span>${commentsBadgeHtml}</button>
+        <button type="button" role="tab" id="sb-rp-tab-references" class="sb-right-panel-tab" data-rp-tab="references" aria-controls="sb-rp-pane-references" aria-selected="${String(rightPanelTab === 'references')}"><span>References</span>${references.tabBadgeHtml()}</button>
       </div>
     `;
-    const toTab = (value: string | undefined): RightPanelTab =>
-      value === 'comments' ? value : 'outline';
+    const toTab = (value: string | undefined): RightPanelTab => parseRightPanelTab(value) ?? 'outline';
     const tabBtns = Array.from(topBar.querySelectorAll<HTMLButtonElement>('[data-rp-tab]'));
     tabBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextTab = toTab(btn.dataset.rpTab);
-        setRightPanelTab(nextTab, false);
-      });
+      btn.addEventListener('click', () => setRightPanelTab(toTab(btn.dataset.rpTab), false));
       btn.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
           const curIdx = tabBtns.indexOf(btn);
           const nextBtn = tabBtns[(curIdx + (e.key === 'ArrowRight' ? 1 : -1) + tabBtns.length) % tabBtns.length];
-          const nextTab = toTab(nextBtn.dataset.rpTab);
-          setRightPanelTab(nextTab, false);
+          setRightPanelTab(toTab(nextBtn.dataset.rpTab), false);
           nextBtn.focus();
         }
       });
     });
     rightPanelEl.appendChild(topBar);
 
-    const outlineHost = document.createElement('div');
-    outlineHost.id = 'sb-rp-pane-outline';
-    outlineHost.className = 'sb-right-panel-pane';
-    outlineHost.setAttribute('role', 'tabpanel');
-    outlineHost.setAttribute('aria-labelledby', 'sb-rp-tab-outline');
-
-    const commentsHost = document.createElement('div');
-    commentsHost.id = 'sb-rp-pane-comments';
-    commentsHost.className = 'sb-right-panel-pane sb-comments-pane';
-    commentsHost.setAttribute('role', 'tabpanel');
-    commentsHost.setAttribute('aria-labelledby', 'sb-rp-tab-comments');
+    const makePane = (key: string, extraClass = '') => {
+      const el = document.createElement('div');
+      el.id = `sb-rp-pane-${key}`;
+      el.className = `sb-right-panel-pane${extraClass ? ` ${extraClass}` : ''}`;
+      el.setAttribute('role', 'tabpanel');
+      el.setAttribute('aria-labelledby', `sb-rp-tab-${key}`);
+      return el;
+    };
+    const outlineHost = makePane('outline');
+    const commentsHost = makePane('comments', 'sb-comments-pane');
+    const referencesHost = makePane('references', 'sb-refs-pane');
 
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
+    activeReferencesHostEl = referencesHost;
     remoteComments.mountHosts(commentsHost);
+    references.mountPane(referencesHost);
     const resizerEl = document.createElement('div');
     resizerEl.className = 'sb-right-panel-resizer';
     resizerEl.setAttribute('aria-hidden', 'true');
-    rightPanelEl.append(resizerEl, outlineHost, commentsHost);
+    rightPanelEl.append(resizerEl, outlineHost, commentsHost, referencesHost);
     applyRightPanelLayout();
 
     const infoCard = document.createElement('div');
@@ -10139,47 +10130,49 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     document.addEventListener('mouseup', onUp);
   });
 
-  rightPanelBtnEl.addEventListener('click', () => {
-    const open = !isRightPanelOpen();
-    setRightPanelOpen(open);
-    if (open && narrowPanelMq?.matches) {
-      rightPanelEl.querySelector<HTMLElement>('[data-rp-tab].is-active')?.focus({ preventScroll: true });
-    }
-  });
-  narrowPanelMq?.addEventListener('change', () => {
-    narrowPanelOpen = false;
-    applyRightPanelLayout();
-  });
-  // A press on the page closes the panel that covers it. "pointerdown" and not "click", so a text
-  // selection or a resize that starts in the panel and ends on the page does not close it.
-  mainLayoutEl.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (!narrowPanelMq?.matches || !narrowPanelOpen || rightPanelEl.contains(e.target as Node)) return;
-      setRightPanelOpen(false);
-    },
-    true
-  );
-
-  rightPanelEl.addEventListener('mousedown', (e) => {
-    if (!(e.target instanceof Element) || !e.target.closest('.sb-right-panel-resizer')) return;
-    e.preventDefault();
-    rightPanelEl.classList.add('is-resizing');
-    const panelRight = rightPanelEl.getBoundingClientRect().right;
-    const onMove = (ev: MouseEvent) => {
-      rightPanelWidth = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(Math.round(window.innerWidth * 0.55), Math.round(panelRight - ev.clientX)));
+  function bindRightPanelEvents() {
+    rightPanelBtnEl.addEventListener('click', () => {
+      const open = !isRightPanelOpen();
+      setRightPanelOpen(open);
+      if (open && narrowPanelMq?.matches) {
+        rightPanelEl.querySelector<HTMLElement>('[data-rp-tab].is-active')?.focus({ preventScroll: true });
+      }
+    });
+    narrowPanelMq?.addEventListener('change', () => {
+      narrowPanelOpen = false;
       applyRightPanelLayout();
-    };
-    const onUp = () => {
-      rightPanelEl.classList.remove('is-resizing');
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      session.settings = { ...session.settings, rightPanelWidth };
-      void adapter.saveSettings(session.settings);
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  });
+    });
+    // A press on the page closes the panel that covers it. "pointerdown" and not "click", so a text
+    // selection or a resize that starts in the panel and ends on the page does not close it.
+    mainLayoutEl.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!narrowPanelMq?.matches || !narrowPanelOpen || rightPanelEl.contains(e.target as Node)) return;
+        setRightPanelOpen(false);
+      },
+      true
+    );
+    rightPanelEl.addEventListener('mousedown', (e) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.sb-right-panel-resizer')) return;
+      e.preventDefault();
+      rightPanelEl.classList.add('is-resizing');
+      const panelRight = rightPanelEl.getBoundingClientRect().right;
+      const onMove = (ev: MouseEvent) => {
+        rightPanelWidth = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(Math.round(window.innerWidth * 0.55), Math.round(panelRight - ev.clientX)));
+        applyRightPanelLayout();
+      };
+      const onUp = () => {
+        rightPanelEl.classList.remove('is-resizing');
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        session.settings = { ...session.settings, rightPanelWidth };
+        void adapter.saveSettings(session.settings);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+  }
+  bindRightPanelEvents();
 
   settingsPopEl.querySelectorAll('[data-width-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -12700,7 +12693,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     // Another tab opened or closed the side panel: this one follows.
     if (typeof session.settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = session.settings.rightPanelCollapsed;
     if (typeof session.settings.rightPanelWidth === 'number' && Number.isFinite(session.settings.rightPanelWidth)) rightPanelWidth = session.settings.rightPanelWidth;
-    if (session.settings.rightPanelTab === 'outline' || session.settings.rightPanelTab === 'comments') rightPanelTab = session.settings.rightPanelTab;
+    if (
+      session.settings.rightPanelTab === 'outline' ||
+      session.settings.rightPanelTab === 'comments' ||
+      session.settings.rightPanelTab === 'references'
+    ) {
+      rightPanelTab = session.settings.rightPanelTab;
+    }
     applyRightPanelLayout();
     folderPane.apply();
   });

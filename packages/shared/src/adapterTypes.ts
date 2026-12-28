@@ -73,7 +73,7 @@ export interface UserSettings {
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
   rightPanelWidth?: number;
-  rightPanelTab?: 'outline' | 'comments' | 'history';
+  rightPanelTab?: 'outline' | 'comments' | 'references' | 'history';
   fileMetadataCollapsed?: boolean;
   detailsCollapsed?: boolean;
   rawFrontmatter?: boolean;
@@ -340,3 +340,25 @@ export interface ReviewedScanResult {
   /** Markdown files left without a copy (over the size limit, or the copy limit is reached). */
   untracked: number;
 }
+
+export interface FileReferenceMatch {
+  /** 1-based line number in the referencing file. */
+  line: number;
+  /** Trimmed line snippet, capped for compact display. */
+  snippet: string;
+  /** Decoded heading/anchor fragment without leading '#', when present. */
+  targetFragment?: string;
+}
+
+export interface FileReferenceGroup {
+  /** Workspace-relative path of the file containing the references. */
+  path: string;
+  matches: FileReferenceMatch[];
+}
+
+export interface FindReferencesResult {
+  groups: FileReferenceGroup[];
+  totalMatches: number;
+  truncated?: boolean;
+}
+
