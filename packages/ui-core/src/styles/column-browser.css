@@ -203,3 +203,8 @@
   color: var(--sb-muted);
   line-height: var(--leading-normal);
 }
+
+/* A name for the first file is being typed. */
+.sb-colb-col:has(input) > .sb-colb-empty {
+  display: none;
+}
