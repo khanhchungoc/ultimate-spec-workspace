@@ -20,7 +20,6 @@ import { createRemoteCommentsFeature } from './remoteCommentsFeature.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import { attachAdapterTabsMenu } from './openTabsMenu.ts';
 import type {
-  AuthorUncertainty,
   ExternalChangeEvent,
   FileMetadata,
   FileTreeNode,
@@ -238,6 +237,7 @@ import {
   countTextOccurrenceBeforeRange,
   createCommentsController,
   resolveCommentDomTarget,
+  type CommentAuthor,
 } from './commentsPanel.ts';
 import {
   describeLineChanges,
@@ -3009,7 +3009,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   // Who created each comment, resolved from its stable marker ID in Git.
-  const commentAuthorCache = new Map<string, { label: string; uncertainty?: AuthorUncertainty }>();
+  const commentAuthorCache = new Map<string, CommentAuthor>();
   let commentAuthorSeq = 0;
   async function refreshCommentAuthors(docComments: SpecCommentItem[]) {
     const git = adapter.capabilities.gitHistory ? adapter.gitComments : undefined;
@@ -3018,7 +3018,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const seq = ++commentAuthorSeq;
     const keyOf = (comment: SpecCommentItem) => `${path}\n${comment.id ?? comment.blockId}`;
     const publish = () => {
-      const out = new Map<string, { label: string; uncertainty?: AuthorUncertainty }>();
+      const out = new Map<string, CommentAuthor>();
       for (const c of docComments) {
         const entry = commentAuthorCache.get(keyOf(c));
         if (entry) out.set(c.id ?? c.blockId, entry);
@@ -3033,13 +3033,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const origin = await git.getOrigin(path, comment.id ?? comment.blockId);
         if (origin.status === 'unavailable') continue;
         const when = origin.status === 'committed' ? new Date(origin.authorDate) : null;
-        const date = when && !Number.isNaN(when.getTime())
-          ? ` · ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
+        const day = when && !Number.isNaN(when.getTime())
+          ? when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
           : '';
         const name = origin.authorName ?? 'Draft';
-        const suffix = origin.status === 'draft' ? ' · Draft' : origin.verified ? ' · Verified' : '';
+        const state = origin.status === 'draft' ? 'Draft' : origin.verified ? 'Verified' : '';
         commentAuthorCache.set(keyOf(comment), {
-          label: `${name}${date}${suffix}`,
+          label: name,
+          date: day || (origin.authorName && state) || undefined,
+          dateTitle: [day, state].filter(Boolean).join(' · '),
           uncertainty: origin.status === 'committed' ? origin.authorUncertainty : undefined,
         });
       }

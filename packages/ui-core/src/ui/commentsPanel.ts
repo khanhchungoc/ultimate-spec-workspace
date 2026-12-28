@@ -4,7 +4,8 @@ import {
   type SpecCommentItem,
 } from '../markdown/comments.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
-import { iconSvg, type IconName } from './icons.ts';
+import { buildCommentLine, buildCommentTool } from './commentRow.ts';
+import { iconSvg } from './icons.ts';
 import { highlightElement, isMotionEnabled, jumpBehavior } from './motion.ts';
 
 const IGNORE_TEXT_SELECTOR =
@@ -22,6 +23,14 @@ export interface ResolvedCommentDomTarget {
   hoverEls: HTMLElement[];
   textRange: Range | null;
   isSection: boolean;
+}
+
+export interface CommentAuthor {
+  label: string;
+  date?: string;
+  /** Full text for the tooltip, for example with "Verified". */
+  dateTitle?: string;
+  uncertainty?: AuthorUncertainty;
 }
 
 export interface CommentsPaneCallbacks {
@@ -444,7 +453,7 @@ export interface CommentsController {
   update: (comments: SpecCommentItem[], paneHost: HTMLElement | null) => void;
   refreshBodyHighlights: () => void;
   /** Who last committed each comment, keyed by the comment's raw text. */
-  setAuthors: (authors: Map<string, string | { label: string; uncertainty?: AuthorUncertainty }>) => void;
+  setAuthors: (authors: Map<string, string | CommentAuthor>) => void;
   setHoveredComment: (commentId: string | null) => void;
   focusComment: (commentId: string) => void;
   syncScrollWithPage: (scrollContainer: HTMLElement, stickyTopY: number) => void;
@@ -473,7 +482,7 @@ export function createCommentsController(
   let replyingCommentId: string | null = null;
   let editingReplyKey: string | null = null; // `${commentId}::${replyIdx}`
   let resolvedSectionOpen = false;
-  let authors = new Map<string, string | { label: string; uncertainty?: AuthorUncertainty }>();
+  let authors = new Map<string, string | CommentAuthor>();
 
   const clearHoverHighlights = () => {
     docEl
@@ -481,7 +490,7 @@ export function createCommentsController(
       .forEach((el) =>
         el.classList.remove('sb-comment-hover', 'sb-comment-hover-section', 'sb-comment-hover-container')
       );
-    currentPaneHost?.querySelectorAll('.sb-comment-card.is-hovered').forEach((el) => {
+    currentPaneHost?.querySelectorAll('.sb-comment-thread.is-hovered').forEach((el) => {
       el.classList.remove('is-hovered');
     });
     const registry = getHighlightRegistry();
@@ -592,7 +601,7 @@ export function createCommentsController(
     if (!comment || comment.orphaned) return;
 
     const card = currentPaneHost?.querySelector(
-      `.sb-comment-card[data-comment-id="${CSS.escape(commentId)}"]`
+      `.sb-comment-thread[data-comment-id="${CSS.escape(commentId)}"]`
     ) as HTMLElement | null;
     card?.classList.add('is-hovered');
 
@@ -626,7 +635,7 @@ export function createCommentsController(
     const isReplying = replyingCommentId === comment.blockId;
 
     const card = document.createElement('article');
-    card.className = 'sb-comment-card';
+    card.className = 'sb-comment-thread';
     if (isResolved) card.classList.add('is-resolved');
     if (comment.orphaned) card.classList.add('is-orphaned');
     if (comment.blockId === activeInViewId && !isResolved) card.classList.add('is-in-view');
@@ -644,22 +653,15 @@ export function createCommentsController(
 
     const targetBtn = document.createElement('button');
     targetBtn.type = 'button';
-    targetBtn.className = 'sb-comment-target-btn';
+    targetBtn.className = 'sb-comment-quote sb-truncate';
     if (comment.blockId === activeInViewId && !isResolved) {
       targetBtn.setAttribute('aria-current', 'true');
     }
+    const place = lineText ? `${comment.targetLabel} ${lineText}` : comment.targetLabel;
+    targetBtn.textContent = comment.targetPreview ? `${place} · ${comment.targetPreview}` : place;
     targetBtn.title = comment.targetPreview
       ? `Jump to ${comment.targetLabel}: ${comment.targetPreview}`
       : `Jump to ${comment.targetLabel}`;
-    targetBtn.innerHTML = `
-      <span class="sb-comment-target-meta">
-        <span class="sb-comment-kind-badge">${escapeHtml(comment.targetLabel)}</span>
-        ${lineText ? `<span class="sb-comment-line-badge">${escapeHtml(lineText)}</span>` : ''}
-        ${comment.orphaned ? '<span class="sb-comment-status-badge">Orphaned</span>' : ''}
-        ${isResolved ? '<span class="sb-comment-status-badge">Resolved</span>' : ''}
-      </span>
-      ${comment.targetPreview ? `<span class="sb-comment-target-quote">${escapeHtml(comment.targetPreview)}</span>` : ''}
-    `;
     if (comment.orphaned) {
       // No reliable target in the document, so there is nowhere to jump to.
       targetBtn.disabled = true;
@@ -671,26 +673,27 @@ export function createCommentsController(
       const resolved = resolveCommentDomTarget(docEl, comment);
       callbacks.onJumpToTarget(comment, resolved);
     });
-    card.appendChild(targetBtn);
+    const entry = document.createElement('div');
+    entry.className = 'sb-comment-entry';
+    card.appendChild(entry);
 
-    const authorEntry = authors.get(comment.id ?? comment.blockId);
-    if (authorEntry) {
-      const label = typeof authorEntry === 'string' ? authorEntry : authorEntry.label;
-      const uncertainty = typeof authorEntry === 'string' ? undefined : authorEntry.uncertainty;
-      const authorEl = document.createElement('div');
-      authorEl.className = 'sb-comment-author';
-      authorEl.textContent = label;
-      if (uncertainty) {
-        const badge = document.createElement('span');
-        badge.className = 'sb-author-uncertain';
-        badge.title = uncertainty.details;
-        badge.setAttribute('aria-label', uncertainty.details);
-        badge.tabIndex = 0;
-        badge.innerHTML = iconSvg('info', 12);
-        authorEl.appendChild(badge);
-      }
-      card.appendChild(authorEl);
+    const found = authors.get(comment.id ?? comment.blockId);
+    const meta = typeof found === 'string' ? { label: found } : found;
+    let badge: HTMLElement | undefined;
+    if (meta?.uncertainty) {
+      badge = document.createElement('span');
+      badge.className = 'sb-author-uncertain';
+      badge.title = meta.uncertainty.details;
+      badge.setAttribute('aria-label', meta.uncertainty.details);
+      badge.tabIndex = 0;
+      badge.innerHTML = iconSvg('info', 12);
     }
+    const { line, tools } = buildCommentLine(document, {
+      author: meta?.label ?? 'Unknown author',
+      date: meta?.date ? { label: meta.date, title: meta.dateTitle } : undefined,
+      badge,
+    });
+    entry.append(line, targetBtn);
 
     if (isEditing) {
       const form = document.createElement('form');
@@ -736,33 +739,22 @@ export function createCommentsController(
 
       formActions.append(cancelBtn, saveBtn);
       form.append(textarea, formActions);
-      card.appendChild(form);
+      entry.appendChild(form);
       requestAnimationFrame(() => {
         textarea.focus();
         textarea.setSelectionRange(textarea.value.length, textarea.value.length);
       });
     } else {
-      const bodyWrap = document.createElement('div');
-      bodyWrap.className = 'sb-comment-body';
       const bodyEl = document.createElement('div');
-      bodyEl.className = 'sb-comment-body-text';
+      bodyEl.className = 'sb-comment-text sb-comment-body-text';
       bodyEl.textContent = comment.text;
-      // Edit sits on the text and shows on hover, so the action row stays short.
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'sb-btn sb-btn-compact sb-comment-mini-btn sb-comment-edit-btn';
-      editBtn.setAttribute('aria-label', 'Edit comment');
-      editBtn.title = 'Edit comment';
-      editBtn.innerHTML = iconSvg('edit', 12);
-      editBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
+      entry.appendChild(bodyEl);
+      tools.append(buildCommentTool(document, 'edit', 'Edit comment', () => {
         replyingCommentId = null;
         editingReplyKey = null;
         editingCommentId = comment.blockId;
         rerenderPane();
-      });
-      bodyWrap.append(bodyEl, editBtn);
-      card.appendChild(bodyWrap);
+      }, 'is-quiet sb-comment-edit-btn'));
     }
 
     if (comment.replies.length > 0) {
@@ -771,7 +763,7 @@ export function createCommentsController(
       comment.replies.forEach((replyText, replyIdx) => {
         const replyKey = `${comment.blockId}::${replyIdx}`;
         const replyRow = document.createElement('div');
-        replyRow.className = 'sb-comment-reply';
+        replyRow.className = 'sb-comment-entry sb-comment-reply';
 
         if (editingReplyKey === replyKey) {
           const rForm = document.createElement('form');
@@ -818,39 +810,23 @@ export function createCommentsController(
           requestAnimationFrame(() => rTa.focus());
         } else {
           const rText = document.createElement('div');
-          rText.className = 'sb-comment-reply-text';
+          rText.className = 'sb-comment-text sb-comment-reply-text';
           rText.textContent = replyText;
-          const rBtns = document.createElement('div');
-          rBtns.className = 'sb-comment-reply-actions';
+          const reply = buildCommentLine(document, { author: 'Unknown author' });
+          reply.tools.append(
+            buildCommentTool(document, 'edit', 'Edit reply', () => {
+              editingCommentId = null;
+              replyingCommentId = null;
+              editingReplyKey = replyKey;
+              rerenderPane();
+            }, 'is-quiet'),
+            buildCommentTool(document, 'trash', 'Delete reply', () => {
+              editingReplyKey = null;
+              callbacks.onDeleteReply(comment.blockId, replyIdx);
+            }, 'is-quiet is-danger')
+          );
 
-          const rEditBtn = document.createElement('button');
-          rEditBtn.type = 'button';
-          rEditBtn.className = 'sb-btn sb-btn-compact sb-comment-mini-btn';
-          rEditBtn.setAttribute('aria-label', 'Edit reply');
-          rEditBtn.title = 'Edit reply';
-          rEditBtn.innerHTML = iconSvg('edit', 12);
-          rEditBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            editingCommentId = null;
-            replyingCommentId = null;
-            editingReplyKey = replyKey;
-            rerenderPane();
-          });
-
-          const rDelBtn = document.createElement('button');
-          rDelBtn.type = 'button';
-          rDelBtn.className = 'sb-btn sb-btn-compact sb-btn-danger sb-comment-mini-btn';
-          rDelBtn.setAttribute('aria-label', 'Delete reply');
-          rDelBtn.title = 'Delete reply';
-          rDelBtn.innerHTML = iconSvg('trash', 12);
-          rDelBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            editingReplyKey = null;
-            callbacks.onDeleteReply(comment.blockId, replyIdx);
-          });
-
-          rBtns.append(rEditBtn, rDelBtn);
-          replyRow.append(rText, rBtns);
+          replyRow.append(reply.line, rText);
         }
 
         repliesEl.appendChild(replyRow);
@@ -906,45 +882,24 @@ export function createCommentsController(
       requestAnimationFrame(() => rTa.focus());
     }
 
-    const actionsEl = document.createElement('div');
-    actionsEl.className = 'sb-comment-actions';
-
-    const actionButton = (icon: IconName, label: string, extra = '') => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `sb-icon-btn is-sm sb-comment-action-btn${extra}`;
-      btn.setAttribute('aria-label', label);
-      btn.title = label;
-      btn.innerHTML = iconSvg(icon, 13);
-      return btn;
-    };
-
-    const replyBtn = actionButton('reply', 'Reply to comment');
-    replyBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      editingCommentId = null;
-      editingReplyKey = null;
-      replyingCommentId = isReplying ? null : comment.blockId;
-      rerenderPane();
-    });
-
-    const toggleStatusBtn = isResolved ? actionButton('reopen', 'Reopen comment') : actionButton('check', 'Resolve comment');
-    toggleStatusBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      callbacks.onSetStatus(comment.blockId, isResolved ? 'open' : 'resolved');
-    });
-
-    const deleteBtn = actionButton('trash', 'Delete comment', ' is-danger');
-    deleteBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (hoveredCommentId === comment.blockId) {
-        setHoveredComment(null);
-      }
-      callbacks.onDeleteComment(comment.blockId);
-    });
-
-    actionsEl.append(replyBtn, toggleStatusBtn, deleteBtn);
-    card.appendChild(actionsEl);
+    const toggleStatus = () => callbacks.onSetStatus(comment.blockId, isResolved ? 'open' : 'resolved');
+    tools.append(
+      buildCommentTool(document, 'reply', 'Reply to comment', () => {
+        editingCommentId = null;
+        editingReplyKey = null;
+        replyingCommentId = isReplying ? null : comment.blockId;
+        rerenderPane();
+      }),
+      isResolved
+        ? buildCommentTool(document, 'reopen', 'Reopen comment', toggleStatus)
+        : buildCommentTool(document, 'check', 'Resolve comment', toggleStatus),
+      buildCommentTool(document, 'trash', 'Delete comment', () => {
+        if (hoveredCommentId === comment.blockId) {
+          setHoveredComment(null);
+        }
+        callbacks.onDeleteComment(comment.blockId);
+      }, 'is-danger')
+    );
 
     card.addEventListener('mouseenter', () => {
       setHoveredComment(comment.blockId);
@@ -1064,11 +1019,11 @@ export function createCommentsController(
     );
     if (nextActiveId !== activeInViewId) {
       activeInViewId = nextActiveId;
-      currentPaneHost.querySelectorAll('.sb-comment-card').forEach((card) => {
+      currentPaneHost.querySelectorAll('.sb-comment-thread').forEach((card) => {
         const el = card as HTMLElement;
         const isActive = el.dataset.commentId === activeInViewId && !el.classList.contains('is-resolved');
         el.classList.toggle('is-in-view', isActive);
-        const btn = el.querySelector('.sb-comment-target-btn');
+        const btn = el.querySelector('.sb-comment-quote');
         if (btn) {
           if (isActive) btn.setAttribute('aria-current', 'true');
           else btn.removeAttribute('aria-current');
@@ -1082,7 +1037,7 @@ export function createCommentsController(
     }
 
     const activeCard = currentPaneHost.querySelector(
-      `.sb-comment-card[data-comment-id="${CSS.escape(activeInViewId)}"]`
+      `.sb-comment-thread[data-comment-id="${CSS.escape(activeInViewId)}"]`
     ) as HTMLElement | null;
     if (!activeCard) return;
 
@@ -1112,7 +1067,7 @@ export function createCommentsController(
     }
     requestAnimationFrame(() => {
       const card = currentPaneHost?.querySelector(
-        `.sb-comment-card[data-comment-id="${CSS.escape(commentId)}"]`
+        `.sb-comment-thread[data-comment-id="${CSS.escape(commentId)}"]`
       ) as HTMLElement | null;
       if (!card) return;
       card.scrollIntoView({ behavior: jumpBehavior(card), block: 'nearest' });

@@ -88,8 +88,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-4) 0 var(--space-4) var(--space-10);
-  border-left: 2px solid var(--sb-border);
+  padding: var(--space-4) 0;
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
   color: var(--sb-fg);
@@ -303,61 +302,6 @@
   flex-direction: column;
 }
 
-.sb-remote-comment-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-12) 0;
-  border-bottom: 1px solid var(--sb-border);
-}
-
-.sb-remote-comment-row:first-child {
-  padding-top: var(--space-6);
-}
-
-.sb-remote-comment-row:last-child {
-  border-bottom: none;
-  padding-bottom: var(--space-4);
-}
-
-.sb-remote-comment-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  min-width: 0;
-}
-
-.sb-remote-comment-author {
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-  color: var(--sb-fg);
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.sb-remote-comment-meta-right {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-6);
-  flex: none;
-}
-
-.sb-remote-comment-date {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-snug);
-  color: var(--sb-muted);
-  white-space: nowrap;
-}
-
-.sb-remote-comment-body {
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--sb-fg);
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
 .sb-remote-comment-body > :first-child {
   margin-top: 0;
 }
@@ -417,8 +361,7 @@
 
 .sb-remote-comment-body blockquote {
   margin: var(--space-6) 0;
-  padding: var(--space-2) var(--space-8);
-  border-left: 3px solid var(--sb-quote-border);
+  padding: 0 0 0 var(--space-12);
   color: var(--sb-secondary);
 }
 
@@ -436,23 +379,6 @@
   outline: 2px solid var(--sb-focus);
   outline-offset: 1px;
   border-radius: var(--radius-hair);
-}
-
-/* Threaded replies */
-.sb-remote-comment-replies {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  margin-top: var(--space-4);
-  margin-left: var(--space-2);
-  padding-left: var(--space-10);
-  border-left: 2px solid var(--sb-border);
-}
-
-.sb-remote-comment-reply {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
 }
 
 .sb-remote-replies-toggle {
@@ -484,14 +410,8 @@
 }
 
 @media (forced-colors: active) {
-  .sb-remote-comments,
-  .sb-remote-comment-row {
+  .sb-remote-comments {
     border-bottom-color: CanvasText;
-  }
-
-  .sb-remote-panel,
-  .sb-remote-comment-replies {
-    border-left-color: CanvasText;
   }
 }
 
@@ -529,15 +449,13 @@
 .sb-remote-comment-img-btn:hover { border-color: var(--sb-accent); }
 .sb-remote-comment-img-btn:focus-visible,
 .sb-remote-image-thumb-btn:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
-/* The section cuts what is outside it, so the ring stays inside the box. */
-.sb-remote-composer-textarea:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: -2px; }
 
 .sb-remote-comment-body img,
 .sb-remote-comment-img { display: block; max-width: 100%; max-height: 240px; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
 .sb-remote-comment-body > img,
 .sb-remote-comment-body p > img { margin: var(--space-4) 0; border: 1px solid var(--sb-border); border-radius: var(--radius-sm); background: var(--sb-surface); }
 
-.sb-remote-composer { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-8) 0 var(--space-4); border-top: 1px solid var(--sb-border); }
+.sb-remote-composer { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-4) 0; }
 .sb-remote-composer-target { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); font-size: var(--text-xs); line-height: var(--leading-snug); color: var(--sb-secondary); }
 .sb-remote-composer-target-text { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); min-width: 0; }
 .sb-remote-composer-target-name { font-weight: var(--weight-semibold); color: var(--sb-fg); }
@@ -547,12 +465,7 @@
   font-size: var(--text-2xs); font-weight: var(--weight-medium); line-height: var(--leading-snug);
 }
 
-.sb-remote-composer-textarea {
-  width: 100%; min-height: 52px; max-height: 160px; box-sizing: border-box; padding: var(--space-6) var(--space-8);
-  border: 1px solid var(--sb-input-border); border-radius: var(--radius-sm); background: var(--sb-input-bg); color: var(--sb-input-fg);
-  font: inherit; font-size: var(--text-sm); line-height: var(--leading-normal); resize: none; overflow-y: auto;
-}
-.sb-remote-composer-textarea::placeholder { color: var(--sb-muted); }
+.sb-remote-composer-textarea { min-height: 72px; max-height: 160px; resize: none; overflow-y: auto; }
 .sb-remote-composer-textarea:disabled { opacity: 0.65; cursor: default; }
 .sb-remote-composer-textarea.is-error { border-color: var(--sb-input-error-border); }
 
@@ -570,7 +483,7 @@
 
 .sb-remote-composer-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-8); }
 .sb-remote-composer-tools { display: inline-flex; align-items: center; gap: var(--space-6); }
-.sb-remote-composer-actions { display: inline-flex; align-items: center; gap: var(--space-8); margin-left: auto; }
+.sb-remote-composer-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-8); min-width: 0; margin-left: auto; }
 .sb-remote-composer-cancel { align-self: center; padding: var(--space-4) var(--space-6); }
 
 .sb-remote-lightbox { width: min(860px, 100%); max-height: calc(100vh - var(--space-32)); display: flex; flex-direction: column; gap: var(--space-12); }

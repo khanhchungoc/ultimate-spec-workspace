@@ -37,7 +37,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Tables | `core/ui/tableEditor.ts`, `tableSelection.ts`, `tableSpotlight.ts`, `core/markdown/tableCells.ts`; `app.ts`: `mountInteractiveTable`, `attachTableViewHeaderHandles` |
 | Block editor | `core/ui/blockEditor.ts`, `richEditHelpers.ts`, `crossBlockSelection.ts`, `core/markdown/richSerializer.ts`; `app.ts`: `openBlockEditor` |
 | Action bar on a selection | `core/ui/actionBar.ts` (`getActionBarGroups`); `app.ts`: `buildBlockActionContext`, `updateSelectionBar` |
-| Comments (saved in the file) | `core/ui/commentsPanel.ts`, `core/markdown/comments.ts` |
+| Comments (saved in the file) | `core/ui/commentsPanel.ts`, one row look shared with ticket comments: `core/ui/commentRow.ts`, `core/styles/app/comment-row.css`; `core/markdown/comments.ts` |
 | Right side panel (File info, Comments, References), also on Board and List of a spec | `core/ui/rightPanelShell.ts` (tab bar and panes), `referencesFeature.ts`, `remoteCommentsFeature.ts` (both parts of the Comments tab), `remoteCommentsSection.ts`, `commentsSectionHeader.ts`; `app.ts`: `renderRightPanel`, `renderDeferredSpecDoc`; `core/styles/app/side-panel.css` |
 | Review notes, Cite to AI | `core/ui/reviewMode.ts` (`createReviewMode`), `reviewTray.ts`, `snipCapture.ts`, `core/markdown/reviewNotes.ts`; `ext/chatBridge.ts`, `ext/reviewSnips.ts` |
 | Diffs, changes list | `core/diff/diffEngine.ts`, `diffUi.ts`, `core/ui/changesController.ts`, `changesList.ts`; `app.ts`: `recomputeDiffs`; baseline text: `ext/reviewedCopies.ts` |

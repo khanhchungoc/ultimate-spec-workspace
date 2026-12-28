@@ -11,7 +11,7 @@ import type {
   RemoteImageFetchResult,
 } from '../../../shared/src/remoteCommentsReply.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { iconSvg, type IconName } from './icons.ts';
+import { buildCommentLine, buildCommentTool } from './commentRow.ts';
 import { openRemoteImageLightbox } from './remoteCommentsComposer.ts';
 
 const ALLOWED_TAGS = [
@@ -160,42 +160,24 @@ export interface RemoteCommentRowOpts {
 
 export function buildRemoteCommentRowEl(doc: Document, opts: RemoteCommentRowOpts): HTMLElement {
   const row = doc.createElement(opts.isReply ? 'div' : 'article');
-  row.className = opts.isReply ? 'sb-remote-comment-reply' : 'sb-remote-comment-row';
+  row.className = opts.isReply ? 'sb-remote-comment-reply' : 'sb-comment-thread sb-remote-comment-row';
+  const entry = doc.createElement('div');
+  entry.className = 'sb-comment-entry';
 
-  const meta = doc.createElement('div');
-  meta.className = 'sb-remote-comment-meta';
-  const author = doc.createElement('span');
-  author.className = 'sb-remote-comment-author sb-truncate';
-  author.textContent = opts.comment.author || 'Unknown author';
-
-  const right = doc.createElement('div');
-  right.className = 'sb-remote-comment-meta-right';
   const when = formatWhen(opts.comment.createdAt, opts.now);
-  const time = doc.createElement('time');
-  time.className = 'sb-remote-comment-date';
-  time.textContent = when.label;
-  time.dateTime = opts.comment.createdAt;
-  time.title = when.title;
-  right.append(time);
-
-  const addAction = (className: string, icon: IconName, label: string, onClick: () => void) => {
-    const btn = doc.createElement('button');
-    btn.type = 'button';
-    btn.className = `sb-icon-btn is-sm ${className}`;
-    btn.title = label;
-    btn.setAttribute('aria-label', label);
-    btn.innerHTML = iconSvg(icon, 13);
-    btn.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
-    right.append(btn);
-  };
-  if (opts.onReply) addAction('sb-remote-reply-btn', 'reply', `Reply to ${opts.comment.author || 'comment'}`, () => opts.onReply?.());
-  addAction('sb-remote-cite-btn', opts.canSendToChat ? 'cite' : 'copy', opts.canSendToChat ? 'Cite to AI' : 'Copy for AI', () => {
-    opts.onCiteToAi(formatRemoteCommentForChat(opts.specPath, opts.ticket, opts.comment, opts.parentComment), opts.specPath);
+  const { line, tools } = buildCommentLine(doc, {
+    author: opts.comment.author || 'Unknown author',
+    date: { ...when, iso: opts.comment.createdAt },
   });
-  meta.append(author, right);
+  if (opts.onReply) {
+    tools.append(buildCommentTool(doc, 'reply', `Reply to ${opts.comment.author || 'comment'}`, () => opts.onReply?.(), 'sb-remote-reply-btn'));
+  }
+  tools.append(buildCommentTool(doc, opts.canSendToChat ? 'cite' : 'copy', opts.canSendToChat ? 'Cite to AI' : 'Copy for AI', () => {
+    opts.onCiteToAi(formatRemoteCommentForChat(opts.specPath, opts.ticket, opts.comment, opts.parentComment), opts.specPath);
+  }, 'sb-remote-cite-btn'));
 
   const body = doc.createElement('div');
-  body.className = 'sb-remote-comment-body';
+  body.className = 'sb-comment-text sb-remote-comment-body';
   body.innerHTML = sanitizeRemoteCommentHtml(opts.comment.bodyHtml, opts.comment.bodyText);
   body.addEventListener('click', (e) => {
     const anchor = (e.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null;
@@ -207,6 +189,7 @@ export function buildRemoteCommentRowEl(doc: Document, opts: RemoteCommentRowOpt
     cache: opts.imageCache, fetchImage: opts.fetchImage, openExternalUrl: opts.onOpenExternal,
   });
 
-  row.append(meta, body);
+  entry.append(line, body);
+  row.append(entry);
   return row;
 }

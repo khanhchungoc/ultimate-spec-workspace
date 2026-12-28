@@ -270,7 +270,7 @@ export function createRemoteCommentsComposer(doc: Document, opts: RemoteComposer
   if (targetBar) root.appendChild(targetBar);
 
   const textarea = doc.createElement('textarea');
-  textarea.className = 'sb-remote-composer-textarea';
+  textarea.className = 'sb-comment-textarea sb-remote-composer-textarea';
   textarea.rows = 2;
   const prompt = opts.target.replyTo ? 'Write a reply' : 'Write a comment';
   textarea.placeholder = `${prompt}... (Ctrl+Enter to post, paste image)`;
@@ -478,7 +478,7 @@ export function createRemoteCommentsComposer(doc: Document, opts: RemoteComposer
   actions.className = 'sb-remote-composer-actions';
   const cancelBtn = doc.createElement('button');
   cancelBtn.type = 'button';
-  cancelBtn.className = 'sb-remote-quiet-btn sb-remote-composer-cancel';
+  cancelBtn.className = 'sb-btn sb-btn-compact sb-remote-composer-cancel';
   cancelBtn.textContent = 'Cancel';
   cancelBtn.disabled = busy;
   cancelBtn.addEventListener('click', (e) => {

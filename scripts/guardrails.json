@@ -48,7 +48,6 @@
     "packages/ui-core/src/ui/app.ts#renderDocumentCore": 700,
     "packages/ui-core/src/ui/blockEditor.ts#mountVisualBlockEditor": 200,
     "packages/ui-core/src/ui/blockEditor.ts#onKeyDown": 300,
-    "packages/ui-core/src/ui/commentsPanel.ts#renderSingleCommentCard": 175,
     "packages/ui-core/src/ui/crossBlockSelection.ts#extractBoundaryEdit": 175,
     "packages/ui-core/src/ui/fileBrowser.ts#createFileBrowser": 650,
     "packages/ui-core/src/ui/fileBrowser.ts#render": 225,

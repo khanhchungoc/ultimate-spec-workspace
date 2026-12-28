@@ -552,7 +552,7 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
         : undefined;
       const row = buildRemoteCommentRowEl(doc, { comment: thread.root, ticket, specPath, canSendToChat: canSend, now, isReply: false, imageCache: s.imageCache, fetchImage: deps.fetchImage, onOpenExternal: deps.openExternalUrl, onCiteToAi: deps.citeToAi, onReply: makeReplyHandler(thread.root) });
       if (thread.replies.length > 0) {
-        const repliesWrap = remoteEl(doc, 'div', 'sb-remote-comment-replies');
+        const repliesWrap = remoteEl(doc, 'div', 'sb-comment-replies sb-remote-comment-replies');
         const collapsible = thread.replies.length >= 3;
         const isExpanded = !collapsible || s.expandedThreads.has(thread.root.id);
         if (collapsible) {
