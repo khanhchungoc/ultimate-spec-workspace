@@ -40,6 +40,8 @@ function openWorkspace(over: { deps?: Partial<SpecBoardDeps>; adapter?: Partial<
     clearPage: () => undefined,
     loadFile: async (path, heading) => void did.push(`open ${path} ${heading}`),
     updateHome: () => did.push('home'),
+    selectTab: () => undefined,
+    showSpecPage: (page) => did.push(`page ${page.path}`),
     flashStatus: () => undefined,
     scheduleStickyUpdate: () => undefined,
     updateNavUi: () => undefined,
@@ -117,6 +119,19 @@ test('the open board item is saved and marked, and does not open twice', () => {
   board.open('a.epic.md');
   board.open(ALL_SPECS);
   assert.deepEqual(did, [`open ${BOARD_VIEW_PATH} ${ALL_SPECS}`]);
+});
+
+test('the board of an item with a file is the page of that file', async () => {
+  const shown: unknown[] = [];
+  const { session, board } = openWorkspace({ deps: { showSpecPage: (page) => void shown.push(page) } });
+  await board.refresh();
+  assert.deepEqual(board.pageOf(keyOf(EPIC)), { path: EPIC, heading: null });
+  assert.equal(board.pageOf(ALL_SPECS), null);
+  assert.equal(board.pageOf('gone.md'), null);
+  board.setScope(keyOf(EPIC));
+  session.activePath = BOARD_VIEW_PATH;
+  await board.refresh();
+  assert.deepEqual(shown.at(-1), { path: EPIC, heading: null });
 });
 
 test('the empty board tells about linked folders outside the workspace, and follows the links', async () => {

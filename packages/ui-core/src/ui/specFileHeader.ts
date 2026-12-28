@@ -1,31 +1,24 @@
-/** Shared spec header, breadcrumb, and compact metadata helpers for board view, full spec tabs, and bottom sheets. */
+/** Shared spec header, breadcrumb and metadata helpers for spec pages and bottom sheets. */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import {
   isYamlBlockScalarHeader,
   parseDateValue,
   parseFrontmatterLineMeta,
   parseYamlFrontmatter,
-  readFrontmatter,
   type FrontmatterEntry,
 } from '../markdown/frontmatter.ts';
-import { frontmatterCandidatePaths, resolveFrontmatterLink, type FrontmatterLink } from '../markdown/frontmatterLinks.ts';
+import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import { spliceBlockLines, type SpecBlock } from '../markdown/parser.ts';
 import { plainText } from '../markdown/specVisuals.ts';
 import type { SpecItem, SpecLevel } from '../specBoard.ts';
 import { realValue } from '../specFile.ts';
 import { priorityTone, statusTone } from '../specStatus.ts';
-import type { SpecFact } from '../specSummary.ts';
-import { columnCounts, priorityOf, specFilePath, type PriorityLevel, type SpecModel, type SpecNode } from '../specView.ts';
-import { wantsNewTab } from './contextMenu.ts';
+import { ALL_SPECS, columnCounts, priorityOf, specFilePath, type PriorityLevel, type SpecModel, type SpecNode } from '../specView.ts';
 import { baseName, relativePath as relativeFilePath } from './fileManage.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
 import { iconSvg } from './icons.ts';
 
-export const BOARD_METADATA_LIMIT = 5;
-
 const HEADER_EXCLUDED_KEYS = new Set(['type', 'id', 'title', 'description', 'status', 'priority']);
-/** Fields that name the parent spec. The breadcrumb already shows it. */
-const PARENT_KEYS = new Set(['epic', 'epic-id', 'parent', 'parent-id']);
 const PRIORITY_LABELS: Record<PriorityLevel, string> = { high: 'High', medium: 'Medium', low: 'Low' };
 
 export interface SpecCrumbItem {
@@ -53,25 +46,6 @@ export interface SpecHeaderMetadata {
   hasPriorityKey: boolean;
   allFacts: CompactMetadataField[];
   hasParsedEntries: boolean;
-}
-
-export interface SpecFileHeaderOptions {
-  model: SpecModel;
-  path: string;
-  crumbs: readonly SpecCrumbItem[];
-  item: SpecItem | null;
-  node: SpecNode | null;
-  frontmatterYaml: string;
-  editing: boolean;
-  onToggleEditing: (editing: boolean) => void;
-  onOpenScope: (scope: string, newTab: boolean) => void;
-  mountDetailsEditor: (host: HTMLElement) => void;
-  renderValue: (entry: FrontmatterEntry, linkFor?: (key: string, text: string) => FrontmatterLink | null) => string;
-  knownFiles?: readonly string[];
-  getActivePath?: () => string;
-  getFileInfo?: (path: string) => Promise<unknown>;
-  /** Adds what only the spec board knows: readable spec names, visuals and files. */
-  decorate?: (header: HTMLElement, path: string) => void;
 }
 
 /** Human-readable label for a metadata field key (e.g. `due_date` -> `Due date`, `links.jira` -> `Links / jira`). */
@@ -196,22 +170,6 @@ export function extractHeaderMetadata(rawYaml: string): SpecHeaderMetadata {
   };
 }
 
-/** Extracts top 5 compact facts from a Markdown file's frontmatter for board view headers. */
-export function extractCompactFactsFromMarkdown(markdown: string, labelFor?: (key: string, text: string) => string | null): SpecFact[] {
-  const { entries } = readFrontmatter(markdown);
-  if (entries.length === 0) return [];
-  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  if (!/^---[ \t]*$/.test((lines[0] ?? '').replace(/^\uFEFF/, ''))) return [];
-  const end = lines.findIndex((line, i) => i > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
-  if (end <= 1) return [];
-  const rawYaml = lines.slice(1, end).join('\n');
-  return extractHeaderMetadata(rawYaml).allFacts.slice(0, BOARD_METADATA_LIMIT).map(({ name, value, entry }) => {
-    const parts = entry.items ? entry.items.map((v) => v.trim()).filter(realValue) : [value];
-    const text = parts.map((part) => labelFor?.(entry.key, part) ?? part).join(', ');
-    return text === value ? { name, value } : { name, value: text, hint: value };
-  });
-}
-
 function normalizeHeadingText(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -309,14 +267,6 @@ export function renderSpecProgressHtml(model: SpecModel, node: SpecNode | null |
   return `<span class="sb-bp-bar" aria-hidden="true">${parts}</span><span>${node.closed} of ${node.stories.length} closed</span>`;
 }
 
-export function renderCompactFactsHtml(facts: readonly SpecFact[], cls = 'sb-spec-hdr-facts'): string {
-  if (facts.length === 0) return '';
-  const rows = facts
-    .map(({ name, value, hint }) => `<div title="${escapeHtml(`${name}: ${hint ?? value}`)}"><dt>${escapeHtml(name)}:</dt><dd>${escapeHtml(value)}</dd></div>`)
-    .join('');
-  return `<dl class="${cls}">${rows}</dl>`;
-}
-
 export function renderSpecBreadcrumbHtml(
   items: readonly SpecCrumbItem[],
   opts: { scopeAttr: 'data-bp-scope' | 'data-spec-scope'; navClass: string; itemClass: string; sepClass?: string; iconSize?: number }
@@ -327,21 +277,19 @@ export function renderSpecBreadcrumbHtml(
   const list = items
     .map((entry, idx) => {
       const isLast = entry.current ?? idx === items.length - 1;
-      const cls = `${opts.itemClass}${isLast ? ' is-current' : ''}`;
+      // The way back to all specs is larger than the other parts, and has the icon of its sidebar row.
+      const isRoot = entry.scope === ALL_SPECS;
+      const cls = `${opts.itemClass}${isLast ? ' is-current' : ''}${isRoot ? ' is-root' : ''}`;
+      const icon = isRoot ? iconSvg('blocks', iconSize) : '';
       const currentAttr = isLast ? ' aria-current="page"' : '';
       const sep = idx < items.length - 1 ? sepTag : '';
       if (entry.scope === null) {
         return `<li><span class="${cls}" title="${escapeHtml(entry.title)}"${currentAttr}>${escapeHtml(entry.crumb)}</span>${sep}</li>`;
       }
-      return `<li><button type="button" class="${cls}" ${opts.scopeAttr}="${escapeHtml(entry.scope)}" title="${escapeHtml(entry.title)}"${currentAttr}>${escapeHtml(entry.crumb)}</button>${sep}</li>`;
+      return `<li><button type="button" class="${cls}" ${opts.scopeAttr}="${escapeHtml(entry.scope)}" title="${escapeHtml(entry.title)}"${currentAttr}>${icon}${escapeHtml(entry.crumb)}</button>${sep}</li>`;
     })
     .join('');
   return `<nav aria-label="Path"><ol class="${opts.navClass}">${list}</ol></nav>`;
-}
-
-/** Without the fields that name the parent spec, for a header that shows the parent in its breadcrumb. */
-export function withoutParentFacts(facts: readonly CompactMetadataField[]): CompactMetadataField[] {
-  return facts.filter((fact) => !PARENT_KEYS.has(fact.key.trim().toLowerCase()));
 }
 
 /** Renders a 2-column vertical key-value grid. */
@@ -379,108 +327,8 @@ export function renderCompactFrontmatterHtml(
   return `<header class="sb-spec-hdr is-sheet">${titleHtml}${subHtml}${summaryHtml}${metaHtml}</header>`;
 }
 
-/** Builds the unified in-page header for a detected spec inside the full spec tab. */
-export function createSpecFileHeader(opts: SpecFileHeaderOptions): HTMLElement {
-  const {
-    model,
-    path,
-    crumbs,
-    item,
-    node,
-    frontmatterYaml,
-    editing,
-    onToggleEditing,
-    onOpenScope,
-    mountDetailsEditor,
-    renderValue,
-    knownFiles = [],
-    getActivePath,
-    getFileInfo,
-  } = opts;
-  const meta = extractHeaderMetadata(frontmatterYaml);
-  const title = meta.title || item?.title || baseName(path);
-  const status = meta.hasStatusKey ? meta.status : (item?.status ?? '');
-  const priority = meta.hasPriorityKey ? meta.priority : (item?.priority ?? '');
-  const level: SpecLevel | null = item?.level ?? null;
-
-  const header = document.createElement('header');
-  header.className = 'sb-spec-hdr';
-
-  const navHtml = renderSpecBreadcrumbHtml(
-    crumbs.map((c, idx) => ({ scope: c.scope, crumb: c.crumb, title: c.title, current: idx === crumbs.length - 1 })),
-    { scopeAttr: 'data-spec-scope', navClass: 'sb-spec-hdr-path', itemClass: 'sb-spec-hdr-crumb', iconSize: 14 }
-  );
-  const levelIcon = level
-    ? `<span class="sb-spec-hdr-level" data-spec-tone="${level}">${iconSvg(`spec-${level}`, 22)}<span class="sb-sr-only">${escapeHtml(level)}</span></span>`
-    : '';
-  const progressHtml = renderSpecProgressHtml(model, node);
-  const statusHtml = renderStatusPillHtml(status);
-  const priorityHtml = renderPriorityBadgeHtml(priority);
-  const subHtml = progressHtml || statusHtml || priorityHtml
-    ? `<div class="sb-spec-hdr-sub">${progressHtml}${statusHtml}${priorityHtml}</div>`
-    : '';
-  const summaryHtml = meta.description ? `<p class="sb-spec-hdr-summary">${escapeHtml(meta.description)}</p>` : '';
-  const linkFor = (key: string, text: string) => resolveFrontmatterLink(key, text, getActivePath?.() ?? path, knownFiles);
-  const parentShown = crumbs.slice(0, -1).some((c) => c.level);
-  const facts = parentShown ? withoutParentFacts(meta.allFacts) : meta.allFacts;
-  const gridHtml = renderSpecKeyValueGridHtml(facts, (entry) => renderValue(entry, linkFor));
-  const metaHtml = gridHtml ? `<div class="sb-spec-hdr-meta"${editing ? ' hidden' : ''}>${gridHtml}</div>` : '';
-  const editHtml = `<button type="button" class="sb-spec-hdr-edit" data-spec-hdr-edit aria-expanded="${editing}">${editing ? 'Done' : 'Edit'}</button>`;
-
-  header.innerHTML = `${navHtml}<h1 class="sb-spec-hdr-h1">${levelIcon}<span>${escapeHtml(title)}</span></h1>${subHtml}${summaryHtml}${metaHtml}<div class="sb-spec-hdr-actions">${editHtml}</div>`;
-
-  const detailsHost = document.createElement('div');
-  detailsHost.className = 'sb-spec-hdr-details';
-  detailsHost.hidden = !editing;
-  header.appendChild(detailsHost);
-
-  const metaHost = header.querySelector<HTMLElement>('.sb-spec-hdr-meta');
-  if (metaHost && getFileInfo) {
-    resolveFrontmatterLinkWarnings(metaHost, path, getActivePath ?? (() => path), getFileInfo);
-  }
-
-  let mounted = false;
-  if (editing) {
-    mounted = true;
-    mountDetailsEditor(detailsHost);
-  }
-
-  const editBtn = header.querySelector<HTMLButtonElement>('[data-spec-hdr-edit]');
-  editBtn?.addEventListener('click', () => {
-    const next = Boolean(detailsHost.hidden);
-    detailsHost.hidden = !next;
-    if (metaHost) metaHost.hidden = next;
-    editBtn.setAttribute('aria-expanded', String(next));
-    editBtn.textContent = next ? 'Done' : 'Edit';
-    if (next && !mounted) {
-      mounted = true;
-      mountDetailsEditor(detailsHost);
-    }
-    onToggleEditing(next);
-  });
-
-  const navEl = header.querySelector<HTMLElement>('nav');
-  if (navEl) {
-    const onCrumbClick = (e: MouseEvent) => {
-      const scope = (e.target as HTMLElement).closest<HTMLElement>('[data-spec-scope]')?.dataset.specScope;
-      if (!scope || e.button > 1) return;
-      if (wantsNewTab(e)) onOpenScope(scope, true);
-      else if (e.button === 0) onOpenScope(scope, false);
-    };
-    navEl.addEventListener('click', onCrumbClick);
-    navEl.addEventListener('auxclick', onCrumbClick);
-    navEl.addEventListener('mousedown', (e) => {
-      if (e.button === 1) e.preventDefault();
-    });
-  }
-
-  opts.decorate?.(header, path);
-  return header;
-}
-
 export interface FrontmatterDetailsPanelOptions {
   block: SpecBlock | null;
-  embedded?: boolean;
   detailsCollapsed: boolean;
   rawFrontmatter: boolean;
   getText: () => string;
@@ -532,11 +380,11 @@ function resolveFrontmatterLinkWarnings(
   });
 }
 
-/** Builds the editable Details frontmatter panel (table + Raw YAML toggle) standalone or embedded inside the spec header. */
+/** Builds the editable Details frontmatter panel (table + Raw YAML toggle). */
 export function createFrontmatterDetailsPanel(opts: FrontmatterDetailsPanelOptions): HTMLElement {
-  const { block, embedded = false, detailsCollapsed, rawFrontmatter, getText, getActivePath, getKnownFiles } = opts;
+  const { block, detailsCollapsed, rawFrontmatter, getText, getActivePath, getKnownFiles } = opts;
   const wrap = document.createElement('div');
-  wrap.className = embedded ? 'sb-spec-hdr-details-wrap' : 'sb-doc-details-wrap sb-jira-panel-header';
+  wrap.className = 'sb-doc-details-wrap sb-jira-panel-header';
   wrap.style.position = 'relative';
 
   const fmEntries = block ? parseYamlFrontmatter(block.value ?? '').entries : [];
@@ -548,12 +396,10 @@ export function createFrontmatterDetailsPanel(opts: FrontmatterDetailsPanelOptio
   rawBtn.setAttribute('aria-pressed', String(rawFrontmatter));
   rawBtn.title = rawFrontmatter ? 'Switch to table view' : 'Switch to raw YAML';
   rawBtn.textContent = 'Raw YAML';
-  if (!embedded) {
-    rawBtn.style.position = 'absolute';
-    rawBtn.style.top = '2px';
-    rawBtn.style.right = '4px';
-    rawBtn.style.zIndex = '1';
-  }
+  rawBtn.style.position = 'absolute';
+  rawBtn.style.top = '2px';
+  rawBtn.style.right = '4px';
+  rawBtn.style.zIndex = '1';
   rawBtn.hidden = !block;
 
   const body = document.createElement('div');
@@ -658,41 +504,30 @@ export function createFrontmatterDetailsPanel(opts: FrontmatterDetailsPanelOptio
     }, 0);
   });
 
-  if (embedded) {
-    if (block) {
-      const bar = document.createElement('div');
-      bar.className = 'sb-spec-hdr-details-bar';
-      bar.appendChild(rawBtn);
-      wrap.append(bar, body);
-    } else {
-      wrap.appendChild(body);
-    }
-  } else {
-    const card = document.createElement('details');
-    card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
-    card.style.border = 'none';
-    card.style.borderRadius = '0';
-    card.style.background = 'transparent';
-    card.open = fmEntries.length > 0 && !detailsCollapsed;
-    card.setAttribute('aria-label', 'Document details');
-    let detailsLastOpen = card.open;
-    card.addEventListener('toggle', () => {
-      if (card.open === detailsLastOpen) return;
-      detailsLastOpen = card.open;
-      if (hasFrontmatter) opts.onDetailsCollapsedChange(!card.open);
-    });
-    const header = document.createElement('summary');
-    header.className = 'sb-file-meta-summary';
-    if (block) header.style.paddingRight = '76px';
-    header.innerHTML = `<span class="sb-file-meta-title">Details</span>`;
-    card.append(header, body);
-    wrap.append(card, rawBtn);
-  }
+  const card = document.createElement('details');
+  card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
+  card.style.border = 'none';
+  card.style.borderRadius = '0';
+  card.style.background = 'transparent';
+  card.open = fmEntries.length > 0 && !detailsCollapsed;
+  card.setAttribute('aria-label', 'Document details');
+  let detailsLastOpen = card.open;
+  card.addEventListener('toggle', () => {
+    if (card.open === detailsLastOpen) return;
+    detailsLastOpen = card.open;
+    if (hasFrontmatter) opts.onDetailsCollapsedChange(!card.open);
+  });
+  const header = document.createElement('summary');
+  header.className = 'sb-file-meta-summary';
+  if (block) header.style.paddingRight = '76px';
+  header.innerHTML = `<span class="sb-file-meta-title">Details</span>`;
+  card.append(header, body);
+  wrap.append(card, rawBtn);
 
   rawBtn.addEventListener('click', (ev) => {
     ev.preventDefault();
     if (!block) return;
-    if (!embedded) opts.onDetailsCollapsedChange(false);
+    opts.onDetailsCollapsedChange(false);
     opts.onRawChange(!rawFrontmatter);
     opts.onEditCommit();
   });

@@ -1,3 +1,4 @@
+import { SPEC_PAGE_VIEWS, type SpecPageView } from '../../shared/src/specs.ts';
 import { mountSpecBrowser, showConfirmDialog } from '../../ui-core/src/index.ts';
 import type { FolderStore } from './folderStore.ts';
 import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
@@ -14,15 +15,16 @@ const MIME: Record<string, string> = {
   txt: 'text/plain', csv: 'text/plain', tsv: 'text/plain', json: 'text/plain',
 };
 
-function readAddress(): { path: string; heading: string | null } {
+function readAddress(): { path: string; heading: string | null; view: SpecPageView | undefined } {
   const params = new URLSearchParams(location.hash.slice(1));
-  return { path: params.get('file') ?? '', heading: params.get('h') };
+  return { path: params.get('file') ?? '', heading: params.get('h'), view: SPEC_PAGE_VIEWS.find((v) => v === params.get('tab')) };
 }
 
-function addressFor(path: string, heading?: string | null): string {
+function addressFor(path: string, heading?: string | null, view?: SpecPageView): string {
   const params = new URLSearchParams();
   if (path) params.set('file', path);
   if (heading) params.set('h', heading);
+  if (view) params.set('tab', view);
   const hash = params.toString();
   return `${location.pathname}${location.search}${hash ? `#${hash}` : ''}`;
 }
@@ -50,10 +52,11 @@ export function startBrowser(appEl: HTMLElement, { store, workspaceKey, readOnly
   const isDemo = demoStart !== undefined;
   const settingsKey = isDemo ? `${SETTINGS_KEY}.demo` : SETTINGS_KEY;
   appEl.hidden = false;
-  const { path, heading } = readAddress();
+  const { path, heading, view } = readAddress();
   const env: WebHostEnv = {
     initialPath: path || demoStart || '',
     initialHeading: heading,
+    initialView: view,
     readOnly,
     workspaceKey,
     loadSettings: () => {
@@ -106,8 +109,8 @@ export function startBrowser(appEl: HTMLElement, { store, workspaceKey, readOnly
       if (readAddress().path !== file) history.pushState(null, '', addressFor(file));
       openTabs.setActivePath(file);
     },
-    openTab: (file, slug) => {
-      const ref = window.open(addressFor(file, slug), '_blank');
+    openTab: (file, slug, tab) => {
+      const ref = window.open(addressFor(file, slug, tab), '_blank');
       openTabs.registerOpenedWindow(file, ref);
     },
     getOpenTabs: () => openTabs.getTabs(),

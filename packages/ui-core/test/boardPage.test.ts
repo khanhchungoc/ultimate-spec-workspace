@@ -132,11 +132,13 @@ test('duplicate IDs get a hint with the other folder', () => {
   assert.ok(html.includes('title="Same ID in y"'));
 });
 
-test('title opens a file only when the item has one', () => {
+test('the title of a page is plain text, with or without a file', () => {
   const story = item('a.md', { parent: epic.key });
-  assert.ok(render(data([epic, story], epic.key)).includes('class="sb-bp-title"'));
-  assert.equal(render(data([{ ...epic, path: null }, story], epic.key)).includes('class="sb-bp-title"'), false);
-  assert.equal(render(data([story])).includes('class="sb-bp-title"'), false);
+  for (const d of [data([epic, story], epic.key), data([{ ...epic, path: null }, story], epic.key), data([story])]) {
+    const heading = render(d).split('<h1')[1].split('</h1>')[0];
+    assert.ok(heading.includes('<span class="sb-bp-title">'));
+    assert.equal(heading.includes('data-bp-peek'), false);
+  }
 });
 
 test('empty, loading and unknown-scope states', () => {
@@ -147,7 +149,7 @@ test('empty, loading and unknown-scope states', () => {
   assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id', view: 'board' }).includes('Reading specs…'));
   assert.ok(render(data([])).includes('No specs found'));
   assert.ok(render(data([epic], epic.key)).includes('No stories yet'), 'its own board has no cards');
-  assert.ok(render(data([story], 'gone.md')).includes('<span>All specs</span>'));
+  assert.ok(render(data([story], 'gone.md')).includes('<span class="sb-bp-title">All specs</span>'));
 });
 
 test('board: an epic is one card in the column of its own status, and its stories open inside it', () => {
@@ -309,8 +311,8 @@ test('nothing on the page opens the full page: titles, IDs and links show the sh
   const list = render({ ...d, view: 'list' });
   assert.match(list, /class="sb-bp-ref" data-bp-peek="b\.md"/);
   assert.match(list, /class="sb-bp-name" data-bp-peek="a\.md"/);
-  // The title of a parent shows its spec, and so does its ID on its card. The header has the ID in the breadcrumb.
-  assert.match(list, /class="sb-bp-title" data-bp-peek="loans\/epic\.md"[^>]*>Book loans</);
+  // The ID of a parent on its card shows its spec. The header has the ID in the breadcrumb, and its title is text.
+  assert.match(list, /class="sb-bp-title">Book loans</);
   assert.match(render({ ...d, scope: ALL_SPECS }), /class="sb-bp-id" data-bp-peek="loans\/epic\.md"/);
   for (const html of [list, render(d), render({ ...d, scope: ALL_SPECS })]) assert.equal(html.includes('data-bp-open'), false);
   const deleted = render({ ...d, changes: new Map([['b.md', { kind: 'deleted' as const, updating: false }]]) });
@@ -335,7 +337,8 @@ test('controller: middle-click and Ctrl+click open a new tab, and a plain click 
   const press = (type: string, attrs: Record<string, string>, more: object) => {
     let prevented = false;
     const el = { getAttribute: (n: string) => attrs[n] ?? null, closest: () => null, matches: () => false };
-    dom.listeners.get(type)!({ target: { closest: () => el }, preventDefault: () => { prevented = true; }, ...more });
+    const closest = (selector: string) => (selector === '[data-bp-tab]' && !attrs['data-bp-tab'] ? null : el);
+    dom.listeners.get(type)!({ target: { closest }, preventDefault: () => { prevented = true; }, ...more });
     return prevented;
   };
   press('click', { 'data-bp-peek': 's1.md' }, { button: 0 });
@@ -346,7 +349,7 @@ test('controller: middle-click and Ctrl+click open a new tab, and a plain click 
   press('auxclick', { 'data-bp-peek': 's1.md' }, { button: 2 });
   press('auxclick', { 'data-bp-peek': inside.key }, { button: 1 });
   press('auxclick', { 'data-bp-peek': 'not-in-the-model.md' }, { button: 1 });
-  assert.equal(press('mousedown', { 'data-bp-view': '' }, { button: 1 }), false);
+  assert.equal(press('mousedown', { 'data-bp-tab': 'list' }, { button: 1 }), false, 'a host without tabs for a view keeps the middle button');
   assert.deepEqual(calls, ['sheet s1.md', 'new file s1.md', `new scope ${epic.key}`, 'new file s1.md', 'new file all.md#pick-a-date']);
   page.destroy();
   assert.equal(dom.listeners.size, 0);
@@ -398,11 +401,13 @@ test('controller: search, open, more, sort, scope change', () => {
   dom.click({ 'data-bp-toggle': `items ${epic.key}` });
   assert.equal(inside(), 0);
 
-  dom.click({ 'data-bp-view': 'list' });
-  dom.click({ 'data-bp-view': 'list' });
+  // A tab only tells the host: the host draws the page again. The open tab does nothing.
+  dom.click({ 'data-bp-tab': 'list' });
   assert.equal(calls.at(-1), 'view list');
-  assert.equal(calls.filter((call) => call.startsWith('view')).length, 1);
   page.update({ ...all, sort: 'title', view: 'list' });
+  dom.click({ 'data-bp-tab': 'list' });
+  assert.equal(calls.filter((call) => call.startsWith('view')).length, 1);
+  dom.type('input', 'query', 'x');
   dom.type('input', 'query', '');
   const rows = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<tr');
   assert.equal(rows(), 2, 'the header and one closed epic');
@@ -449,19 +454,18 @@ test('items inside a file: the heading opens, only the top item shows a change, 
   assert.deepEqual(calls, [['b.md', 'story-11'], ['b.md', null]]);
 });
 
-test('the header shows the summary, metadata, visuals and priority of a parent', () => {
+test('the header shows the summary, visuals, status and priority of a parent, without fields or buttons to read it', () => {
   const d = data([{ ...epic, priority: 'High' }, item('a.md', { parent: epic.key })], epic.key);
-  const html = render({ ...d, about: { summary: 'Rooms <b>fast</b>', facts: [{ name: 'Owner', value: '<i>Ann' }] }, visuals: new Map([[epic.key, [{ name: 'Flow', line: 1, path: null, shown: true, source: '' }]]]) });
-  assert.ok(html.includes('<p class="sb-bp-summary">Rooms &lt;b&gt;fast&lt;/b&gt;</p>'));
-  assert.ok(html.includes(`class="sb-bp-read" data-bp-peek="${epic.key}"`));
-  assert.ok(html.includes('<dt>Owner:</dt><dd>&lt;i&gt;Ann</dd>'));
-  assert.equal(count(html, `data-bp-visuals="${epic.key}"`), 1, 'the visuals are only in the box');
-  assert.ok(html.split('</header>')[0].includes('High</span>'));
-  assert.ok(html.includes('<span class="spec-frontmatter-status" data-status="waiting">To Do</span>'), 'the status is the pill of the metadata');
-  const bare = render({ ...d, about: { summary: '', facts: [] } });
-  assert.ok(bare.includes('sb-bp-read') && !bare.includes('sb-bp-summary'), 'text without a summary has only the link');
-  assert.equal(render(d).includes('sb-bp-about'), false);
-  assert.equal(render({ ...d, scope: ALL_SPECS, about: { summary: 'x', facts: [] } }).includes('sb-bp-about'), false);
+  const visuals = new Map([[epic.key, [{ name: 'Flow', line: 1, path: null, shown: true, source: '' }]]]);
+  const head = render({ ...d, about: { summary: 'Rooms <b>fast</b>' }, visuals }).split('</header>')[0];
+  assert.ok(head.includes('<p class="sb-bp-summary">Rooms &lt;b&gt;fast&lt;/b&gt;</p>'));
+  assert.equal(count(head, `data-bp-visuals="${epic.key}"`), 1);
+  assert.ok(head.includes('High</span>'));
+  assert.ok(head.includes('<span class="spec-frontmatter-status" data-status="waiting">To Do</span>'), 'the status is the pill of the metadata');
+  for (const gone of ['sb-bp-read', 'View full spec', '<dl', 'Edit']) assert.equal(head.includes(gone), false, gone);
+  assert.equal(render({ ...d, about: { summary: '' } }).includes('sb-bp-about'), false, 'nothing to say, no box');
+  assert.ok(render({ ...d, visuals }).includes('sb-bp-about'), 'visuals alone keep the box');
+  assert.equal(render({ ...d, scope: ALL_SPECS, about: { summary: 'x' } }).includes('sb-bp-about'), false);
 });
 
 test('the buttons of a card are on the line of a problem, below a stage, or else on the ID line', () => {
@@ -523,15 +527,13 @@ test('one search finds epics, features and stories, also with words from both', 
   assert.equal(count(render(d), 'type="search"'), 1);
 });
 
-test('the header has the ID in the breadcrumb, and the files are in the box', () => {
+test('the header has the ID in the breadcrumb, and the files are in the Files tab', () => {
   const d = { ...data([epic, item('a.md', { parent: epic.key })], epic.key), files: new Map([[epic.key, { folder: 'loans', files: ['loans/api.md'] }]]) };
-  const about = { summary: 'Rooms', facts: [] };
-  const box = render({ ...d, about }, { expanded: [`files ${epic.key}`] }).split('sb-bp-about')[1].split('</header>')[0];
-  assert.ok(box.includes('aria-expanded="true"') && box.includes('data-bp-file="loans/api.md"'));
-  assert.equal(count(render({ ...d, about }), 'sb-bp-files-toggle'), 1);
-  assert.equal(count(render(d), 'sb-bp-files-toggle'), 1, 'without a box, the button stays in the header');
-  assert.match(render(d), /class="sb-bp-crumb is-current"[^>]*>EP-1</);
-  assert.doesNotMatch(render(d).split('<h1')[1].split('</h1>')[0], /EP-1</);
+  const head = render(d).split('</header>')[0];
+  assert.equal(head.includes('sb-bp-files-toggle') || head.includes('data-bp-file'), false);
+  assert.ok(render({ ...d, view: 'files' }).includes('data-bp-file="loans/api.md"'));
+  assert.match(head, /class="sb-bp-crumb is-current"[^>]*>EP-1</);
+  assert.doesNotMatch(head.split('<h1')[1].split('</h1>')[0], /EP-1</);
 });
 
 test('a card, a row and the title copy the path of their file, and a folder copies its own path', () => {
@@ -546,7 +548,7 @@ test('a card, a row and the title copy the path of their file, and a folder copi
 
 test('the path before the title leads back to all specs, and all specs has none', () => {
   const d = data([epic, item('a.md', { parent: epic.key })], epic.key);
-  assert.match(render(d), /sb-bp-trail"><nav aria-label="Path">.*data-bp-scope=":all" title="All specs">All specs<\/button>.*<\/nav><h1/s);
+  assert.match(render(d), /sb-bp-trail"><nav aria-label="Path">.*data-bp-scope=":all" title="All specs">.*?All specs<\/button>.*<\/nav><h1/s);
   assert.equal(render({ ...d, scope: ALL_SPECS }).includes('sb-bp-crumb'), false);
 });
 
@@ -599,8 +601,9 @@ test('a parent that is a folder shows all its files too, and a click shows the f
   const key = `files ${epic.key}`;
   assert.equal(count(render(d), 'data-bp-file='), 0);
   assert.equal(count(render(d, { expanded: [key] }), 'data-bp-file='), 12);
-  // The board of the parent itself has the files at the top.
-  assert.equal(count(render({ ...d, scope: epic.key }, { expanded: [key] }), 'data-bp-file='), 12);
+  // The page of the parent itself has them in its Files tab, not on the board.
+  assert.equal(count(render({ ...d, scope: epic.key }, { expanded: [key] }), 'data-bp-file='), 0);
+  assert.equal(count(render({ ...d, scope: epic.key, view: 'files' }), 'data-bp-file='), 12);
 
   const list: BoardPageData = { ...d, view: 'list' };
   assert.equal(count(render(list, { expanded: [epic.key] }), 'sb-bp-file-row'), 12);
@@ -616,5 +619,67 @@ test('a parent that is a folder shows all its files too, and a click shows the f
   assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, 'data-bp-file='), 12);
   dom.click({ 'data-bp-file': 'e/f1.md' });
   assert.deepEqual(calls, ['preview e/f1.md']);
+  page.destroy();
+});
+
+const tabsOf = (html: string): string[] => [...html.matchAll(/data-bp-tab="(\w+)" aria-selected="(\w+)"/g)].map((m) => (m[2] === 'true' ? `[${m[1]}]` : m[1]));
+
+test('tabs: a spec page adds Spec with the level icon and its change mark, and a group has only Board and List', () => {
+  const d = data([epic, item('a.md', { parent: epic.key })], epic.key);
+  assert.deepEqual(tabsOf(render(d)), ['[board]', 'list'], 'no file page');
+  const page: BoardPageData = { ...d, page: { tabs: true }, view: 'spec', changes: new Map([[epic.key, { kind: 'changed', updating: false }]]) };
+  const html = render(page);
+  assert.deepEqual(tabsOf(html), ['board', 'list', '[spec]']);
+  const spec = html.split('data-bp-tab="spec"')[1].split('</button>')[0];
+  assert.ok(spec.includes('data-spec-tone="epic"') && spec.includes('title="Updated"'));
+  assert.equal(html.split('<div class="sb-bp-results">')[1].replace(/<\/div>/g, ''), '', 'the file shows below, not the board');
+  assert.deepEqual(tabsOf(render({ ...data([epic, item('a.md', { parent: epic.key })]) })), ['[board]', 'list']);
+});
+
+test('tabs: a story has none without files, and Spec and Files with them', () => {
+  const story: BoardPageData = { ...data([item('s/s.md')], 's/s.md'), page: { tabs: false }, view: 'spec' };
+  assert.equal(render(story).includes('role="tablist"'), false);
+  assert.equal(render(story).includes('sb-bp-tabrow'), false);
+  const files = new Map([['s/s.md', { folder: 's', files: ['s/plan.md', 's/<b>.md'] }]]);
+  const html = render({ ...story, files });
+  assert.deepEqual(tabsOf(html), ['[spec]', 'files']);
+  assert.ok(html.includes('Files <span class="sb-bp-count">2</span>'));
+  const open = render({ ...story, files, view: 'files' });
+  assert.ok(open.includes('data-bp-file="s/plan.md"'));
+  assert.equal(open.includes('<b>.md'), false, 'file names are escaped');
+});
+
+test('Files tab: only with files, and an open tab stays after the last file is gone', () => {
+  const d = data([epic, item('a.md', { parent: epic.key })], epic.key);
+  assert.equal(render(d).includes('data-bp-tab="files"'), false);
+  const gone = render({ ...d, view: 'files', files: new Map() });
+  assert.deepEqual(tabsOf(gone), ['board', 'list', '[files]']);
+  assert.ok(gone.includes('No files'));
+});
+
+test('search and board options are on the tab row of Board and List only', () => {
+  const d = { ...data([epic, item('a.md', { parent: epic.key })], epic.key), page: { tabs: true }, files: new Map([[epic.key, { folder: 'l', files: ['l/x.md'] }]]) };
+  for (const view of ['board', 'list', 'spec', 'files'] as const) {
+    const html = render({ ...d, view });
+    const tools = view === 'board' || view === 'list';
+    assert.equal(html.includes('type="search"'), tools, view);
+    assert.equal(html.includes('data-bp-options'), tools, view);
+  }
+});
+
+test('controller: Ctrl+click and middle-click on a tab open it in a new tab and keep this one', () => {
+  const dom = fakeContainer();
+  const calls: string[] = [];
+  const page = createBoardPage(dom.element as unknown as HTMLElement, { ...data([epic, item('a.md', { parent: epic.key })], epic.key), page: { tabs: true } }, {
+    previewFile() {}, openVisuals() {}, openScope() {}, onSortChange() {},
+    onViewChange: (view) => calls.push(`view ${view}`),
+    openTabInNewTab: (view) => calls.push(`new ${view}`),
+  }, {});
+  const tab = { getAttribute: (n: string) => (n === 'data-bp-tab' ? 'spec' : null), closest: () => null, matches: () => false };
+  const press = (type: string, more: object) => dom.listeners.get(type)!({ target: { closest: () => tab }, preventDefault() {}, ...more });
+  press('click', { button: 0, ctrlKey: true });
+  press('auxclick', { button: 1 });
+  press('click', { button: 0 });
+  assert.deepEqual(calls, ['new spec', 'new spec', 'view spec']);
   page.destroy();
 });

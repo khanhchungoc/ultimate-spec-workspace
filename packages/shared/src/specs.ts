@@ -84,3 +84,13 @@ export type SpecSort = (typeof SPEC_SORTS)[number];
 
 export const SPEC_VIEWS = ['board', 'list'] as const;
 export type SpecView = (typeof SPEC_VIEWS)[number];
+
+/** A tab of the page of a spec. `auto` is the tab that a new open shows. */
+export const SPEC_PAGE_VIEWS = ['auto', 'board', 'list', 'spec', 'files'] as const;
+export type SpecPageView = (typeof SPEC_PAGE_VIEWS)[number];
+/** A spec page to go back to. `headingSlug` names its item. */
+export interface SpecPageSpot {
+  path: string;
+  headingSlug?: string | null;
+  view?: SpecPageView;
+}

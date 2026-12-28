@@ -1,4 +1,4 @@
-/* Unified in-page spec header (full spec tabs and bottom-sheet previews). */
+/* Read-only spec header of bottom-sheet previews, and of a file that only holds specs. */
 
 .sb-spec-hdr {
   display: flex;
@@ -22,8 +22,29 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   color: var(--sb-muted);
+}
+
+/* "All specs" in the path of a board or a spec page: a large target to go back. The negative margin keeps its text in line. */
+:is(.sb-bp, .sb-spec-hdr) button[class*="-crumb"].is-root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 32px;
+  margin-left: calc(-1 * var(--space-8));
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-md);
+}
+
+:is(.sb-bp, .sb-spec-hdr) button[class*="-crumb"].is-root:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+  text-decoration: none;
+}
+
+@media (pointer: coarse) {
+  :is(.sb-bp, .sb-spec-hdr) button[class*="-crumb"].is-root { min-height: 44px; }
 }
 
 .sb-spec-hdr-path li {
@@ -82,11 +103,6 @@ button.sb-spec-hdr-crumb:hover {
   color: var(--sb-h1);
 }
 
-.sb-spec-hdr-level {
-  display: inline-flex;
-  flex: none;
-}
-
 .sb-spec-hdr-sub {
   display: flex;
   flex-wrap: wrap;
@@ -113,10 +129,6 @@ button.sb-spec-hdr-crumb:hover {
   padding-top: var(--space-4);
 }
 
-.sb-spec-hdr-meta[hidden] {
-  display: none;
-}
-
 .sb-spec-hdr .spec-frontmatter-grid.sb-spec-hdr-grid {
   grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: var(--space-6) var(--space-12);
@@ -134,103 +146,14 @@ button.sb-spec-hdr-crumb:hover {
   color: var(--sb-muted);
 }
 
-.sb-spec-hdr-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
-.sb-spec-hdr-edit {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  height: 24px;
-  padding: 0 var(--space-6);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--sb-muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-/* The text of the first button starts under the key column, not after the button padding. */
-.sb-spec-hdr-actions {
-  margin-inline-start: calc(-1 * var(--space-6));
-}
-
-/* The visuals and files buttons stand before Edit. Their look is that of the board. */
-.sb-spec-hdr-extras {
-  display: contents;
-}
-
-.sb-spec-hdr-files {
-  width: 100%;
-}
-
-.sb-spec-hdr-files:empty {
-  display: none;
-}
-
-.sb-spec-hdr .sb-spec-hdr-files :is(ul, li) {
-  margin: 0;
-  list-style: none;
-}
-
-.sb-spec-hdr .sb-spec-hdr-files .sb-bp-files {
-  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
-  column-gap: var(--space-20);
-  padding-inline: 0;
-}
-
-/* Edit shows on hover or keyboard focus. Touch screens and Done always show it. */
-@media (hover: hover) {
-  .sb-spec-hdr:not(:hover) .sb-spec-hdr-edit[aria-expanded='false']:not(:focus-visible) {
-    opacity: 0;
-  }
-}
-
-.sb-spec-hdr-edit:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
-:is(button.sb-spec-hdr-crumb, .sb-spec-hdr-edit):focus-visible {
+button.sb-spec-hdr-crumb:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: 1px;
   border-radius: var(--radius-sm);
 }
 
-.sb-spec-hdr-details {
-  width: 100%;
-  padding-top: var(--space-8);
-  border-top: 1px solid var(--sb-border);
-}
-
-.sb-spec-hdr-details[hidden] {
-  display: none;
-}
-
-.sb-spec-hdr-details-wrap {
-  position: relative;
-}
-
-.sb-spec-hdr-details-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--space-4);
-}
-
-.sb-spec-hdr-details-wrap > .sb-jira-panel-body {
-  padding: 0;
-}
-
 @media (pointer: coarse) {
-  :is(button.sb-spec-hdr-crumb, .sb-spec-hdr-edit) {
+  button.sb-spec-hdr-crumb {
     min-height: 44px;
     min-width: 44px;
   }

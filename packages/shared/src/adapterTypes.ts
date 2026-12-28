@@ -1,4 +1,5 @@
 /** The data that a host and the page exchange. `StorageAdapter` in ui-core says how. */
+import type { SpecPageSpot, SpecPageView } from './specs.ts';
 import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { SpecFolderSetup, SpecSort, SpecView, StatusSetup } from './specs.ts';
@@ -281,6 +282,10 @@ export interface BootstrapData {
   initialReviewedCopy?: string | null;
   /** Board that Back opens, if this tab took the place of the tab with the board. */
   backBoard?: string;
+  /** The spec page that Back opens, if this tab took the place of its tab. */
+  backPage?: SpecPageSpot;
+  /** The tab of the spec page that this tab was opened for. */
+  initialView?: SpecPageView;
   canSendToChat?: boolean;
 }
 

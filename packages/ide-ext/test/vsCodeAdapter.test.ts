@@ -88,7 +88,17 @@ test('openFile sends the heading and the board', async () => {
   const page = open({ openFile: undefined });
   await page.adapter.openFile('a.md', { headingSlug: 'goals', line: 7, boardScope: ':all' });
   const { id, ...sent } = page.posted[0];
-  assert.deepEqual(sent, { type: 'openFile', relativePath: 'a.md', headingSlug: 'goals', boardScope: ':all' });
+  assert.deepEqual(sent, { type: 'openFile', relativePath: 'a.md', headingSlug: 'goals', boardScope: ':all', view: undefined, from: undefined });
+});
+
+test('the tab of a spec page goes to the host, for this tab and for a new one', async () => {
+  const page = open({ openFile: undefined, openInNewTab: undefined });
+  const from = { path: 'e.md', headingSlug: null, view: 'board' as const };
+  await page.adapter.openFile('a.md', { view: 'spec', from });
+  await page.adapter.openInNewTab!('a.md', null, undefined, 'files');
+  const [first] = page.ofType('openFile');
+  assert.deepEqual([first.view, first.from], ['spec', from]);
+  assert.equal(page.ofType('openInNewTab')[0].view, 'files');
 });
 
 test('getBootstrap asks again after 1, 2, 4 and 8 seconds, then stops', async () => {
