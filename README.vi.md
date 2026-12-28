@@ -51,6 +51,8 @@ Tệp Markdown tự động mở tại đây. Để xem văn bản thô, chọn 
 
 Nếu Spec Explorer không hiển thị được tệp đang mở, chẳng hạn mã nguồn, hai nút cuối sẽ mở trang **Home**.
 
+Liên kết đến một dòng trong tệp Markdown, ví dụ `spec.md#L70` trong khung chat AI, sẽ mở tại đây đúng dòng đó. Muốn giữ trình soạn thảo văn bản, hãy tắt thiết lập VS Code `baSpecBrowser.openLineLinksInViewer`.
+
 ## Tìm bất kỳ đặc tả nào trong vài giây
 
 ![Gõ một từ rồi nhấn Enter để mở trang kết quả đầy đủ; nhấn vào một kết quả để mở đặc tả đúng vị trí đó](docs/media/readme/02-search.gif)
