@@ -1,4 +1,4 @@
-/** Above the board: the picked folder, and the linked folders that lead outside the workspace with the folders to add. */
+/** Above the board: the linked folders that lead outside the workspace, with the folders to add. */
 import { groupOutsideLinks, type OutsideGroup, type OutsideLink } from '../specLinks.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { iconSvg } from './icons.ts';
@@ -52,22 +52,6 @@ function noticeHtml(groups: readonly OutsideGroup[], multiRoot: boolean, all: bo
     `<p>To hide this message for a folder: Ignore the link in <button type="button" class="sb-bp-outside-link" data-sb-folders>Spec folders</button>.</p>` +
     // With more folders, the paths get the folder name in front, so the saved choices no longer match.
     (multiRoot ? '' : '<p>After you add a folder, set your Spec folders choices again.</p>');
-}
-
-/** Which folder the board shows (`root`, if one is picked), and the way back to all specs. */
-export function renderFolderBar(host: HTMLElement, root: string | undefined, showAll: () => void): void {
-  host.querySelector('.sb-bp-folder')?.remove();
-  if (!root) return;
-  const bar = host.ownerDocument.createElement('div');
-  bar.className = 'sb-bp-folder';
-  bar.innerHTML = `${iconSvg('folder', 14)}<span></span><button type="button" class="sb-btn sb-btn-compact">Show all specs</button>`;
-  const label = bar.querySelector('span');
-  if (label) label.textContent = `Folder: ${root}`;
-  bar.querySelector('button')?.addEventListener('click', () => {
-    showAll();
-    bar.remove();
-  });
-  host.prepend?.(bar);
 }
 
 export function createOutsideNotice(deps: OutsideNoticeDeps): OutsideNotice {
@@ -145,11 +129,7 @@ export function createOutsideNotice(deps: OutsideNoticeDeps): OutsideNotice {
         if (button) (el.querySelector<HTMLElement>(`[${button}="${value}"]`) ?? el.querySelector('button'))?.focus({ preventScroll: true });
       }
       // The same element goes back, so that "Show all" and the focus stay after the board is drawn again.
-      if (el.parentElement !== docEl) {
-        const bar = docEl.querySelector('.sb-bp-folder');
-        if (bar) bar.after(el);
-        else docEl.prepend(el);
-      }
+      if (el.parentElement !== docEl) docEl.prepend(el);
       if (hadFocus && focused!.isConnected && docEl.ownerDocument.activeElement !== focused) (focused as HTMLElement).focus({ preventScroll: true });
     },
   };

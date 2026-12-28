@@ -17,7 +17,7 @@ import { isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg } from './icons.ts';
 import type { createLinkActionController } from './linkPreview.ts';
-import { createOutsideNotice, renderFolderBar } from './outsideLinksNotice.ts';
+import { createOutsideNotice } from './outsideLinksNotice.ts';
 import { showSpecColumns } from './specColumns.ts';
 import { createSpecConfigFile, createSpecPins, createTeamSetupSync } from './specConfigFile.ts';
 import { labelSpecRefs } from './specHeaderExtras.ts';
@@ -376,7 +376,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   function mountPage(container: HTMLElement, view: SpecTab) {
-    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), pinning: pins.canEdit(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
+    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), pinning: pins.canEdit(), folder: session.settings.specFolders?.roots?.[0], visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
     if (activeBoardPage && pageContainer !== container) destroyBoardPage();
     if (activeBoardPage) {
       activeBoardPage.update(data);
@@ -393,6 +393,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
             deps.fileBrowser.markSeen(path);
           },
           openScope: openBoardView,
+          showAllFolders: () => pickSpecFolder(''),
           togglePin: (key) => void pins.toggle(key),
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
           openScopeInNewTab: openBoardInNewTab,
@@ -424,14 +425,9 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
         scroller
       );
     }
-    // The page of a spec has the same lines above its header as the board. A story has no board, so it has none.
+    // The page of a spec has the same notice above its header as the board. A story has no board, so it has none.
     const above = itemPage?.tabs ? container.parentElement : null;
-    if (above) showSpecsNotices(container.ownerDocument.activeElement, above);
-  }
-
-  function showSpecsNotices(focused: Element | null | undefined, host: HTMLElement = docEl) {
-    renderFolderBar(host, session.settings.specFolders?.roots?.[0], () => pickSpecFolder(''));
-    showOutsideNotice(focused, host);
+    if (above) showOutsideNotice(container.ownerDocument.activeElement, above);
   }
 
   function renderBoardView() {
@@ -440,7 +436,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     const focused = docEl.ownerDocument?.activeElement;
     clearPage();
     mountPage(docEl, filesScope === boardScope ? 'files' : session.settings.specView ?? 'board');
-    showSpecsNotices(focused);
+    showOutsideNotice(focused, docEl);
     scheduleStickyUpdate();
   }
 
