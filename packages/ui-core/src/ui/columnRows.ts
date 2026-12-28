@@ -63,14 +63,14 @@ export function errorHtml(dir: string): string {
   return `<div class="sb-colb-empty" role="alert">Could not read this folder.<br><button type="button" class="sb-btn" data-colb-retry="${escapeHtml(dir)}">Retry</button></div>`;
 }
 
-/** `dir` is the folder of a file column, and null for the headings column. */
-export function columnHtml(key: string, dir: string | null, label: string, width: number, body: string): string {
+/** `dir` is the folder of a file column, and null for the headings or details column. `group`: it has no rows. */
+export function columnHtml(key: string, dir: string | null, label: string, width: number, body: string, role = 'listbox'): string {
   const tree = dir === null ? '' : dir ? ' sb-tree-children' : ' sb-tree-inner';
   const cls = `sb-colb-col sb-has-overlay-scrollbar${tree}`;
   const data = dir === null ? '' : ` data-dir-children="${escapeHtml(dir)}"`;
   return (
     `<div class="sb-colb-wrap" data-colb-key="${escapeHtml(key)}" style="--sb-colb-width:${width}px">` +
-    `<div class="${cls}" role="listbox" tabindex="-1" aria-label="${escapeHtml(label)}"${data}>${body}</div>` +
+    `<div class="${cls}" role="${role}" tabindex="-1" aria-label="${escapeHtml(label)}"${data}>${body}</div>` +
     `<div class="sb-colb-resize" role="separator" aria-orientation="vertical" title="Drag to resize. Double-click to fit the names."></div></div>`
   );
 }

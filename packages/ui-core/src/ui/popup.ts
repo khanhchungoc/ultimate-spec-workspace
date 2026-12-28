@@ -81,17 +81,29 @@ export function watchPopup(opts: PopupOptions): () => void {
     moveMenuFocus(e, items, opts.current ? opts.current(items) : items.indexOf(doc.activeElement as HTMLElement));
   };
   const onBlur = (): void => close(false);
+  // A press in a preview frame sends no event here: the window only loses the focus to the frame. Another
+  // window or tab leaves the focus where it was, and the browser does not let a sandboxed page take it by
+  // script before the user has pressed in that page.
+  let frameCheck: ReturnType<typeof setTimeout> | undefined;
+  const onFrameBlur = (): void => {
+    frameCheck = setTimeout(() => {
+      const frame = doc.activeElement;
+      if (frame?.tagName === 'IFRAME') onLeave({ target: frame } as unknown as Event);
+    });
+  };
 
   doc.addEventListener('pointerdown', onLeave, true);
   doc.addEventListener('keydown', onKeyDown);
   if (opts.closeOnLeave) {
     doc.addEventListener('focusin', onLeave);
     win?.addEventListener('blur', onBlur);
-  }
+  } else win?.addEventListener?.('blur', onFrameBlur);
   return () => {
     doc.removeEventListener('pointerdown', onLeave, true);
     doc.removeEventListener('keydown', onKeyDown);
     doc.removeEventListener('focusin', onLeave);
     win?.removeEventListener('blur', onBlur);
+    win?.removeEventListener?.('blur', onFrameBlur);
+    clearTimeout(frameCheck);
   };
 }

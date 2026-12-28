@@ -55,9 +55,10 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
   let treeRead = false;
   /** How many folders lead to the crumb that opened it. -1: opened another way. */
   let crumb = -1;
-  /** The open file that the pane shows, and its text then. */
+  /** The open file that the pane shows, and its text and saved text then. */
   let followed = '';
   let followedText = '';
+  let followedSaved = '';
 
   function place(): void {
     if (!browser || !stop) return;
@@ -155,7 +156,11 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
     const path = session.activePath;
     if (!path || isSpecialView(path)) return;
     if (path !== followed) browser.showFile(path);
-    else if (session.currentText !== followedText) browser.reloadHeadings(path);
+    else {
+      if (session.currentText !== followedText) browser.reloadHeadings(path);
+      if (session.savedText !== followedSaved) browser.reloadDetails();
+    }
+    followedSaved = session.savedText;
     followed = path;
     followedText = session.currentText;
   }

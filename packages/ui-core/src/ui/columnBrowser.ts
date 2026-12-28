@@ -5,6 +5,7 @@
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { SearchHeading } from '../search.ts';
+import { createColumnDetails, type FileDetails } from './columnDetails.ts';
 import { attachColumnDrag, columnDropAt } from './columnDrag.ts';
 import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex } from './columnModel.ts';
 import { columnHtml, emptyHtml, errorHtml, columnFileRowHtml, headingRowHtml, hiddenToggleHtml, loadingHtml } from './columnRows.ts';
@@ -33,6 +34,10 @@ export interface ColumnBrowserHost {
   open(path: string, headingSlug: string | null): void | Promise<void>;
   openInNewTab?(path: string): void;
   headings(path: string): Promise<SearchHeading[]>;
+  /** Shown in place of the headings for a file that has none. */
+  details(path: string): Promise<FileDetails>;
+  /** Calls `stale` when Git has news. Returns how to stop. */
+  onDetailsStale?(stale: () => void): (() => void) | undefined;
   /** Undefined: the list is read only. */
   files?: ColumnFileActions;
   /** The close button and Escape. Without it there is no close button. */
@@ -52,6 +57,8 @@ export interface ColumnBrowser {
   showFile(path: string): void;
   /** The open file has new text. */
   reloadHeadings(path: string): void;
+  /** The open file was saved, or read again from disk. */
+  reloadDetails(): void;
   /** A name is typed or a drag runs: the place must not change. */
   busy(): boolean;
   /** Draw again with the same place, selection, scroll and widths. `reread`: the files changed. */
@@ -89,6 +96,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   const back = el.querySelector<HTMLButtonElement>('.sb-colb-back')!;
   const view = el.querySelector<HTMLElement>('.sb-colb-view')!;
   const bars = attachColumnScrollbars(view, cols);
+  const details = createColumnDetails((path) => host.details(path), () => render());
+  const unwatchDetails = host.onDetailsStale?.(() => details.invalidate());
 
   let dir = '';
   let cursor = '';
@@ -154,6 +163,16 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     render();
   }
 
+  /** The last column shows the details of its file, not headings. */
+  function showsDetails(): boolean {
+    return Boolean(headingsOf) && (!isMarkdownFile(headingsOf) || (Array.isArray(headings) && headings.length === 0));
+  }
+
+  /** The one-column view stays on the list: details never take its place. */
+  function lastColumn(): boolean {
+    return Boolean(headingsOf) && !(narrow && showsDetails());
+  }
+
   // ---- drawing ----------------------------------------------------------------
 
   const rowsIn = (column: Element): HTMLElement[] => Array.from(column.querySelectorAll<HTMLElement>('.sb-colb-row'));
@@ -192,13 +211,26 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     if (headings === 'error') body = emptyHtml('Could not read this file.');
     else if (Array.isArray(headings)) {
       const top = Math.min(...headings.map((h) => h.depth));
-      body = headings.map((h, i) => headingRowHtml(h, top, i === 0, true)).join('') || emptyHtml('No headings');
+      body = headings.map((h, i) => headingRowHtml(h, top, i === 0, true)).join('');
     }
     return columnHtml(HEADINGS_KEY, null, `Headings of ${baseName(headingsOf)}`, widths.get(HEADINGS_KEY) ?? fitted.get(HEADINGS_KEY + headingsOf) ?? WIDTH, body);
   }
 
+  function detailsColumn(): string {
+    // Nothing to fit: the text wraps in the usual width.
+    fitted.delete(HEADINGS_KEY + headingsOf);
+    return columnHtml(HEADINGS_KEY, null, `Details of ${baseName(headingsOf)}`, widths.get(HEADINGS_KEY) ?? WIDTH, details.html(headingsOf), 'group');
+  }
+
+  function fileColumns(dirs: string[]): string {
+    const last = lastColumn();
+    if (!last || !showsDetails()) details.forget();
+    const shown = narrow ? (last ? [] : dirs.slice(-1)) : dirs;
+    return shown.map(fileColumn).join('') + (last ? (showsDetails() ? detailsColumn() : headingColumn()) : '');
+  }
+
   function renderBack(): void {
-    const shown = headingsOf ? dir : dir ? parentDir(dir) : null;
+    const shown = lastColumn() ? dir : dir ? parentDir(dir) : null;
     back.hidden = !narrow || shown === null;
     if (back.hidden) return;
     back.innerHTML = `${iconSvg('arrow-left', 14)}<span class="sb-truncate">${escapeHtml(shown ? baseName(shown) : host.rootName())}</span>`;
@@ -220,9 +252,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
 
     narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
     el.classList.toggle('is-narrow', narrow);
-    const dirs = columnDirs(dir);
-    const shown = narrow ? (headingsOf ? [] : dirs.slice(-1)) : dirs;
-    cols.innerHTML = shown.map(fileColumn).join('') + (headingsOf ? headingColumn() : '');
+    cols.innerHTML = fileColumns(columnDirs(dir));
     title.textContent = dir ? baseName(dir) : host.rootName();
     title.title = dir || host.rootName();
     renderBack();
@@ -374,23 +404,31 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   /** The file opens behind the columns, and a Markdown file shows its headings in the last column. */
   function openHere(path: string): void {
     if (isMarkdownFile(path)) showHeadings(path, 'row');
-    else select(path);
+    else {
+      select(path);
+      showLast(path);
+    }
     void Promise.resolve(host.open(path, null)).then(() => {
       // Unsaved text of the file is known only now.
-      if (headingsOf === path) void loadHeadings(path);
+      if (headingsOf === path && isMarkdownFile(path)) void loadHeadings(path);
       else render();
     });
   }
 
-  /** `focus`: the row of the file, or the first heading, or the focus stays where it is. */
-  function showHeadings(path: string, focus: 'row' | 'heading' | 'none'): void {
+  /** The file selected, with its last column: the details, or the headings once they are read. */
+  function showLast(path: string): void {
     cursor = path;
     dir = parentDir(path);
     headingsOf = path;
     headings = 'loading';
     render();
-    if (focus !== 'none') focusCursor();
     reveal();
+  }
+
+  /** `focus`: the row of the file, or the first heading, or the focus stays where it is. */
+  function showHeadings(path: string, focus: 'row' | 'heading' | 'none'): void {
+    showLast(path);
+    if (focus !== 'none') focusCursor();
     void loadHeadings(path).then(() => {
       if (headingsOf !== path) return;
       if (focus === 'heading') cols.querySelector<HTMLElement>('.sb-colb-heading')?.focus({ preventScroll: true });
@@ -399,10 +437,11 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   }
 
   function goBack(): void {
-    if (headingsOf) {
+    if (lastColumn()) {
       headingsOf = '';
       render();
     } else if (dir) {
+      headingsOf = '';
       cursor = dir;
       dir = parentDir(dir);
       render();
@@ -424,62 +463,71 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   }
 
   // ---- events -------------------------------------------------------------------
-
-  cols.addEventListener('click', (e) => {
-    const target = e.target as HTMLElement;
-    if (handleCopyLinkClick(e, doc, host.files?.fileOp)) return;
-    if (target.closest('input')) return;
-    const retry = target.closest<HTMLElement>('[data-colb-retry]');
-    if (retry) {
-      read.delete(retry.dataset.colbRetry!);
-      render();
-      return;
+  function bindEvents(): void {
+    cols.addEventListener('keydown', onKey);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !cols.contains(e.target as Node) && !(e.target as Element).closest('[role="menu"]')) onKey(e);
+    });
+    // The details have no menu of the folder: the browser's own stays, to copy their text.
+    cols.addEventListener('contextmenu', (e) => {
+      if ((e.target as Element).closest('[data-colb-details]')) e.stopPropagation();
+    }, true);
+    cols.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (handleCopyLinkClick(e, doc, host.files?.fileOp)) return;
+      if (target.closest('input')) return;
+      const retry = target.closest<HTMLElement>('[data-colb-retry]');
+      if (retry) {
+        read.delete(retry.dataset.colbRetry!);
+        render();
+        return;
+      }
+      const row = target.closest<HTMLElement>('.sb-colb-row');
+      if (row) activate(row, wantsNewTab(e));
+    });
+    cols.addEventListener('auxclick', (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-row[data-open-path]');
+      if (e.button !== 1 || !row) return;
+      e.preventDefault();
+      activate(row, true);
+    });
+    cols.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+    cols.addEventListener('scroll', () => {
+      if (atEnd()) revealing = false;
+    }, { passive: true });
+    for (const type of ['wheel', 'pointerdown', 'keydown']) {
+      view.addEventListener(type, () => (revealing = false), { passive: true, capture: true });
     }
-    const row = target.closest<HTMLElement>('.sb-colb-row');
-    if (row) activate(row, wantsNewTab(e));
-  });
-  cols.addEventListener('auxclick', (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-row[data-open-path]');
-    if (e.button !== 1 || !row) return;
-    e.preventDefault();
-    activate(row, true);
-  });
-  cols.addEventListener('mousedown', (e) => {
-    if (e.button === 1) e.preventDefault();
-  });
-  cols.addEventListener('scroll', () => {
-    if (atEnd()) revealing = false;
-  }, { passive: true });
-  for (const type of ['wheel', 'pointerdown', 'keydown']) {
-    view.addEventListener(type, () => (revealing = false), { passive: true, capture: true });
+    back.addEventListener('click', goBack);
+    el.querySelector('.sb-colb-close')?.addEventListener('click', () => host.close?.());
+    el.addEventListener('focusin', () => (hasFocus = true));
+    el.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && !el.contains(next)) hasFocus = false;
+    });
+    cols.addEventListener('pointerdown', (e) => {
+      const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
+      if (!handle || e.button !== 0) return;
+      e.preventDefault();
+      const wrap = handle.parentElement!;
+      const start = e.clientX - wrap.getBoundingClientRect().width;
+      const move = (ev: PointerEvent): void => setWidth(wrap, ev.clientX - start);
+      const stop = (): void => {
+        doc.removeEventListener('pointermove', move);
+        doc.removeEventListener('pointerup', stop);
+        doc.removeEventListener('pointercancel', stop);
+      };
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', stop);
+      doc.addEventListener('pointercancel', stop);
+    });
+    cols.addEventListener('dblclick', (e) => {
+      const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
+      if (handle) fitColumn(handle.parentElement!);
+    });
   }
-  back.addEventListener('click', goBack);
-  el.querySelector('.sb-colb-close')?.addEventListener('click', () => host.close?.());
-  el.addEventListener('focusin', () => (hasFocus = true));
-  el.addEventListener('focusout', (e) => {
-    const next = e.relatedTarget as Node | null;
-    if (next && !el.contains(next)) hasFocus = false;
-  });
-  cols.addEventListener('pointerdown', (e) => {
-    const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
-    if (!handle || e.button !== 0) return;
-    e.preventDefault();
-    const wrap = handle.parentElement!;
-    const start = e.clientX - wrap.getBoundingClientRect().width;
-    const move = (ev: PointerEvent): void => setWidth(wrap, ev.clientX - start);
-    const stop = (): void => {
-      doc.removeEventListener('pointermove', move);
-      doc.removeEventListener('pointerup', stop);
-      doc.removeEventListener('pointercancel', stop);
-    };
-    doc.addEventListener('pointermove', move);
-    doc.addEventListener('pointerup', stop);
-    doc.addEventListener('pointercancel', stop);
-  });
-  cols.addEventListener('dblclick', (e) => {
-    const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
-    if (handle) fitColumn(handle.parentElement!);
-  });
 
   function moveInColumn(row: HTMLElement, key: string): void {
     const column = row.closest('.sb-colb-col')!;
@@ -544,10 +592,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     e.preventDefault();
     e.stopImmediatePropagation();
   };
-  cols.addEventListener('keydown', onKey);
-  el.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !cols.contains(e.target as Node) && !(e.target as Element).closest('[role="menu"]')) onKey(e);
-  });
+  bindEvents();
 
   /** Where to go after the reload that follows a rename, a new file or a paste. */
   let nextPlace: { dir: string; cursor: string; headingsOf: string } | null = null;
@@ -644,10 +689,10 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     for (const folder of read.keys()) stale.add(folder);
   }
 
-  let observer: ResizeObserver | null = null;
-  if (typeof ResizeObserver === 'function') {
+  function observeWidth(): ResizeObserver | null {
+    if (typeof ResizeObserver !== 'function') return null;
     let width = 0;
-    observer = new ResizeObserver(() => {
+    const made = new ResizeObserver(() => {
       const was = width;
       width = el.clientWidth;
       const next = width > 0 && width < NARROW;
@@ -657,8 +702,10 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       else if (!manage?.isEditing()) fitNames(cols);
       if (lost) reveal();
     });
-    observer.observe(el);
+    made.observe(el);
+    return made;
   }
+  const observer = observeWidth();
 
   return {
     el,
@@ -673,24 +720,22 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     },
     showFile(path) {
       forgetFocus();
-      if (cursor === path && (headingsOf === path || !isMarkdownFile(path))) return;
+      if (cursor === path && headingsOf === path) return;
       narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
-      if (isMarkdownFile(path)) return showHeadings(path, 'none');
-      cursor = path;
-      dir = parentDir(path);
-      headingsOf = '';
-      render();
-      reveal();
+      if (isMarkdownFile(path)) showHeadings(path, 'none');
+      else showLast(path);
     },
     reloadHeadings(path) {
-      if (headingsOf === path) void loadHeadings(path);
+      if (headingsOf === path && isMarkdownFile(path)) void loadHeadings(path);
     },
+    reloadDetails: () => details.invalidate(),
     busy: () => drag.active() || Boolean(manage?.isEditing()),
     refresh(reread) {
       forgetFocus();
       if (reread) {
         invalidate();
-        if (headingsOf) void loadHeadings(headingsOf);
+        if (isMarkdownFile(headingsOf)) void loadHeadings(headingsOf);
+        details.invalidate();
       }
       render();
     },
@@ -700,6 +745,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       if (typedTimer) clearTimeout(typedTimer);
       if (revealTimer) clearTimeout(revealTimer);
       observer?.disconnect();
+      unwatchDetails?.();
+      details.forget();
       drag.destroy();
       manage?.destroy();
       bars.destroy();

@@ -67,12 +67,70 @@ test.describe('@web folder columns', () => {
     errors = [];
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => {
-      if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
+      // The browser says so when it stops a preview that takes the focus by script.
+      const blocked = /^Blocked autofocusing|focus-without-user-activation/.test(msg.text());
+      if (msg.type() === 'error' && !blocked) errors.push(msg.text());
     });
   });
 
   test.afterEach(() => {
     expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
+  });
+
+  test('a file without headings shows its details, and a press in the preview closes the columns', async ({ page }) => {
+    await openColumns(page, {
+      ...TREE,
+      'docs/page.html': '<!doctype html><html><body style="height:900px"><input autofocus><p id="out"></p>' +
+        '<script>document.querySelector("input").focus(); document.getElementById("out").textContent = "Prototype page";</script></body></html>\n',
+      'docs/plain.md': 'A note without a heading.\n',
+    });
+    for (const name of ['plain.md', 'page.html']) {
+      await row(page, `docs/${name}`).click();
+      const details = columns(page).getByRole('group', { name: `Details of ${name}` });
+      await expect(details).toContainText(/Modified.*\d{4}/s);
+      await expect(details).not.toContainText('Last updated by');
+      await expect(columns(page)).toBeVisible();
+    }
+    const preview = page.locator('#app .sb-doc iframe');
+    // The preview may nest frames, so look in every frame of the page.
+    await expect
+      .poll(async () => {
+        const texts = await Promise.all(page.frames().slice(1).map((f) => f.locator('#out').textContent({ timeout: 500 }).catch(() => null)));
+        return texts.find((text) => text !== null) ?? null;
+      })
+      .toBe('Prototype page');
+    const frame = (await preview.boundingBox())!;
+    const over = (await columns(page).boundingBox())!;
+    // The page has asked for the focus by script, and the columns are still there.
+    await expect(columns(page)).toBeVisible();
+    await page.mouse.move(frame.x + frame.width / 2, over.y + over.height + 40);
+    // A frame that has not drawn yet takes no press, so let the frames draw first.
+    for (const f of page.frames().slice(1)) await f.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.mouse.down();
+    await page.mouse.up();
+    // The press was in the frame, not on the page around it.
+    await expect(preview).toBeFocused();
+    await expect(columns(page)).toHaveCount(0);
+  });
+
+  test('one click on a folder of the path ends the typing and opens the columns', async ({ page }) => {
+    await open(page);
+    const paragraph = page.locator('#app .sb-doc p', { hasText: 'First paragraph.' });
+    const barWidth = () => page.locator('#app .sb-addr-crumbs').evaluate((el) => el.clientWidth);
+    await paragraph.click();
+    await expect(page.locator('#app .sb-doc [contenteditable="true"]:focus')).toBeVisible();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Typed text.');
+    const box = (await crumb(page, 'docs').boundingBox())!;
+    const width = await barWidth();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // The press ends the editor. Release only after the bar has its new width and the page has seen it.
+    await expect.poll(barWidth).not.toBe(width);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.mouse.up();
+    await expect(columns(page)).toBeVisible();
+    await expect(page.locator('#app .sb-doc')).toContainText('First paragraph. Typed text.');
   });
 
   test('the pinned pane stays, follows the open file, keeps its height over a reload, and unpins', async ({ page }) => {
