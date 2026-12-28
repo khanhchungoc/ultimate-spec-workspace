@@ -28,6 +28,9 @@ const RUNTIME_VARS = new Set([
   '--sheet-delay',
   '--sb-breadcrumb-height',
   '--sb-colb-width',
+  // Set by ui/folderBrowser.ts on the dropdown.
+  '--sb-colb-peak',
+  '--sb-colb-room',
   '--sb-bp-w1',
   '--sb-bp-w2',
   '--sb-bp-w3',

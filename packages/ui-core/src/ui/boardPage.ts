@@ -15,10 +15,9 @@ import { attachColumnResize } from './listColumns.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import { renderPriorityBadgeHtml, renderSpecBreadcrumbHtml, renderSpecProgressHtml, renderStatusPillHtml } from './specFileHeader.ts';
 import { moveSpecTab, specTabsHtml, type SpecTab } from './specTabs.ts';
-import { specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
+import { levelIcon, specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
 
 export type { SpecTab };
-
 type ColumnKey = BoardColumn | 'none';
 
 export interface BoardPageState { query: string; /** Cards shown per column, by column */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list, and of the cards that show what is inside */ expanded: readonly string[]; scrollTop?: number }
@@ -322,22 +321,23 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const title = isReadable && !isStory ? `<span class="sb-bp-full" data-bp-peek="${escapeHtml(item.key)}">${escapeHtml(item.title)}</span>` : escapeHtml(item.title);
   const column = itemColumn(model, item);
   const stages = activeStages(item, column);
-  const meta: string[] = isStory ? [] : [specIconHtml(specItemIcon(item, model.statuses))];
+  const level = levelIcon(item.level);
+  const icon = `<span class="sb-bp-level" data-spec-tone="${level.tone}" title="${level.label}">${iconSvg(level.name, 16)}${hidden(`${level.label}: `)}</span>`;
+  const meta: string[] = [];
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item, isReadable && !isStory));
   meta.push(kindHtml(item));
+  // The column title already says a status with the same name.
+  if (isStory && item.status.trim() && statusKey(item.status) !== statusKey(COLUMN_NAMES[column ?? 'none'])) {
+    meta.push(`<span class="sb-bp-state sb-truncate" title="${escapeHtml(item.status)}">${hidden('Status: ')}${escapeHtml(item.status)}</span>`);
+  }
   if (stages) meta.push(stageHtml(stages));
   const inside = itemsHtml(marks, item, state, node?.children ?? [], found);
   const buttons = visualsHtml(marks, item) + inside.button + filesButtonHtml(marks, item, state);
   const extras = buttons ? `<div class="sb-bp-extras">${buttons}</div>` : '';
 
   const problems = [dependencyHtml(model, item, true), conflictHtml(model, item)].filter(Boolean);
-  // The column title already says "In progress". Only a more exact status, such as "Code Review", adds something.
-  const isExact = statusKey(item.status) !== statusKey(COLUMN_NAMES.progress);
-  if (column === null || (column === 'progress' && !stages && isStory && isExact)) {
-    problems.push(`<span>${escapeHtml(item.status)}</span>`);
-  }
 
   const progress = node ? progressHtml(model, node) : '';
   // Without a stage or a problem, the end of the ID line is free.
@@ -347,7 +347,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   // The lines sit above the stretched title button so that hints work; they do the same as the card.
   return (
     `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
-    `<button type="button" class="sb-bp-cover" ${target}${isStory && isReadable ? ' aria-haspopup="dialog"' : ''}>${title}</button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, opens)}` +
+    `<button type="button" class="sb-bp-cover" ${target}${isStory && isReadable ? ' aria-haspopup="dialog"' : ''}>${icon}<span>${title}</span></button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, opens)}` +
     `<div class="sb-bp-meta" ${target}>${meta.join('')}</div>` +
     (progress ? `<div class="sb-bp-meta sb-bp-line" ${target}>${progress}</div>` : '') +
     (!isShort && (problems.length || extras) ? `<div class="sb-bp-problems" ${target}>${problems.join('')}${extras}</div>` : '') +

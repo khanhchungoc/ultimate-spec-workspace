@@ -138,8 +138,8 @@ test('@web the search box and Find reach text on every sheet of a workbook', asy
   const hit = page.locator('#app .sb-sheet-hit');
   const tab = (name: string) => page.locator('#app .sb-sheet-bar').getByRole('tab', { name, exact: true });
   const search = async (text: string) => {
-    await page.locator('.sb-addr-input').click();
-    await page.locator('.sb-addr-input').fill(text);
+    await page.keyboard.press('Control+l');
+    await page.locator('.sb-colb-field input').fill(text);
   };
 
   // From the home page: the result names the sheet, and opens at the cell.

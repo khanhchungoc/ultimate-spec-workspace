@@ -280,12 +280,12 @@ try {
   // ---------------------------------------------------------------------------
   logBeat('find');
   await caption(page, 'Find', 'One search box for bookmarks, files, headings and text');
-  const search = page.locator('.sb-addr-input').first();
+  const search = page.locator('.sb-addr-open').first();
   await clickLocator(page, search, 300, null, 1.55);
   await typeFast(page, 'business', 70);
   await page.waitForTimeout(1300);
   await page.screenshot({ path: path.join(SHOTS_DIR, '02-find.png') });
-  await clickLocator(page, page.locator('.sb-addr-group[aria-label="Headings"] .sb-addr-item').first(), 1200, null, 1.5);
+  await clickLocator(page, page.locator('.sb-addr-group[aria-label="Text matches"] .sb-addr-item').first(), 1200, null, 1.5);
 
   // ---------------------------------------------------------------------------
   // AI CHANGES: marked where they happened, Accept / Reject, the Changes list

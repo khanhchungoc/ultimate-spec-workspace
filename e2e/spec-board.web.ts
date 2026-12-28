@@ -269,9 +269,9 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.is-blocker')).toHaveCount(0);
 
     const search = async (text: string, option: RegExp) => {
-      await page.locator('.sb-addr-input').click();
-      await page.locator('.sb-addr-input').fill(text);
-      await page.locator('.sb-addr-dropdown').getByRole('option', { name: option }).first().click();
+      await page.keyboard.press('Control+l');
+      await page.locator('.sb-colb-field input').fill(text);
+      await page.locator('.sb-colb-results').getByRole('option', { name: option }).first().click();
     };
     // An epic, by file and by folder, opens its board.
     await search('room-booking.epic', /room-booking\.epic\.md/);
@@ -376,7 +376,7 @@ test.describe('@web spec board', () => {
       { folder: FOLDER, text: story(1, 'EP-1', 'Done') }
     );
     await expect(page.locator('.sb-bp-head')).toContainText('6 of 30 closed', { timeout: 20_000 });
-    await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toHaveText('See free rooms 1');
+    await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toHaveText('Story: See free rooms 1');
     await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toBeFocused();
     // The card has the mark of the file list until its file is opened.
     const done = row.locator('[data-bp-col="closed"] .sb-bp-card').first();

@@ -57,3 +57,9 @@ export function typeAheadIndex(names: readonly string[], typed: string, current:
   }
   return -1;
 }
+
+/** The name of the workspace root: with several folders open, the root lists them all. */
+export function rootLabel(multiRoot: boolean, workspaceName: string, workspaceRoot: string): string {
+  const folder = workspaceRoot.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+  return (multiRoot ? '' : workspaceName || folder) || 'Workspace';
+}

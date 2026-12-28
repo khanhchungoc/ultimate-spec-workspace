@@ -23,7 +23,7 @@
 .sb-toolbar .sb-addr-slot,
 .sb-toolbar .sb-addr-bar,
 .sb-toolbar .sb-addr-field,
-.sb-toolbar .sb-addr-input,
+.sb-toolbar .sb-addr-open,
 .sb-toolbar .sb-filepath,
 .sb-toolbar .sb-save-status,
 .sb-toolbar .sb-readonly-badge,
@@ -35,11 +35,6 @@
 .sb-toolbar .sb-readonly-badge,
 .sb-toolbar .sb-file-activity {
   flex-shrink: 1;
-}
-
-.sb-toolbar .sb-addr-input {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .sb-toolbar .sb-addr-bookmark {
