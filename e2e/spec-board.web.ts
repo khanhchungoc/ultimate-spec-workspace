@@ -1486,3 +1486,51 @@ test.describe('@web spec board', () => {
     await expect.poll(top).toBe(53);
   });
 });
+
+test.describe('@web pinned parents', () => {
+  test('a pinned epic is first on the board, the list and Home, stays after a reload, and can be unpinned', async ({ page }) => {
+    const epicFile = (id: number, title: string) => `---\nid: EP-${id}\ntitle: ${title}\nstatus: Draft\n---\n# ${title}\n`;
+    // Written first, so it is the oldest change, and it has the last ID: it is last without a pin.
+    await openFolder(page, {
+      'epics/zeta.epic.md': epicFile(3, 'Zeta epic'),
+      'epics/alpha.epic.md': epicFile(1, 'Alpha epic'),
+      'epics/beta.epic.md': epicFile(2, 'Beta epic'),
+    });
+    const cards = page.locator('[data-bp-col="open"] .sb-bp-cover');
+    const names = page.locator('.sb-bp-list tbody .sb-bp-name');
+    const rows = page.locator('.sb-home-map-title');
+    const home = page.locator('#app').getByRole('button', { name: /^Home/ }).first();
+    const teamFile = () =>
+      page.evaluate(async (folder) => {
+        const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        return (await (await root.getFileHandle('.spec-explorer.yaml')).getFile()).text();
+      }, FOLDER);
+
+    await allSpecs(page).click();
+    await expect(cards.last()).toContainText('Zeta epic');
+    const pin = page.getByRole('button', { name: 'Pin Zeta epic to the top' });
+    await pin.click();
+    await expect(cards.first()).toContainText('Zeta epic');
+    const unpin = page.getByRole('button', { name: 'Unpin Zeta epic' });
+    await expect(unpin).toBeFocused();
+    await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(teamFile).toContain('  - epics/zeta.epic.md');
+
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
+    await expect(names.first()).toHaveText('Zeta epic');
+    await home.click();
+    await expect(rows.first()).toHaveText('Zeta epic');
+    await expect(page.locator('.sb-home-map-order')).toHaveText('Pinned first, then latest change');
+
+    await page.reload();
+    await allSpecs(page).click();
+    await expect(names.first()).toHaveText('Zeta epic');
+    await home.click();
+    await expect(rows.first()).toHaveText('Zeta epic');
+
+    await unpin.click();
+    await expect(rows.last()).toHaveText('Zeta epic');
+    await expect(page.locator('.sb-home-map-order')).toHaveText('Latest change first');
+    await expect.poll(teamFile).not.toContain('pinned:');
+  });
+});

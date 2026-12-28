@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { StorageAdapter } from '../../ui-core/src/adapter.ts';
+import { createSpecConfigFile } from '../../ui-core/src/ui/specConfigFile.ts';
 import { joinPath, normalizePath } from '../src/folderStore.ts';
 import { createFsAccessStore, MAX_WEB_READ_BYTES } from '../src/fsAccessStore.ts';
 import { createMemoryStore } from '../src/memoryStore.ts';
@@ -1207,4 +1208,16 @@ test('a new tab with an empty path opens Home', async () => {
   const { adapter, calls } = setup({});
   await adapter.openInNewTab!('');
   assert.deepEqual(calls.tabs, [['', null]]);
+});
+
+test('a nested .spec-explorer.yaml next to the open file never stands in for the one at the top', async () => {
+  const nested = 'pinned:\n  - theirs.md\n';
+  const { adapter } = setup({ 'sub/a.md': '# A', 'sub/.spec-explorer.yaml': nested });
+  await adapter.openFile('sub/a.md');
+  const file = createSpecConfigFile(adapter);
+  assert.equal(await file.read(), '');
+  await file.update((old) => `${old}pinned:\n  - mine.md\n`);
+  assert.equal(await adapter.readFile('.spec-explorer.yaml'), 'pinned:\n  - mine.md\n');
+  assert.equal(await adapter.readFile('sub/.spec-explorer.yaml'), nested);
+  assert.equal(await file.read(), 'pinned:\n  - mine.md\n');
 });

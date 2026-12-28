@@ -16,14 +16,14 @@ const VALID_LEVELS = new Set<string>(SPEC_LEVELS);
 const VALID_CLUES = new Set<string>(['folderPattern', 'fileName', 'frontmatterType', 'frontmatterKeys', 'headingPrefix']);
 const VALID_PARENT_KINDS = new Set<string>(['folderNesting', 'field', 'link', 'idPrefix']);
 
-function yamlScalar(value: string): string {
+export function yamlScalar(value: string): string {
   if (/^[A-Za-z0-9_./*-]+$/.test(value) && value !== 'true' && value !== 'false' && value !== 'null') {
     return value;
   }
   return JSON.stringify(value);
 }
 
-function unquoteYaml(raw: string): string {
+export function unquoteYaml(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
     try {
@@ -38,7 +38,7 @@ function unquoteYaml(raw: string): string {
   return trimmed;
 }
 
-function parseInlineStringList(raw: string): string[] {
+export function parseInlineStringList(raw: string): string[] {
   const trimmed = raw.trim();
   if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return [];
   const inner = trimmed.slice(1, -1).trim();

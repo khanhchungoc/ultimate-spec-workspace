@@ -322,6 +322,11 @@ export function mountHomePage(
       return;
     }
 
+    if (action === 'toggle-pin') {
+      currentData.map?.togglePin?.(actionEl.dataset.key ?? '');
+      return;
+    }
+
     if (action === 'toggle-rows') {
       showAllRows = !showAllRows;
       render();

@@ -5,7 +5,8 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, boardCards, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, searchSpecs, shortenIds, sortSpecs, specFilePath,
+  SPEC_SORTS, ancestorsOf, boardCards, buildSpecModel, canPin, columnCounts, findDeletedSpecs, itemColumn, lastIdParts, mapRows, searchSpecs,
+  shortenIds, sortChildren, sortSpecs, specFilePath,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, specFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
 
@@ -249,4 +250,65 @@ test('last updated: newest first, a parent counts what is below it, and unknown 
   assert.deepEqual(sortSpecs(m, m.all.stories, 'updated', times).map((s) => s.id), ['US-5', 'US-3', 'US-2', 'US-1', 'US-4']);
   assert.deepEqual(sortSpecs(m, boardCards(m.all), 'updated', times).map((s) => s.title), ['Reports', 'Booking']);
   assert.deepEqual(sortSpecs(m, m.all.stories, 'updated').map((s) => s.id), ['US-1', 'US-2', 'US-3', 'US-4', 'US-5']);
+});
+
+test('pinned items come first for every sort, and only the chosen sort orders them among themselves', () => {
+  const found = detectSpecs([epic, story(1, { priority: 'High' }), story(2, { priority: 'Low' }), story(3), story(4)]);
+  const keys = ['stories/s2.us.md', 'stories/s4.us.md'];
+  const pinned = buildSpecModel(found, {}, new Set([...keys, 'gone.md']));
+  const plain = buildSpecModel(found);
+  const stories = (m: ReturnType<typeof buildSpecModel>) => [...m.items.values()].filter((i) => i.level === 'story');
+  const times = new Map(stories(plain).map((i, n) => [i.path!, n]));
+  for (const sort of SPEC_SORTS) {
+    const before = sortSpecs(plain, stories(plain), sort, times).map((i) => i.key);
+    const after = sortSpecs(pinned, stories(pinned), sort, times).map((i) => i.key);
+    assert.deepEqual(after, [...before.filter((k) => keys.includes(k)), ...before.filter((k) => !keys.includes(k))], sort);
+  }
+});
+
+test('in the rows below a node, pinned items come first across levels, and groups stay last', () => {
+  const found = detectSpecs([
+    file('initiatives/a.initiative.md', { id: 'IN-1', title: 'Growth' }),
+    file('initiatives/z.initiative.md', { id: 'IN-2', title: 'Zeal' }),
+    file('b.feature.md', { id: 'FT-1', title: 'Calendar' }),
+    epic,
+  ]);
+  const m = buildSpecModel(found, {}, new Set(['initiatives/z.initiative.md', 'b.feature.md', epic.path]));
+  assert.deepEqual(titles(sortChildren(m, m.all, 'id')), ['Zeal', 'Growth', 'No initiative']);
+  const group = m.nodes.get(NO_INITIATIVE)!;
+  assert.deepEqual(titles(sortChildren(m, group, 'title')), ['Booking', 'No epic']);
+  // Below one node, an item of a lower level can go above one of a higher level.
+  const flat = model(epic, file('b.feature.md', { id: 'FT-1', title: 'Calendar' }));
+  const under = { ...flat.all, children: [flat.nodes.get(epic.path)!, flat.nodes.get('b.feature.md')!] };
+  const pinnedFeature = { ...flat, pinned: new Set(['b.feature.md']) };
+  assert.deepEqual(titles(sortChildren(flat, under, 'id')), ['Booking', 'Calendar']);
+  assert.deepEqual(titles(sortChildren(pinnedFeature, under, 'id')), ['Calendar', 'Booking']);
+});
+
+test('pins change the order on Home, not the columns or the counts', () => {
+  const found = detectSpecs([
+    epic, file('epics/done/done.epic.md', { id: 'EP-2', type: 'epic', title: 'Done epic', status: 'Done' }),
+    story(1), story(2, { status: 'Done' }),
+  ]);
+  const plain = buildSpecModel(found);
+  const pinned = buildSpecModel(found, {}, new Set(['epics/done/done.epic.md']));
+  const times = new Map([[epic.path, 5]]);
+  assert.deepEqual(titles(mapRows(plain, times).rows), ['Booking', 'Done epic']);
+  assert.deepEqual(titles(mapRows(pinned, times).rows), ['Done epic', 'Booking']);
+  for (const item of plain.items.values()) assert.equal(itemColumn(pinned, pinned.items.get(item.key)!), itemColumn(plain, item));
+  assert.deepEqual(columnCounts(pinned, pinned.all.stories), columnCounts(plain, plain.all.stories));
+});
+
+test('a parent can be pinned, a story cannot, and a pinned item can always be unpinned', () => {
+  const found = detectSpecs([
+    epic, story(1), file('b.feature.md', { id: 'FT-1', title: 'Calendar' }),
+    file('initiatives/a.initiative.md', { id: 'IN-1', title: 'Growth' }),
+  ]);
+  const can = (pins: string[] = []) => {
+    const m = buildSpecModel(found, {}, new Set(pins));
+    return [...m.items.values()].filter((i) => canPin(m, i)).map((i) => i.key).sort();
+  };
+  assert.deepEqual(can(), [epic.path, 'initiatives/a.initiative.md'].sort(), 'a feature without items is no parent');
+  assert.ok(can(['stories/s1.us.md', 'b.feature.md']).includes('stories/s1.us.md'));
+  assert.ok(can(['b.feature.md']).includes('b.feature.md'));
 });

@@ -4,19 +4,22 @@
  */
 import { SPEC_LEVELS, type SpecItem, type SpecLevel } from '../specBoard.ts';
 import {
-  ALL_SPECS, STORY_STATES, mapRows, newestTime, storyState,
+  ALL_SPECS, STORY_STATES, canPin, mapRows, newestTime, storyState,
   type SpecModel, type SpecTimes, type StoryMapRow, type StoryState,
 } from '../specView.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
-import { specChange } from './boardPage.ts';
+import { specChange } from './boardCardParts.ts';
 import { formatCompactMtime, type FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg } from './icons.ts';
+import { pinButtonHtml } from './pinButton.ts';
 
 export interface StoryMapData {
   specs: SpecModel;
   /** Marked files, by path. */
   changes: ReadonlyMap<string, FileChangeState>;
   times: SpecTimes;
+  /** Undefined if this workspace cannot save pins. */
+  togglePin?: (key: string) => void;
 }
 
 const MAX_ROWS = 8;
@@ -58,8 +61,14 @@ export function specFactsText(specs: SpecModel): string {
 }
 
 /** `allRows` shows every row, not only the first ones. */
-export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = false): string {
+export function storyMapHtml({ specs, changes, times, togglePin }: StoryMapData, allRows = false): string {
   const { level, rows } = mapRows(specs, times);
+  const visible = allRows ? rows : rows.slice(0, MAX_ROWS);
+  const order = visible.some((row) => row.item && specs.pinned.has(row.item.key)) ? 'Pinned first, then latest change' : 'Latest change first';
+  const pin = (item: SpecItem | null): string =>
+    togglePin && item && canPin(specs, item) && specChange(specs, changes, item)?.kind !== 'deleted'
+      ? pinButtonHtml(specs, item, `data-home-action="toggle-pin" data-key="${escapeHtml(item.key)}"`)
+      : '';
   const stories = specs.all.stories;
   const states = new Map(stories.map((story) => [story, storyState(specs, story)]));
   const total = (state: StoryState): number => stories.filter((story) => states.get(story) === state).length;
@@ -92,8 +101,8 @@ export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = 
     const scope = escapeHtml(row.item?.key ?? ALL_SPECS);
     const extra = sorted.length - MAX_SHEETS;
     return (
-      `<li class="sb-home-map-row"><button type="button" class="sb-home-map-name" data-home-action="open-board" data-scope="${scope}" title="${escapeHtml(row.title)}">` +
-      `<span class="sb-home-map-title">${escapeHtml(row.title)}</span><span class="sb-home-map-detail">${escapeHtml(detail)}</span></button>` +
+      `<li class="sb-home-map-row"><div class="sb-home-map-head"><button type="button" class="sb-home-map-name" data-home-action="open-board" data-scope="${scope}" title="${escapeHtml(row.title)}">` +
+      `<span class="sb-home-map-title">${escapeHtml(row.title)}</span><span class="sb-home-map-detail">${escapeHtml(detail)}</span></button>${pin(row.item)}</div>` +
       `<div class="sb-home-sheets" role="group" aria-label="${escapeHtml(`Stories of ${row.title}`)}">` +
       (sorted.slice(0, MAX_SHEETS).map(sheet).join('') || '<span class="sb-home-map-detail">No stories yet</span>') +
       (extra > 0 ? `<button type="button" class="sb-home-section-action" data-home-action="open-board" data-scope="${scope}">+${extra} more</button>` : '') +
@@ -108,9 +117,9 @@ export function storyMapHtml({ specs, changes, times }: StoryMapData, allRows = 
   ].join('');
   return (
     `<section class="sb-home-section" aria-label="Story map"><div class="sb-home-section-head">` +
-    `<h2 class="sb-home-section-title">Story map${level && times.size > 0 ? ' <span class="sb-home-map-order">Latest change first</span>' : ''}</h2>` +
+    `<h2 class="sb-home-section-title">Story map${level && times.size > 0 ? ` <span class="sb-home-map-order">${order}</span>` : ''}</h2>` +
     `<button type="button" class="sb-home-open-board" data-home-action="open-board" data-scope="${ALL_SPECS}">${iconSvg('board', 16)}Open board</button></div>` +
-    `<ul class="sb-home-list sb-home-map is-${size}">${(allRows ? rows : rows.slice(0, MAX_ROWS)).map(rowHtml).join('')}</ul>` +
+    `<ul class="sb-home-list sb-home-map is-${size}">${visible.map(rowHtml).join('')}</ul>` +
     (rows.length > MAX_ROWS
       ? `<button type="button" class="sb-home-section-action sb-home-more" data-home-action="toggle-rows" aria-expanded="${allRows}">${allRows ? 'Show fewer' : `Show all ${rows.length} ${PLURAL[level ?? 'story']}`}</button>`
       : '') +

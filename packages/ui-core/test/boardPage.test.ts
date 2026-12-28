@@ -683,3 +683,40 @@ test('controller: Ctrl+click and middle-click on a tab open it in a new tab and 
   assert.deepEqual(calls, ['new spec', 'new spec', 'view spec']);
   page.destroy();
 });
+
+const pinData = (pins: string[], view: 'board' | 'list' = 'board'): BoardPageData => ({
+  ...data([epic, item('a.md', { parent: epic.key })]),
+  model: buildSpecModel([epic, item('a.md', { parent: epic.key }), item('loose.md')], {}, new Set(pins)),
+  view,
+  pinning: true,
+});
+
+test('the pin button is on parents only, on cards and rows, and says if the item is pinned', () => {
+  for (const view of ['board', 'list'] as const) {
+    const html = render(pinData([], view), { expanded: [epic.key] });
+    assert.equal(count(html, 'data-bp-pin='), 1, view);
+    assert.match(html, /data-bp-pin="loans\/epic\.md" aria-pressed="false" title="Pin Book loans to the top" aria-label="Pin Book loans to the top"/);
+    assert.match(render(pinData([epic.key], view)), /aria-pressed="true" title="Unpin Book loans"/);
+  }
+});
+
+test('no pin button on a deleted item, or without the right to pin', () => {
+  const gone = new Map([[epic.key, { kind: 'deleted' as const, updating: false }]]);
+  for (const view of ['board', 'list'] as const) {
+    assert.equal(render({ ...pinData([epic.key], view), changes: gone }).includes('data-bp-pin'), false, view);
+    assert.equal(render({ ...pinData([epic.key], view), pinning: false }).includes('data-bp-pin'), false, view);
+  }
+});
+
+test('controller: a press on the pin button pins and opens nothing', () => {
+  const dom = fakeContainer();
+  const calls: string[] = [];
+  createBoardPage(dom.element as unknown as HTMLElement, pinData([]), {
+    togglePin: (key) => calls.push(`pin ${key}`),
+    peekSpec: (path) => calls.push(path),
+    openScope: (scope) => calls.push(scope),
+    previewFile: () => {}, openVisuals: () => {}, onSortChange: () => {}, onViewChange: () => {},
+  }, {});
+  dom.click({ 'data-bp-pin': epic.key });
+  assert.deepEqual(calls, [`pin ${epic.key}`]);
+});

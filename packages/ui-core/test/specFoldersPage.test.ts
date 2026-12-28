@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parsePinnedSpecs } from '../../shared/src/specPins.ts';
+import type { StorageAdapter } from '../src/adapter.ts';
 import type { SpecItem } from '../src/specBoard.ts';
 import type { LevelChoices, LevelRow } from '../src/specClues.ts';
+import type { SpecSource } from '../src/specSource.ts';
+import { createAppSession } from '../src/ui/appSession.ts';
+import { createSpecConfigFile } from '../src/ui/specConfigFile.ts';
+import { createSpecFoldersView } from '../src/ui/specFoldersView.ts';
 import {
   buildSpecFolderNodes,
   findIgnoredAncestor,
@@ -417,4 +423,39 @@ test('Allow keeps the choices on the page, and the preview is made again', async
   assert.equal(last['out/epics'], 'ignore', 'the draft stays');
   assert.match(note.children[0].textContent, /Allowed on this computer/);
   ctrl.destroy();
+});
+
+test('a save of Spec folders keeps the pins of the team file', async () => {
+  const doc = new FakeDoc();
+  const docEl = doc.createElement('div');
+  let file = 'autoDetect: true\npinned:\n  - epics/a.md\n';
+  const adapter = {
+    capabilities: {},
+    readTextFile: async () => file,
+    saveFile: async (_: string, content: string) => void (file = content),
+  } as unknown as StorageAdapter;
+  const view = createSpecFoldersView(createAppSession(), {
+    adapter,
+    docEl: docEl as unknown as HTMLElement,
+    source: { files: () => [], clues: () => [], parsed: async () => [], preview: async () => [] } as unknown as SpecSource,
+    configFile: createSpecConfigFile(adapter),
+    items: () => [],
+    failed: () => false,
+    paths: async () => [],
+    clearPage: () => undefined,
+    loadFile: async () => undefined,
+    flashStatus: () => undefined,
+    scheduleStickyUpdate: () => undefined,
+    saveSetting: () => undefined,
+    showInFileList: () => undefined,
+    refresh: async () => undefined,
+    openBoard: () => undefined,
+  });
+  view.render();
+  await settle(400);
+  docEl.querySelector('.sb-sfp-form')!.fire('submit');
+  await settle(400);
+  view.destroy();
+  assert.match(file, /^# Ultimate Spec Explorer/, 'the setup was written');
+  assert.deepEqual(parsePinnedSpecs(file), ['epics/a.md']);
 });

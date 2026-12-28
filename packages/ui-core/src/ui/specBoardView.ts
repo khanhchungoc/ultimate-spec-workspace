@@ -1,4 +1,3 @@
-import { hasLocalSpecChoices, parseSpecConfigYaml } from '../../../shared/src/specConfigYaml.ts';
 import { SPEC_CONFIG_FILE, SPEC_FOLDERS_VIEW_PATH, type SpecFolderSetup, type SpecLevelsMode } from '../../../shared/src/specs.ts';
 import type { StorageAdapter, UserSettings } from '../adapter.ts';
 import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
@@ -20,9 +19,11 @@ import { iconSvg } from './icons.ts';
 import type { createLinkActionController } from './linkPreview.ts';
 import { createOutsideNotice, renderFolderBar } from './outsideLinksNotice.ts';
 import { showSpecColumns } from './specColumns.ts';
+import { createSpecConfigFile, createSpecPins, createTeamSetupSync } from './specConfigFile.ts';
 import { labelSpecRefs } from './specHeaderExtras.ts';
 import { createSpecFoldersView } from './specFoldersView.ts';
 import { specFiles, type SpecFiles } from './specTree.ts';
+import type { StoryMapData } from './storyMap.ts';
 
 export interface SpecBoardDeps {
   adapter: StorageAdapter;
@@ -81,7 +82,7 @@ export interface SpecBoard {
   /** No specs yet, and no error either. */
   isLoading(): boolean;
   /** The specs for the story map on Home. Null until the times of the files are known. */
-  homeMap(): { specs: SpecModel; changes: ReadonlyMap<string, FileChangeState>; times: ReadonlyMap<string, number> } | null;
+  homeMap(): StoryMapData | null;
 
   /** Key of the item on the board. */
   scope(): string;
@@ -173,6 +174,21 @@ async function specPathsFor(session: AppSession, adapter: StorageAdapter, setup:
   return resolveSpecLinks([...new Set(paths)].sort(), links, setup);
 }
 
+/** Tells about the links that lead out of the workspace. */
+function createBoardNotice(adapter: StorageAdapter, flashStatus: (text: string) => void, openFolders: () => void) {
+  return createOutsideNotice({
+    copyPath: (path) => {
+      void adapter.copyToClipboard(path);
+      flashStatus('Copied path');
+    },
+    openFolders,
+    allow: adapter.allowSpecLinks && (async (links) => {
+      await adapter.allowSpecLinks!(links);
+      flashStatus('Allowed');
+    }),
+  });
+}
+
 /** The Specs part of the app: reads the specs of the workspace, and shows them on the Board. */
 export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecBoard {
   const {
@@ -227,19 +243,16 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
 
   const textOf = (path: string): string => specSource?.textOf(path) ?? '';
 
+  const configFile = createSpecConfigFile(adapter);
+  const pins = createSpecPins(session, adapter, configFile, { changed: () => redrawPins(), flashStatus });
+  const syncTeamSetup = createTeamSetupSync(session, adapter, (specFolders) => {
+    saveSpecSetting({ specFolders });
+    deps.fileBrowser.setSpecState?.(session.settings);
+  });
+
   /** Links that lead out of the workspace: their files are not read, the board tells about them. */
   let boardOutside: OutsideLink[] = [];
-  const outsideNotice = createOutsideNotice({
-    copyPath: (path) => {
-      void adapter.copyToClipboard(path);
-      flashStatus('Copied path');
-    },
-    openFolders: () => openFoldersView('', 'change'),
-    allow: adapter.allowSpecLinks && (async (links) => {
-      await adapter.allowSpecLinks!(links);
-      flashStatus('Allowed');
-    }),
-  });
+  const outsideNotice = createBoardNotice(adapter, flashStatus, () => openFoldersView('', 'change'));
   const showOutsideNotice = (focused: Element | null | undefined = docEl.ownerDocument?.activeElement, host = docEl) =>
     outsideNotice.render(host, boardOutside, session.multiRoot, focused);
 
@@ -363,7 +376,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   function mountPage(container: HTMLElement, view: SpecTab) {
-    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
+    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), pinning: pins.canEdit(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
     if (activeBoardPage && pageContainer !== container) destroyBoardPage();
     if (activeBoardPage) {
       activeBoardPage.update(data);
@@ -380,6 +393,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
             deps.fileBrowser.markSeen(path);
           },
           openScope: openBoardView,
+          togglePin: (key) => void pins.toggle(key),
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
           openScopeInNewTab: openBoardInNewTab,
           copyPath: (path) => {
@@ -444,28 +458,9 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     if (itemPage && pageContainer && boardModel?.items.has(itemPage.key)) mountPage(pageContainer, itemPage.tab);
   }
 
-  let configFileLoaded = false;
-
-  async function syncTeamConfigFile() {
-    if (configFileLoaded || !adapter.readTextFile || !session.knownPaths.has(SPEC_CONFIG_FILE)) return;
-    configFileLoaded = true;
-    const existing = session.settings.specFolders;
-    if (hasLocalSpecChoices(existing)) return;
-    try {
-      const raw = await adapter.readTextFile(SPEC_CONFIG_FILE);
-      const parsed = parseSpecConfigYaml(raw);
-      if (parsed) {
-        saveSpecSetting({ specFolders: { ...existing, ...parsed } });
-        deps.fileBrowser.setSpecState?.(session.settings);
-      }
-    } catch {
-      // Ignore unreadable config files.
-    }
-  }
-
   const foldersView = createSpecFoldersView(session, {
     adapter, docEl, clearPage, loadFile, flashStatus, scheduleStickyUpdate,
-    source: specSource,
+    source: specSource, configFile,
     items: () => boardItems,
     failed: () => boardFailed,
     paths: async (setup) => (await specPathsFor(session, adapter, setup)).paths,
@@ -501,9 +496,16 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   function setBoardModel(items: readonly SpecItem[]) {
-    boardModel = buildSpecModel(items, session.settings.specStatuses);
+    boardModel = buildSpecModel(items, session.settings.specStatuses, pins.current());
     updateHome();
     deps.onModelChange?.();
+  }
+
+  function redrawPins() { // Changed pins show at once, on the board and on Home.
+    if (!boardModel) return;
+    setBoardModel([...(boardItems ?? []), ...boardDeleted]);
+    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
+    else redrawItemPage();
   }
 
   function setBoardVisuals(items: readonly SpecItem[]) {
@@ -524,7 +526,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   async function refreshSpecs() {
     // Before the first file list, an empty result would look like "the item on the board is gone".
     if (!specSource || isFileListStale() || !showsSpecs()) return;
-    await syncTeamConfigFile();
+    await syncTeamSetup();
     void boardTimes.refresh();
     const seq = ++boardSeq;
     let items: SpecItem[];
@@ -535,6 +537,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
         deps.fileBrowser.setSpecState?.(session.settings);
       }
       items = await specSource.load(await boardPaths(), session.settings.specFolders);
+      await pins.refresh();
     } catch {
       if (seq === boardSeq) specsFailed();
       return;
@@ -544,7 +547,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     const statuses = JSON.stringify(session.settings.specStatuses ?? null);
     // The links can change while the specs stay the same.
     if (session.activePath === BOARD_VIEW_PATH && activeBoardPage) showOutsideNotice();
-    if (items === boardItems && statuses === boardStatuses) {
+    if (items === boardItems && statuses === boardStatuses && boardModel?.pinned === pins.current()) {
       // A file that is no spec can still be in the folder of a story.
       if (session.activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== session.knownFiles) renderBoardView();
       else if (session.activePath === SPEC_FOLDERS_VIEW_PATH) foldersView.sync();
@@ -632,7 +635,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** New and deleted files also change the file list, which refreshes the specs by itself. */
   function noteSpecChanges(paths: readonly string[]) {
     const changed = paths.filter(isSpecInput);
-    if (!specSource || changed.length === 0) return;
+    // The team file holds the pins.
+    if (!specSource || (changed.length === 0 && !paths.includes(SPEC_CONFIG_FILE))) return;
     // The board reads the real path of a file, also when the change came through a link.
     specSource.drop([...changed, ...changed.flatMap((path) => realSpecPath(path, session.knownLinks) ?? [])]);
     if (boardTimer) clearTimeout(boardTimer);
@@ -656,7 +660,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     paths: boardPaths,
     model: () => boardModel,
     isLoading: () => Boolean(specSource && !boardModel && !boardFailed),
-    homeMap: () => (boardModel && boardTimes.isReady() ? { specs: boardModel, changes: readBoardChanges(), times: boardTimes.all() } : null),
+    homeMap: () => (boardModel && boardTimes.isReady() ? { specs: boardModel, changes: readBoardChanges(), times: boardTimes.all(), togglePin: pins.canEdit() ? (key: string) => void pins.toggle(key) : undefined } : null),
     scope: () => boardScope,
     setScope: setBoardScope,
     handles: handlesPath,
