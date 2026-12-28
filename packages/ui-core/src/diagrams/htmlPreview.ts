@@ -11,6 +11,8 @@
  * notes use, so `@path:Lx` prints the human line number.
  */
 import { getDocumentNonce, hasUserActivation, injectDiagramHostScript } from './diagramInteraction.ts';
+import { SANDBOX_COMPAT_SCRIPT } from './sandboxCompat.ts';
+import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 
 export interface HtmlReviewPick {
   kind: 'text' | 'table' | 'block';
@@ -482,8 +484,13 @@ else if(d.type==='sb-page-scroll-set'){scrollTo(+d.x||0,+d.y||0);}});
 export const SANDBOX_CSP_META =
   `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline' data:; script-src 'unsafe-inline' data:; font-src data:;">`;
 
-/** Injects a strict sandbox CSP `<meta>` into the first real `<head>`, `<html>`, or `<!doctype>` (ignoring comments and attributes). */
+/**
+ * Injects a strict sandbox CSP `<meta>` and `SANDBOX_COMPAT_SCRIPT` into the first real `<head>`, `<html>`, or
+ * `<!doctype>` (ignoring comments and attributes). An Ultimate diagram page gets no script: it handles the frame
+ * limits itself and can save itself.
+ */
 export function injectSandboxCsp(html: string): string {
+  const head = SANDBOX_CSP_META + (isUltimateDiagramHtml(html) ? '' : SANDBOX_COMPAT_SCRIPT);
   const n = html.length;
   let firstHtmlEnd = -1;
   let firstDoctypeEnd = -1;
@@ -542,7 +549,7 @@ export function injectSandboxCsp(html: string): string {
     const tagName = html.slice(i + 1, nameEnd).toLowerCase();
     const tagEnd = skipTagEnd(html, nameEnd);
     if (tagName === 'head') {
-      return html.slice(0, tagEnd) + SANDBOX_CSP_META + html.slice(tagEnd);
+      return html.slice(0, tagEnd) + head + html.slice(tagEnd);
     }
     if (tagName === 'html' && firstHtmlEnd < 0) {
       firstHtmlEnd = tagEnd;
@@ -554,12 +561,12 @@ export function injectSandboxCsp(html: string): string {
     }
   }
   if (firstHtmlEnd >= 0) {
-    return html.slice(0, firstHtmlEnd) + `<head>${SANDBOX_CSP_META}</head>` + html.slice(firstHtmlEnd);
+    return html.slice(0, firstHtmlEnd) + `<head>${head}</head>` + html.slice(firstHtmlEnd);
   }
   if (firstDoctypeEnd >= 0) {
-    return html.slice(0, firstDoctypeEnd) + SANDBOX_CSP_META + html.slice(firstDoctypeEnd);
+    return html.slice(0, firstDoctypeEnd) + head + html.slice(firstDoctypeEnd);
   }
-  return SANDBOX_CSP_META + html;
+  return head + html;
 }
 
 const SAFE_NONCE = /^[A-Za-z0-9+/=_-]{1,128}$/;
