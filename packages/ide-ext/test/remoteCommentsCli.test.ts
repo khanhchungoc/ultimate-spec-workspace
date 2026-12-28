@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRemoteCommentsCli, type CliExecFn, type CliExecResult } from '../src/remoteCommentsCli.ts';
+import {
+  buildWindowsCmdLine,
+  createRemoteCommentsCli,
+  findWindowsCliPath,
+  type CliExecFn,
+  type CliExecResult,
+} from '../src/remoteCommentsCli.ts';
 import {
   ADO_INSTALL_DOC_URL,
   JIRA_INSTALL_DOC_URL,
@@ -453,4 +459,40 @@ test('remoteCommentsTerminal opens terminals for login/install and reports block
     ]
   );
   assert.equal(sent[1].shellPath, 'powershell.exe');
+});
+
+test('buildWindowsCmdLine wraps command and args in outer quotes for cmd.exe /d /s /c', () => {
+  const line = buildWindowsCmdLine('C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd', ['--version']);
+  assert.equal(line, '""C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd" "--version""');
+  const escaped = buildWindowsCmdLine('az.cmd', ['--org', 'https://dev.azure.com/acme/My%20Proj']);
+  assert.equal(escaped, '""az.cmd" "--org" "https://dev.azure.com/acme/My%%20Proj""');
+  assert.throws(() => buildWindowsCmdLine('az.cmd', ['--version\nwhoami']));
+});
+
+test('findWindowsCliPath locates az.cmd and twg.exe in standard Windows install folders', () => {
+  const expectedAz = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd';
+  const foundAz = findWindowsCliPath(
+    'az',
+    { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' },
+    (p) => p === expectedAz
+  );
+  assert.equal(foundAz, expectedAz);
+
+  const expectedAz32 = 'C:\\Program Files (x86)\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd';
+  const foundAz32 = findWindowsCliPath(
+    'az',
+    { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' },
+    (p) => p === expectedAz32
+  );
+  assert.equal(foundAz32, expectedAz32);
+
+  const expectedTwg = 'C:\\Users\\demo\\AppData\\Local\\twg\\twg.exe';
+  const foundTwg = findWindowsCliPath(
+    'twg',
+    { LOCALAPPDATA: 'C:\\Users\\demo\\AppData\\Local', USERPROFILE: 'C:\\Users\\demo' },
+    (p) => p === expectedTwg
+  );
+  assert.equal(foundTwg, expectedTwg);
+
+  assert.equal(findWindowsCliPath('az', {}, () => false), null);
 });
