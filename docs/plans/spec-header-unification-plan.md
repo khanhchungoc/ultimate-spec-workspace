@@ -36,12 +36,7 @@ Make the header the same in board view, full spec tab, and bottom sheet. Keep it
 
 ## Remaining work
 
-1. **Styling (latest user feedback):**
-   - Metadata text must be small, the same size as the description above it.
-   - Reduce the gap between key and value.
-   - Align `Show more` vertically with the key column.
-   - Hide parent fields (`epic`, `epic-id`, `parent`, `parent-id`) from the top 3 when the breadcrumb already shows the parent. Keep them under `Show more` and `Edit`. Reason: the `Epic` row repeated the breadcrumb.
-   - Open question for the user: show `Show more` always (muted) and `Edit` on hover only (recommended), or both always, or both on hover. Do not use hover only for `Show more`: keyboard and touch users cannot find it.
+1. **Styling: done, waiting for the user's approval of the preview.** Metadata uses the description size, the key column is as narrow as its text, `Show more` is muted and aligned, parent fields leave the top 3 when the breadcrumb shows the parent, and `Edit` shows on hover or keyboard focus (always on touch screens and while editing).
 2. Open visual issues: the type icon left of the title (board and full tab) is kept for now. Long `After:` paths truncate in the horizontal facts row on board view.
 3. After the user approves the preview:
    - Update tests that break: `packages/ui-core/test/boardPage.test.ts` (around line 519, checks `.sb-bp-id` in the `<h1>`), `e2e/spec-board.web.ts` (uses removed `#sb-spec-path`).

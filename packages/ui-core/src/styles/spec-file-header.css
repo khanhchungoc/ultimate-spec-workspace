@@ -118,8 +118,9 @@ button.sb-spec-hdr-crumb:hover {
 }
 
 .sb-spec-hdr .spec-frontmatter-grid.sb-spec-hdr-grid {
-  grid-template-columns: minmax(110px, auto) 1fr;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: var(--space-6) var(--space-12);
+  font-size: var(--text-md);
 }
 
 .sb-spec-hdr-kv:not([hidden]) {
@@ -132,7 +133,7 @@ button.sb-spec-hdr-crumb:hover {
 
 .sb-spec-hdr .spec-frontmatter-key {
   font-family: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: var(--weight-medium);
   color: var(--sb-muted);
 }
@@ -160,12 +161,20 @@ button.sb-spec-hdr-crumb:hover {
   white-space: nowrap;
 }
 
-.sb-spec-hdr-more {
-  color: var(--sb-link);
+:is(.sb-spec-hdr-more, .sb-spec-hdr-edit) {
+  color: var(--sb-muted);
 }
 
-.sb-spec-hdr-edit {
-  color: var(--sb-muted);
+/* The text starts under the key column, not after the button padding. */
+.sb-spec-hdr-more {
+  margin-inline-start: calc(-1 * var(--space-6));
+}
+
+/* Edit shows on hover or keyboard focus. Touch screens and Done always show it. */
+@media (hover: hover) {
+  .sb-spec-hdr:not(:hover) .sb-spec-hdr-edit[aria-expanded='false']:not(:focus-visible) {
+    opacity: 0;
+  }
 }
 
 :is(.sb-spec-hdr-more, .sb-spec-hdr-edit):hover {

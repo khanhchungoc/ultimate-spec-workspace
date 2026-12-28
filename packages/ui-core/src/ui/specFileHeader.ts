@@ -25,6 +25,8 @@ export const BOARD_METADATA_LIMIT = 5;
 export const HEADER_METADATA_LIMIT = 3;
 
 const HEADER_EXCLUDED_KEYS = new Set(['type', 'id', 'title', 'description', 'status', 'priority']);
+/** Fields that name the parent spec. The breadcrumb already shows it. */
+const PARENT_KEYS = new Set(['epic', 'epic-id', 'parent', 'parent-id']);
 const PRIORITY_LABELS: Record<PriorityLevel, string> = { high: 'High', medium: 'Medium', low: 'Low' };
 
 export interface SpecCrumbItem {
@@ -32,6 +34,7 @@ export interface SpecCrumbItem {
   crumb: string;
   title: string;
   current?: boolean;
+  level?: SpecLevel | null;
 }
 
 export interface CompactMetadataField {
@@ -335,16 +338,25 @@ export function renderSpecBreadcrumbHtml(
   return `<nav aria-label="Path"><ol class="${opts.navClass}">${list}</ol></nav>`;
 }
 
-/** Renders a 2-column vertical key-value grid with top 3 rows visible and extra rows collapsed by default. */
+/** Picks the rows that are visible without "Show more". The rest keep their frontmatter order. */
+export function splitHeaderFacts(facts: readonly CompactMetadataField[], parentShown: boolean) {
+  const top = facts
+    .filter((fact) => !parentShown || !PARENT_KEYS.has(fact.key.trim().toLowerCase()))
+    .slice(0, HEADER_METADATA_LIMIT);
+  return { top, rest: facts.filter((fact) => !top.includes(fact)) };
+}
+
+/** Renders a 2-column vertical key-value grid. Rows after `visible` are collapsed by default. */
 export function renderSpecKeyValueGridHtml(
   facts: readonly CompactMetadataField[],
   renderValue: (entry: FrontmatterEntry) => string,
-  expanded = false
+  expanded = false,
+  visible = HEADER_METADATA_LIMIT
 ): string {
   if (facts.length === 0) return '';
   const rows = facts
     .map((fact, idx) => {
-      const isExtra = idx >= HEADER_METADATA_LIMIT;
+      const isExtra = idx >= visible;
       const extraAttr = isExtra ? (expanded ? ' data-spec-hdr-extra' : ' data-spec-hdr-extra hidden') : '';
       return `<div class="sb-spec-hdr-kv"${extraAttr}><dt class="spec-frontmatter-key">${escapeHtml(fact.name)}</dt><dd class="spec-frontmatter-val">${renderValue(fact.entry)}</dd></div>`;
     })
@@ -437,9 +449,11 @@ export function createSpecFileHeader(opts: SpecFileHeaderOptions): HTMLElement {
     : '';
   const summaryHtml = meta.description ? `<p class="sb-spec-hdr-summary">${escapeHtml(meta.description)}</p>` : '';
   const linkFor = (key: string, text: string) => resolveFrontmatterLink(key, text, getActivePath?.() ?? path, knownFiles);
-  const gridHtml = renderSpecKeyValueGridHtml(meta.allFacts, (entry) => renderValue(entry, linkFor), false);
+  const parentShown = crumbs.slice(0, -1).some((c) => c.level);
+  const { top, rest } = splitHeaderFacts(meta.allFacts, parentShown);
+  const gridHtml = renderSpecKeyValueGridHtml([...top, ...rest], (entry) => renderValue(entry, linkFor), false, top.length);
   const metaHtml = gridHtml ? `<div class="sb-spec-hdr-meta"${editing ? ' hidden' : ''}>${gridHtml}</div>` : '';
-  const moreHtml = meta.restFacts.length > 0
+  const moreHtml = rest.length > 0
     ? `<button type="button" class="sb-spec-hdr-more" data-spec-hdr-toggle aria-expanded="false"${editing ? ' hidden' : ''}>Show more</button>`
     : '';
   const editHtml = `<button type="button" class="sb-spec-hdr-edit" data-spec-hdr-edit aria-expanded="${editing}">${editing ? 'Done' : 'Edit'}</button>`;
