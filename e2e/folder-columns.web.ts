@@ -462,7 +462,7 @@ test.describe('@web folder columns', () => {
     await expect.poll(() => heightOf(drop)).toBe(380);
     expect(await column(page, 'long').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
-    // In a narrow window one column shows: a folder with one file keeps ten row heights.
+    // In a narrow window one column shows: a folder with one file keeps the 180px minimum height.
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 420, height: 720 });
     // The narrow path bar has no room for the folder, so the file list asks for it.
@@ -470,6 +470,6 @@ test.describe('@web folder columns', () => {
     await page.getByRole('menuitem', { name: 'Search in This Folder' }).click();
     await expect(scope).toHaveText('archive');
     await expect(column(page, 'archive')).toBeVisible();
-    await expect.poll(() => heightOf(drop)).toBe(260);
+    await expect.poll(() => heightOf(drop)).toBe(180);
   });
 });

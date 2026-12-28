@@ -10,6 +10,13 @@ export interface ColumnScrollbars {
   destroy(): void;
 }
 
+/** Converts a wheel delta to CSS pixels for the given viewport span. */
+export function wheelDeltaPx(delta: number, deltaMode: number, page: number): number {
+  if (deltaMode === 1) return delta * 16;
+  if (deltaMode === 2) return delta * page;
+  return delta;
+}
+
 export function attachColumnScrollbars(view: HTMLElement, cols: HTMLElement): ColumnScrollbars {
   const doc = view.ownerDocument;
 
@@ -30,8 +37,8 @@ export function attachColumnScrollbars(view: HTMLElement, cols: HTMLElement): Co
     trackEl.addEventListener(
       'wheel',
       (e) => {
-        if (axis === 'y') scroller.scrollTop += e.deltaY;
-        else scroller.scrollLeft += e.deltaX;
+        if (axis === 'y') scroller.scrollTop += wheelDeltaPx(e.deltaY, e.deltaMode, scroller.clientHeight);
+        else scroller.scrollLeft += wheelDeltaPx(e.deltaX || e.deltaY, e.deltaMode, scroller.clientWidth);
       },
       { passive: true }
     );
@@ -42,6 +49,15 @@ export function attachColumnScrollbars(view: HTMLElement, cols: HTMLElement): Co
   view.appendChild(bottom.trackEl);
   const across = attachOverlayScrollbar({ scroller: cols, axis: 'x', ...bottom });
   let down: OverlayScrollbarHandle[] = [];
+
+  // Shift + vertical wheel scrolls the columns horizontally when the browser does not remap deltaY.
+  const onColsWheel = (e: WheelEvent): void => {
+    if (e.ctrlKey || e.metaKey || !e.shiftKey || e.deltaX !== 0 || e.deltaY === 0) return;
+    if (cols.scrollWidth <= cols.clientWidth) return;
+    cols.scrollLeft += wheelDeltaPx(e.deltaY, e.deltaMode, cols.clientWidth);
+    e.preventDefault();
+  };
+  cols.addEventListener('wheel', onColsWheel, { passive: false });
 
   function sync(): void {
     across.sync();
@@ -79,6 +95,7 @@ export function attachColumnScrollbars(view: HTMLElement, cols: HTMLElement): Co
       sync();
     },
     destroy() {
+      cols.removeEventListener('wheel', onColsWheel);
       release();
       across.destroy();
     },
