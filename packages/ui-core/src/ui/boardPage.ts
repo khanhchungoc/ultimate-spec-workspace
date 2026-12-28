@@ -15,7 +15,7 @@ import { iconSvg, treeChevronHtml, treeFileIconHtml, TREE_SPACER_HTML, type Icon
 import { attachColumnResize } from './listColumns.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import { renderCompactFactsHtml, renderPriorityBadgeHtml, renderSpecBreadcrumbHtml, renderSpecProgressHtml, renderStatusPillHtml } from './specFileHeader.ts';
-import { specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
+import { levelIcon, specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
 
 type ColumnKey = BoardColumn | 'none';
 
@@ -324,7 +324,9 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const title = isReadable && !isStory ? `<span class="sb-bp-full" data-bp-peek="${escapeHtml(item.key)}">${escapeHtml(item.title)}</span>` : escapeHtml(item.title);
   const column = itemColumn(model, item);
   const stages = activeStages(item, column);
-  const meta: string[] = isStory ? [] : [specIconHtml(specItemIcon(item, model.statuses))];
+  const level = levelIcon(item.level);
+  const icon = `<span class="sb-bp-level" data-spec-tone="${level.tone}" title="${level.label}">${iconSvg(level.name, 16)}${hidden(`${level.label}: `)}</span>`;
+  const meta: string[] = [];
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item, isReadable && !isStory));
@@ -348,7 +350,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   // The lines sit above the stretched title button so that hints work; they do the same as the card.
   return (
     `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
-    `<button type="button" class="sb-bp-cover" ${target}${isStory && isReadable ? ' aria-haspopup="dialog"' : ''}>${title}</button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, opens)}` +
+    `<button type="button" class="sb-bp-cover" ${target}${isStory && isReadable ? ' aria-haspopup="dialog"' : ''}>${icon}<span>${title}</span></button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, opens)}` +
     `<div class="sb-bp-meta" ${target}>${meta.join('')}</div>` +
     (progress ? `<div class="sb-bp-meta sb-bp-line" ${target}>${progress}</div>` : '') +
     (!isShort && (problems.length || extras) ? `<div class="sb-bp-problems" ${target}>${problems.join('')}${extras}</div>` : '') +

@@ -114,12 +114,12 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 | Question | Icon | Where |
 |---|---|---|
-| Which level is it? | A teal flag for an initiative, an orange lightning bolt for an epic, purple layers for a feature | Sidebar, page title, List tab, Overview rows, and the path above an open spec. In the path, a story has a blue book. |
+| Which level is it? | A teal flag for an initiative, an orange lightning bolt for an epic, purple layers for a feature | Sidebar, page title, List tab, Overview rows, cards, and the path above an open spec. On a card and in the path, a story has a blue book. |
 | What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and the Columns window. In the sidebar, in the List tab, and inside a parent card, each story has a small dot in the same color, and an empty ring for Open. The hover hint gives the exact status. Progress bars use the same colors, with a lighter gray for Open. |
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
 
-- A card does not repeat its state, because the column title shows it. A story card has no level icon. A parent card has one.
+- A card does not repeat its state, because the column title shows it. Every card has its level icon before the title, so that a story and an epic never look the same. The hover hint names the level.
 - Color has a fixed meaning. Blue also marks the selected tab, the selected item, and links.
 - Do not use color as the only sign. Each priority and state has its own shape. In the sidebar, the state icon of a story has a text label for screen readers and a hint on hover.
 - Each tab has a small gray icon. It becomes blue when the tab is selected.
@@ -127,7 +127,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 
 ### Story card
 
-- The first line is the title. It is the only bold text.
+- The first line is the level icon and the title. The title is the only bold text.
 - The second line has the priority icon, the ID, and the exact status. In the In progress column, the delivery stage is at the right end. What does not fit goes to the next line.
 - A third line appears only for a problem ("Blocked by" or **Check parent**), or if the buttons need their own line.
 - An icon without a word has a hint on hover and a text label for screen readers.

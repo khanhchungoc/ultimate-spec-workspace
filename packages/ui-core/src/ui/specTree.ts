@@ -41,7 +41,7 @@ const STATES = {
   none: { name: 'state-none', tone: 'none', label: 'Uncategorized' },
 } as const;
 
-const levelIcon = (level: SpecLevel): SpecRow['icon'] => ({ name: `spec-${level}`, tone: level, label: LEVEL_LABEL[level] });
+export const levelIcon = (level: SpecLevel): SpecRow['icon'] => ({ name: `spec-${level}`, tone: level, label: LEVEL_LABEL[level] });
 
 /** A story shows its state, all other items show their level. */
 export const specItemIcon = (item: SpecItem, statuses: StatusSetup): SpecRow['icon'] =>
