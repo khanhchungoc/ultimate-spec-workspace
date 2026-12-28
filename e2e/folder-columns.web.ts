@@ -83,6 +83,50 @@ test.describe('@web folder columns', () => {
     expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
   });
 
+  test('the path and the current row stay visible with an accent as dark as the background', async ({ page }) => {
+    await openColumns(page);
+    await page.addStyleTag({
+      content: ':root, .sb-root { --sb-bg: #2d2d2d !important; --sb-pop-bg: #2d2d2d !important; --sb-fg: #e0e0e0 !important; --sb-accent: #2d2d2d !important; }',
+    });
+    await row(page, 'docs/plans').click();
+    await page.keyboard.press('ArrowRight');
+    await expect(row(page, 'docs/plans/roadmap.md')).toBeFocused();
+
+    /** Contrast (WCAG) of the left bar and of the keyboard frame with the fill of their row. */
+    const contrast = (path: string) =>
+      row(page, path).evaluate((el) => {
+        const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+        const luminance = (...layers: string[]): number => {
+          for (const color of layers) {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+          }
+          const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((n) =>
+            n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4
+          );
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+        };
+        const style = getComputedStyle(el);
+        const fill = luminance('#2d2d2d', style.backgroundColor);
+        const ratio = (width: string, line: string, color: string): number => {
+          if (line !== 'solid' || parseFloat(width) < 1) return 1;
+          const other = luminance(color);
+          return Math.max(fill, other) / Math.min(fill, other);
+        };
+        const bar = getComputedStyle(el, '::before');
+        return {
+          bar: ratio(bar.borderInlineStartWidth, bar.borderInlineStartStyle, bar.borderInlineStartColor),
+          frame: ratio(style.outlineWidth, style.outlineStyle, style.outlineColor),
+        };
+      });
+
+    expect((await contrast('docs')).bar).toBeGreaterThanOrEqual(3);
+    expect((await contrast('docs/plans')).bar).toBeGreaterThanOrEqual(3);
+    const current = await contrast('docs/plans/roadmap.md');
+    expect(current.bar).toBeGreaterThanOrEqual(3);
+    expect(current.frame).toBeGreaterThanOrEqual(3);
+  });
+
   test('a file without headings shows its details, and a press in the preview closes the columns', async ({ page }) => {
     await openColumns(page, {
       ...TREE,
