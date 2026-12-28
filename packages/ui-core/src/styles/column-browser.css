@@ -250,6 +250,25 @@
   color: var(--sb-muted);
 }
 
+/* Details of a file without headings: each label above its value, and long names wrap. */
+.sb-colb-details {
+  margin: 0;
+  padding: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.sb-colb-details > dt:not(:first-child) {
+  margin-top: var(--space-12);
+}
+
+.sb-colb-details > dd {
+  margin-top: var(--space-2);
+}
+
+.sb-colb-details > .sb-colb-details-last {
+  color: var(--sb-muted);
+}
+
 .sb-colb-empty {
   padding: var(--space-16) var(--space-8);
   text-align: center;

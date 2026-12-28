@@ -38,6 +38,9 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
   let hidden = 0;
   let menu: HTMLElement | null = null;
   let unwatch: (() => void) | null = null;
+  /** A press on the path is under way, and a new fit waits for its click. */
+  let pressed = false;
+  let waiting = false;
 
   const row = layer?.querySelector<HTMLElement>('.sb-crumb-row');
   const space = layer?.querySelector<HTMLElement>('.sb-crumb-space');
@@ -52,6 +55,12 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
     const more = row?.querySelector<HTMLButtonElement>('.sb-crumb-more');
     more?.setAttribute('aria-expanded', 'false');
     if (restoreFocus) more?.focus();
+    if (waiting) setTimeout(refit);
+  }
+
+  /** A fit that waited. Not while the menu is open: it would close it. */
+  function refit(): void {
+    if (waiting && !menu) fit();
   }
 
   function openMenu(more: HTMLButtonElement): void {
@@ -116,6 +125,9 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
 
   function fit(): void {
     if (!row || segments.length === 0) return;
+    // Drawing between press and release would take the pressed item away, and no click would come.
+    waiting = pressed;
+    if (pressed) return;
     closeMenu();
     row.classList.add('is-measuring');
     const keep = pickCrumbTail(segments.length, (tail) => {
@@ -180,6 +192,29 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
 
   // A press on a folder must not focus the bar, which would switch to text.
   layer?.addEventListener('mousedown', (e) => e.preventDefault());
+  // The press ends a text editor. Its toolbar then changes, and the bar gets wider or moves.
+  layer?.addEventListener('pointerdown', (down) => {
+    if (down.button !== 0) return;
+    const item = (down.target as HTMLElement).closest<HTMLElement>('.sb-crumb');
+    pressed = true;
+    const swallow = (e: Event): void => e.stopPropagation();
+    const release = (up: PointerEvent): void => {
+      doc.removeEventListener('pointerup', release, true);
+      doc.removeEventListener('pointercancel', release, true);
+      // The bar moved away from a pointer that did not move: the click still belongs to the pressed item.
+      const missed = up.type === 'pointerup' && item && !item.contains(up.target as Node) && Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY) < 4;
+      if (missed) doc.addEventListener('click', swallow, true);
+      // After the click.
+      setTimeout(() => {
+        doc.removeEventListener('click', swallow, true);
+        pressed = false;
+        if (missed) item.click();
+        refit();
+      });
+    };
+    doc.addEventListener('pointerup', release, true);
+    doc.addEventListener('pointercancel', release, true);
+  });
   layer?.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const more = target.closest<HTMLButtonElement>('.sb-crumb-more');
@@ -205,6 +240,8 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
       field.classList?.toggle('has-crumbs', segments.length > 0);
       if (layer) layer.hidden = segments.length === 0;
       if (changed) {
+        // Another path is drawn at once, also during a press.
+        pressed = false;
         closeMenu();
         if (segments.length === 0 && row) row.innerHTML = '';
         fit();

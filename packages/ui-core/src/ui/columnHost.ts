@@ -3,6 +3,7 @@ import type { FileTreeNode, StorageAdapter } from '../adapter.ts';
 import { extractHeadingsFromMarkdown } from '../search.ts';
 import type { AppSession } from './appSession.ts';
 import type { ColumnBrowserHost } from './columnBrowser.ts';
+import { readFileDetails } from './columnDetails.ts';
 import type { FileRowRules } from './fileBrowser.ts';
 import { baseName } from './fileManage.ts';
 import { findDirNode } from './treeScroll.ts';
@@ -56,6 +57,8 @@ export function columnHost(session: AppSession, deps: ColumnHostDeps, leave: () 
       const text = path === session.activePath ? session.currentText : await adapter.readFile(path);
       return extractHeadingsFromMarkdown(path, text);
     },
+    details: (path) => readFileDetails(adapter, path),
+    onDetailsStale: (stale) => adapter.git?.onStatusChanged?.(stale),
     files: adapter.fileOp && {
       fileOp: (op) => adapter.fileOp!(op),
       reload: deps.reload,
