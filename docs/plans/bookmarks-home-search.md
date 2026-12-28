@@ -33,6 +33,8 @@ Users want quick navigation to places they use often. Bookmarks can point to a f
 
 ## Phase 2 additions: Home page, address bar, bookmark folders
 
+Later change: the address bar no longer has a text input or a suggestion list. A press on it opens the folder columns, which have a search box at the top (`ui/columnSearch.ts`). The search covers the selected folder.
+
 ### Decisions (from user)
 - **Home page**: blank welcome tab in the main editor area. Opens when the Spec Files sidebar view becomes visible (`onDidChangeVisibility` on the view, `specFilesView.ts:100-153`), only if no spec tab is open. Never steals focus from an open document.
 - **Content**: bookmarks (with folders), most recent bookmarks, and the address bar/search box.

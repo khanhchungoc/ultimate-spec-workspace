@@ -6,12 +6,19 @@
   font-family: var(--sb-font-ui);
   font-size: var(--text-sm);
   color: var(--sb-fg);
+  --sb-colb-row-height: 26px;
 }
 
-/* The menu of a row is beside the panel, so that the panel does not clip it. */
+/*
+ * The menu of a row is beside the panel, so that the panel does not clip it.
+ * The height fits the longest column, from about 8 rows up to the room that folderBrowser.ts
+ * sets, and never gets smaller while open (--sb-colb-peak).
+ */
 .sb-colb-drop {
   position: fixed;
   z-index: var(--sb-z-popover);
+  min-height: min(max(calc(var(--sb-colb-row-height) * 11), var(--sb-colb-peak, 0px)), var(--sb-colb-room));
+  max-height: var(--sb-colb-room);
 }
 
 .sb-colb-panel {
@@ -70,6 +77,112 @@
 .sb-colb-back:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: -2px;
+}
+
+/* The search box of the columns (ui/columnSearch.ts). */
+.sb-colb-search {
+  flex: none;
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-colb-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-4) var(--space-6);
+  padding: 0 var(--space-4) 0 var(--space-8);
+  height: 28px;
+  background: var(--sb-input-bg);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-md);
+}
+
+.sb-colb-field:focus-within {
+  border-color: var(--sb-focus);
+  box-shadow: 0 0 0 1px var(--sb-focus);
+}
+
+.sb-colb-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sb-fg);
+  font: inherit;
+}
+
+.sb-colb-field input::placeholder {
+  color: var(--sb-muted);
+}
+
+/* One row, which scrolls sideways. */
+.sb-colb-quick {
+  display: flex;
+  gap: var(--space-12);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.sb-colb-quick[hidden] {
+  display: none;
+}
+
+.sb-colb-quick > .sb-addr-recents {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding-block: var(--space-2) var(--space-6);
+  border: 0;
+  white-space: nowrap;
+}
+
+.sb-colb-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sb-colb-results[hidden] {
+  display: none;
+}
+
+.sb-colb-results > * {
+  flex: none;
+}
+
+.sb-colb-results > .sb-addr-footer {
+  margin-top: auto;
+}
+
+.sb-colb-results :is(.sb-addr-item, button:not(:disabled), [role="switch"]),
+.sb-colb-results :is(.sb-addr-item, button:not(:disabled), [role="switch"]) * {
+  cursor: pointer;
+}
+
+.sb-colb-quick .sb-addr-recent-chip.is-missing {
+  opacity: 0.6;
+}
+
+/* The columns stay laid out behind the results. */
+.sb-colb.is-searching .sb-colb-view {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sb-colb.is-searching .sb-colb-view * {
+  visibility: hidden;
+}
+
+.sb-colb.is-searching .sb-colb-back {
+  display: none;
 }
 
 /* Holds the columns and the scrollbar along their bottom edge, which must not scroll with them. */
@@ -183,7 +296,7 @@
   --sb-colb-tint: transparent;
   align-items: center;
   gap: var(--space-6);
-  min-height: 26px;
+  min-height: var(--sb-colb-row-height);
   padding-inline: var(--space-6);
   white-space: nowrap;
   user-select: none;

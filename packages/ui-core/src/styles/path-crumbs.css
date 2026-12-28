@@ -1,11 +1,12 @@
-/* The path as items over the idle address bar (ui/pathCrumbs.ts). The input stays below. */
+/* The path as items over the address bar (ui/pathCrumbs.ts). The bar's button stays below. */
 .sb-addr-crumbs {
-  /* Above the input, which is painted as its own layer once it is see-through. */
+  /* Above the button, which is painted as its own layer once it is see-through. */
   z-index: 1;
   position: absolute;
   inset-block: 0;
   /* Past the search icon: field padding, icon and gap. */
   inset-inline: calc(var(--space-8) + 14px + var(--space-6)) 0;
+  container: sb-crumbs / inline-size;
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -17,18 +18,17 @@
   user-select: none;
 }
 
-.sb-addr-crumbs[hidden],
-.sb-addr-field:has(.sb-addr-input:is(:focus, [aria-expanded="true"])) .sb-addr-crumbs {
+.sb-addr-crumbs[hidden] {
   display: none;
 }
 
 /* Not `color`: forced colours would paint the text again. */
-.sb-addr-field.has-crumbs .sb-addr-input:not(:focus, [aria-expanded="true"]) {
+.sb-addr-field.has-crumbs .sb-addr-open {
   opacity: 0;
 }
 
 /* Ctrl+L would cover the path; the copy button takes its place on hover. */
-.sb-addr-field.has-crumbs .sb-addr-input:not(:focus) ~ .sb-addr-hint-slot > .sb-addr-shortcut {
+.sb-addr-field.has-crumbs .sb-addr-shortcut {
   display: none;
 }
 
@@ -64,6 +64,34 @@
   outline-offset: -2px;
 }
 
+/* The workspace gives way to the file name, but stays. */
+.sb-crumb.sb-crumb-root {
+  flex: 0 1 auto;
+  display: flex;
+  min-width: 0;
+  max-width: 14ch;
+}
+
+.sb-crumb-root > svg {
+  display: none;
+}
+
+/* A short bar has no room for the name: an icon stands for the workspace. */
+@container sb-crumbs (max-width: 240px) {
+  .sb-crumb.sb-crumb-root {
+    flex: none;
+  }
+
+  .sb-crumb-root > svg {
+    display: block;
+    color: var(--sb-ft-folder);
+  }
+
+  .sb-crumb-root > span {
+    display: none;
+  }
+}
+
 .sb-crumb-sep {
   flex: none;
   padding-inline: var(--space-2);
@@ -84,11 +112,20 @@
   flex-shrink: 0;
 }
 
-/* Always free at the end: the room of the copy and bookmark buttons, and a little to press for text mode. */
+/* Always free at the end: the room of the copy and bookmark buttons, and a little to press for search. */
 .sb-crumb-space {
   flex: 1 0 72px;
   min-width: 0;
   overflow: hidden;
+}
+
+/* Only the file name still fits. The workspace icon leads to every folder. */
+@container sb-crumbs (max-width: 110px) {
+  .sb-crumb-more,
+  .sb-crumb-more + .sb-crumb-sep,
+  .sb-crumb-space {
+    display: none;
+  }
 }
 
 .sb-crumb-hint {
@@ -124,7 +161,7 @@
   color: var(--sb-ft-folder);
 }
 
-/* The file name takes the focus for the menu key, and lets the pointer through to the input. */
+/* The file name takes the focus for the menu key, and lets the pointer through to the button. */
 .sb-crumb-file:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: -2px;

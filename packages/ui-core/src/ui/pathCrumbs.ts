@@ -1,7 +1,7 @@
 /**
- * The open file's path as separate items over the idle address bar, and the staircase menu of the
- * folders that do not fit. The input stays below and keeps its value: a press on the file name or
- * on the empty space reaches it, so only the folder buttons take the pointer.
+ * The open file's path as separate items over the address bar, and the staircase menu of the
+ * folders that do not fit. The first item is the workspace. The bar's button stays below: a press
+ * on the file name or on the empty space reaches it, so only the folder buttons take the pointer.
  */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { pickCrumbTail } from './fileBrowserChrome.ts';
@@ -30,10 +30,16 @@ export interface PathCrumbs {
 /** A right-click, or the menu key, on a folder or on the file name. */
 export type PathMenuHandler = (relPath: string, isDir: boolean, event: MouseEvent, opener: HTMLElement) => void;
 
-export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: string) => void, onMenu?: PathMenuHandler): PathCrumbs {
+export function createPathCrumbs(
+  field: HTMLElement,
+  onOpenFolder: (relPath: string) => void,
+  onMenu?: PathMenuHandler,
+  rootName?: () => string
+): PathCrumbs {
   const doc = field.ownerDocument;
   const layer = field.querySelector<HTMLElement>('.sb-addr-crumbs');
   let segments: string[] = [];
+  let root = '';
   /** How many leading folders are behind "…". */
   let hidden = 0;
   let menu: HTMLElement | null = null;
@@ -102,7 +108,12 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
     const more = hidden
       ? `<button type="button" class="sb-crumb sb-crumb-more" aria-haspopup="menu" aria-expanded="false" aria-label="Show ${hidden} more folders" title="${escapeHtml(segments.slice(0, hidden).join('/'))}">…</button>${SEPARATOR}`
       : '';
+    // Depth -1: the workspace, which stays when folders are behind "…".
+    const home = root
+      ? `<button type="button" class="sb-crumb sb-crumb-root" data-crumb="-1" title="${escapeHtml(root)}" aria-label="${escapeHtml(root)} (workspace root)">${iconSvg('folder', 14)}<span class="sb-truncate">${escapeHtml(root)}</span></button>${SEPARATOR}`
+      : '';
     row!.innerHTML =
+      home +
       more +
       segments
         .slice(hidden, -1)
@@ -144,26 +155,25 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
     const target = e.target as HTMLElement;
     const item = target.closest<HTMLElement>('.sb-crumb[data-crumb], .sb-crumb-file');
     if (item) return item;
-    const input = field.querySelector('input');
     const file = row?.querySelector<HTMLElement>('.sb-crumb-file');
-    if (!file || layer?.hidden || doc.activeElement === input) return null;
+    if (!file || layer?.hidden) return null;
     const box = file.getBoundingClientRect();
     return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom ? file : null;
   }
 
-  // A right press on the file name must not focus the input: the menu is of the path, not of the text.
+  // A right press on the file name must not focus the button below: the menu is of the path.
   field.addEventListener?.('mousedown', (e) => {
     if (onMenu && e.button === 2 && itemAt(e)) e.preventDefault();
   });
   field.addEventListener?.('contextmenu', (e) => {
     const item = onMenu ? itemAt(e) : null;
-    if (!item) return;
+    if (!item || item.classList?.contains('sb-crumb-root')) return;
     e.preventDefault();
     const depth = item.dataset.crumb;
     onMenu!(segments.slice(0, depth === undefined ? segments.length : Number(depth) + 1).join('/'), depth !== undefined, e, item);
   });
   row?.addEventListener?.('keydown', (e) => {
-    if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('sb-crumb-file')) field.querySelector('input')?.focus();
+    if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('sb-crumb-file')) field.querySelector<HTMLElement>('.sb-addr-open')?.click();
   });
 
   let hold: ReturnType<typeof setTimeout> | null = null;
@@ -190,7 +200,7 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
   });
   layer?.addEventListener('dragleave', stopHold);
 
-  // A press on a folder must not focus the bar, which would switch to text.
+  // A press on a folder must not take the focus from the page.
   layer?.addEventListener('mousedown', (e) => e.preventDefault());
   // The press ends a text editor. Its toolbar then changes, and the bar gets wider or moves.
   layer?.addEventListener('pointerdown', (down) => {
@@ -235,8 +245,10 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
   return {
     setPath(displayPath) {
       const next = pathCrumbSegments(displayPath);
-      const changed = next.join('/') !== segments.join('/');
+      const name = next.length ? (rootName?.() ?? '') : '';
+      const changed = next.join('/') !== segments.join('/') || name !== root;
       segments = next;
+      root = name;
       field.classList?.toggle('has-crumbs', segments.length > 0);
       if (layer) layer.hidden = segments.length === 0;
       if (changed) {

@@ -57,7 +57,7 @@ If Spec Explorer cannot show the open file, such as program code, the last two b
 
 Type in the search box at the top and press **Enter**. The **search page** shows every match in the folder: bookmarks, folders, files, headings and text. Each text match names the heading it sits under, so you can tell results apart before you open them.
 
-The search reads specs and data files. Turn on **All files** to include code too. To search inside one folder, right-click it and pick **Search in This Folder**.
+The search reads specs and data files. Turn on **All files** to include code too. Click the address bar, or press `Ctrl+L`, to open the folders as columns with a search box. The search covers the folder that you selected. The first item of the path is the workspace itself. To search inside one folder, you can also right-click it and pick **Search in This Folder**.
 
 Click a folder in the path at the top to browse it in **columns**, down to the headings of a file, without leaving the spec you are reading. A file without headings shows when it was last changed and, with Git, by whom. Drag a file or folder onto another folder to move it. Press the button beside the search box to keep the columns open above your spec. If your folder has no specs, Home shows the columns too.
 

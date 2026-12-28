@@ -57,7 +57,7 @@ Nếu Spec Explorer không hiển thị được tệp đang mở, chẳng hạn
 
 Gõ vào ô tìm kiếm ở trên cùng rồi nhấn **Enter**. **Trang tìm kiếm** hiển thị mọi kết quả trong thư mục: mục đánh dấu, thư mục, tệp, tiêu đề và nội dung. Mỗi kết quả nội dung cho biết nó nằm dưới tiêu đề nào, nên bạn phân biệt được các kết quả trước khi mở.
 
-Tìm kiếm đọc các đặc tả và tệp dữ liệu. Bật **All files** để tìm cả trong mã nguồn. Để tìm trong một thư mục, nhấn chuột phải vào thư mục đó và chọn **Search in This Folder**.
+Tìm kiếm đọc các đặc tả và tệp dữ liệu. Bật **All files** để tìm cả trong mã nguồn. Nhấn vào thanh địa chỉ, hoặc bấm `Ctrl+L`, để mở các thư mục theo dạng cột kèm ô tìm kiếm. Việc tìm kiếm chỉ trong thư mục bạn đang chọn. Mục đầu tiên của đường dẫn là chính workspace. Bạn cũng có thể nhấn chuột phải vào một thư mục và chọn **Search in This Folder**.
 
 Nhấn vào một thư mục trong đường dẫn ở trên cùng để duyệt theo **cột**, tới tận các tiêu đề của tệp, mà không rời đặc tả đang đọc. Tệp không có tiêu đề hiển thị thời điểm sửa lần cuối và, nếu dùng Git, người đã sửa. Kéo một tệp hoặc thư mục thả vào thư mục khác để di chuyển. Nhấn nút cạnh ô tìm kiếm để giữ các cột mở phía trên đặc tả. Nếu thư mục của bạn chưa có đặc tả, trang Home cũng hiển thị các cột.
 

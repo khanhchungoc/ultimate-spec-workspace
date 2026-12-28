@@ -5,7 +5,6 @@ import type { AppSession } from './appSession.ts';
 import type { ColumnBrowserHost } from './columnBrowser.ts';
 import { readFileDetails } from './columnDetails.ts';
 import type { FileRowRules } from './fileBrowser.ts';
-import { baseName } from './fileManage.ts';
 import { findDirNode } from './treeScroll.ts';
 
 export interface ColumnHostDeps {
@@ -23,6 +22,7 @@ export interface ColumnHostDeps {
   searchInFolder(dir: string): void;
   say(message: string): void;
   workspaceRoot(): string;
+  rootName(): string;
   canReveal: boolean;
 }
 
@@ -31,7 +31,7 @@ export function columnHost(session: AppSession, deps: ColumnHostDeps, leave: () 
   const { adapter } = deps;
   const openInNewTab = adapter.openInNewTab?.bind(adapter);
   return {
-    rootName: () => baseName(deps.workspaceRoot().replace(/[\\/]+$/, '').replace(/\\/g, '/')) || 'Workspace',
+    rootName: () => deps.rootName(),
     folder(dir) {
       if (!dir) return deps.tree();
       const read = deps.lazyDirs.get(dir);
@@ -63,10 +63,8 @@ export function columnHost(session: AppSession, deps: ColumnHostDeps, leave: () 
       fileOp: (op) => adapter.fileOp!(op),
       reload: deps.reload,
       onBookmark: deps.bookmark,
-      onSearchFolder(dir) {
-        leave();
-        deps.searchInFolder(dir);
-      },
+      // The dropdown, the pane or Home: the search opens where the user is.
+      onSearchFolder: (dir) => deps.searchInFolder(dir),
       onRemoveWorkspaceFolder: adapter.removeWorkspaceFolder && ((dir) => void adapter.removeWorkspaceFolder!(dir).then(deps.reload)),
       canReveal: deps.canReveal,
       showNotice: deps.say,
