@@ -98,6 +98,7 @@ class FakeNode {
         templatesWrap,
         offer,
         make('div', 'sb-sfp-scope-wrap'),
+        make('div', 'sb-sfp-link'),
         make('details', 'sb-sfp-exceptions'),
         status,
         previewBody,

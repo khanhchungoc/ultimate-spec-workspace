@@ -28,6 +28,8 @@ export interface FileTreeNode {
     top?: string;
     /** Outside the workspace: the target holds a workspace folder, so it is no folder to add. */
     around?: boolean;
+    /** Outside the workspace: the user lets the specs read the target. */
+    allowed?: boolean;
   };
   /** True for a top-level folder of a multi-root workspace (never for an ordinary folder). */
   workspaceRoot?: boolean;

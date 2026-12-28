@@ -48,12 +48,12 @@ export interface SpecSource {
   textOf(path: string): string | null;
   /** The Markdown files of the last `load` that the host can read. */
   files(): { path: string }[];
-  /** Parsed Markdown files already in memory (for example-template extraction). */
-  parsedFiles(): ParsedFile[];
+  /** Reads and parses these files (for example-template extraction). The last `load` stays as it is. */
+  parsed(paths: readonly string[]): Promise<ParsedFile[]>;
   /** Files of the last `load` that look like a spec in a single way. */
   clues(): WeakFile[];
-  /** The items those files would give with another folder setup. */
-  preview(setup: SpecFolderSetup): Promise<SpecItem[]>;
+  /** The items that these files, or those of the last `load`, would give with another folder setup. */
+  preview(setup: SpecFolderSetup, paths?: readonly string[]): Promise<SpecItem[]>;
 }
 
 export function createSpecSource(
@@ -84,9 +84,9 @@ export function createSpecSource(
   /** The files of the last `load`. */
   let loaded: readonly string[] = [];
 
-  const filesOf = (known: ReadonlyMap<string, string | null>): SpecFile[] => {
+  const filesOf = (known: ReadonlyMap<string, string | null>, paths: readonly string[] = loaded): SpecFile[] => {
     const files: SpecFile[] = [];
-    for (const path of loaded) {
+    for (const path of paths) {
       const text = known.get(path);
       if (typeof text === 'string') files.push({ path, text });
     }
@@ -116,12 +116,12 @@ export function createSpecSource(
   }
 
   /**
-   * Returns the texts of the last `load`, also of files that were dropped on the way. Without those,
+   * Returns the texts of the last `load`, or of other paths, also of files that were dropped on the way. Without those,
    * a spec would be gone from this answer. The next `load` reads them again.
    */
-  async function readMissing(): Promise<Map<string, string | null>> {
+  async function readMissing(paths: readonly string[] = loaded): Promise<Map<string, string | null>> {
     const known = new Map(texts);
-    const missing = loaded.filter((path) => !texts.has(path));
+    const missing = paths.filter((path) => !texts.has(path));
     const reads: { batch: string[]; asked: number; answer: Promise<ReadSpecFile[]> }[] = [];
     let next = 0;
     const readNext = (): void => {
@@ -205,12 +205,13 @@ export function createSpecSource(
       const unread = new Set(last?.found.unread);
       return loaded.filter((path) => !unread.has(path) && !isSpecSidecar(path)).map((path) => ({ path }));
     },
-    parsedFiles: () => [...parsed.values()],
-    clues: () => last?.found.clues ?? [],
-    preview: (setup) =>
+    parsed: (paths) =>
       inTurn(async () => {
-        return find(filesOf(await readMissing()), setup);
+        parseSpecs(filesOf(await readMissing(paths), paths), parsed);
+        return paths.flatMap((path) => parsed.get(path) ?? []);
       }),
+    clues: () => last?.found.clues ?? [],
+    preview: (setup, paths) => inTurn(async () => find(filesOf(await readMissing(paths), paths), setup)),
     textOf: (path) => texts.get(path) ?? null,
     drop(paths) {
       drops++;

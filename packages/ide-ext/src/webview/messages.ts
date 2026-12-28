@@ -169,6 +169,9 @@ export interface SpecCalls extends CommonCalls {
     UndoHistoryWindow | null
   >;
   saveUndoWindow: Call<{ relativePath: string; window: UndoHistoryWindow }, { total: number; index: number } | void>;
+  /** Workspace paths of links that lead outside. The host works out where they lead. */
+  allowSpecLinks: Call<{ links: string[] }>;
+  disallowSpecLinks: Call<{ links: string[] }>;
   clearAllLocalData: Call;
   remoteComments: Call<{ request: RemoteCommentsHostRequest }, RemoteCommentsHostResponse>;
 }

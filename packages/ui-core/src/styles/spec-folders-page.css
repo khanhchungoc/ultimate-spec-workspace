@@ -482,3 +482,8 @@ button.sb-sfp-arrow:focus-visible {
     padding-inline: var(--space-16);
   }
 }
+
+/* Below the picked folder: it is outside the workspace. */
+.sb-sfp-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: var(--space-8); overflow-wrap: anywhere; }
+.sb-sfp-link[hidden] { display: none; }
+.sb-sfp .sb-sfp-link .sb-sfp-slot-error { flex-basis: 100%; margin: 0; }

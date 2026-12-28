@@ -1,4 +1,4 @@
-// Bundles the extension into out/extension.js, and the scripts of its two pages into media/ (after
+// Bundles the extension into out/extension.js (with the worker files beside it), and the scripts of its two pages into media/ (after
 // copy-ui.mjs, which empties that folder). Types are checked by `tsc`, not here.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +28,8 @@ addImports(Object.keys(manifest).find((key) => manifest[key].file === 'ui-core.j
 await build({
   ...common,
   define: { UI_CORE_CHUNKS: JSON.stringify([...uiCoreChunks]) },
-  entryPoints: { extension: 'src/extension.ts' },
+  // `spec-scan.js` is the UI's spec detection, for the worker of the background scan.
+  entryPoints: { extension: 'src/extension.ts', 'spec-scan-worker': 'src/specScanWorker.ts', 'spec-scan': '../ui-core/src/specScan.ts' },
   outdir: 'out',
   platform: 'node',
   format: 'cjs',

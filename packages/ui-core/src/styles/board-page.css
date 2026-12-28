@@ -267,6 +267,8 @@
 .sb-bp-outside tr:is(:hover, :focus-within) .sb-bp-outside-copy { opacity: 1; }
 @media (hover: none) { .sb-bp-outside .sb-bp-outside-copy { opacity: 1; } }
 .sb-bp-outside .sb-bp-outside-link { padding: 0; border: 0; background: none; font: inherit; color: var(--sb-link); text-decoration: underline; cursor: pointer; }
+.sb-bp-outside button[aria-disabled='true'] { opacity: 0.6; cursor: default; }
+.sb-bp-outside .sb-bp-outside-error { color: var(--sb-danger); }
 .sb-bp-outside button:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
 @container (max-width: 720px) {
   .sb-bp-outside :is(table, tbody) { display: block; }

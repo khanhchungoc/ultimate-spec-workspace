@@ -212,6 +212,8 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
         call('loadSpecs', { setup, relativePaths }) as Promise<FoundSpecs | null | undefined>,
       save: (setup, files, found) => call('saveSpecs', { setup, files, found }),
     },
+    allowSpecLinks: (links) => call('allowSpecLinks', { links }),
+    disallowSpecLinks: (links) => call('disallowSpecLinks', { links }),
     refreshFiles: () => call('refreshFiles'),
     readTextFile: (relativePath, docRelativePath) => call('readTextFile', { relativePath, docRelativePath }),
     readBinary: (relativePath, docRelativePath) => call('readBinary', { relativePath, docRelativePath }),

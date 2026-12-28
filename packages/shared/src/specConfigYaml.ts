@@ -73,6 +73,15 @@ function parseInlineStringList(raw: string): string[] {
   return out;
 }
 
+/** True if these settings have choices of their own, so the team's file does not replace them. */
+export function hasLocalSpecChoices(setup: SpecFolderSetup | undefined): boolean {
+  return Boolean(
+    setup?.autoDetect === false ||
+      Object.keys(setup?.levels ?? {}).length > 0 ||
+      Object.keys(setup?.templates ?? {}).length > 0
+  );
+}
+
 /** Formats a SpecFolderSetup into a clearly commented `.spec-explorer.yaml` file. */
 export function serializeSpecConfigYaml(setup: SpecFolderSetup): string {
   const lines: string[] = [
