@@ -155,7 +155,7 @@ export function createWorkspaceTree(deps: WorkspaceTreeDeps): WorkspaceTree {
       ignoredDirs: deps.ignoredDirsOf(r.rootPath),
       tree: roots.length === 1 ? tree : (tree[i]?.children ?? []),
     }));
-    void savePersistedWorkspaceIndex(filePath, { version: 1, roots: snapshots }).catch(() => undefined);
+    void savePersistedWorkspaceIndex(filePath, { version: 2, roots: snapshots }).catch(() => undefined);
   }
 
   /** The file list of the last session, or null if there is none for these folders. */

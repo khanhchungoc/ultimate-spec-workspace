@@ -198,7 +198,7 @@ import { createNavigationHistory, type NavigationEntry } from './navigationHisto
 import { wantsNewTab } from './contextMenu.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import type { SpecItem } from '../specBoard.ts';
-import { isSpecInput } from '../specSidecars.ts';
+import { collectSpecLinks } from '../specLinks.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
 import {
@@ -837,6 +837,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     collectFolders(nodes);
     knownFolders = folders;
     session.knownLazyDirs = lazyDirs;
+    session.knownLinks = collectSpecLinks(nodes);
+    session.multiRoot = nodes.some((node) => node.workspaceRoot);
     session.knownPaths = collectKnownPaths(nodes);
     verifiedLocalLinkExists.clear();
     markBrokenLinks();
@@ -1476,8 +1478,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (inFile && path === session.activePath && !item.line) return false;
     if (!inFile) {
       const from = activeLoadSeq;
-      const items = await board.source
-        .load(session.knownFiles.filter(isSpecInput).sort(), session.settings.specFolders)
+      const items = await board.paths()
+        .then((paths) => board.source!.load(paths, session.settings.specFolders))
         .catch((): SpecItem[] => []);
       // The user opened something else in the meantime.
       if (from !== activeLoadSeq) return true;
@@ -13089,6 +13091,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.knownFiles = [];
       knownFolders = [];
       session.knownPaths = new Set(['']);
+      session.knownLinks = new Map();
       lazyDirCache.clear();
       treeStale = true;
     }

@@ -3,6 +3,7 @@ import type { DiagramMountHandle } from '../diagrams/diagramRouter.ts';
 import type { HtmlPageHandle } from '../diagrams/htmlPreview.ts';
 import type { CompareSession } from '../diff/compareSession.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
+import type { SpecLinks } from '../specLinks.ts';
 import type { PreviewMountHandle } from '../previews/previewTypes.ts';
 import type { EditorHandle } from './blockEditor.ts';
 
@@ -29,6 +30,10 @@ export interface AppSession {
   knownPaths: Set<string>;
   /** Folders that are not read yet. */
   knownLazyDirs: string[];
+  /** Symbolic links, and where they lead. */
+  knownLinks: SpecLinks;
+  /** The workspace has more than one folder. */
+  multiRoot: boolean;
 
   /** The open inline editor, and the block it edits. */
   activeEditor: { el: HTMLElement; handle: EditorHandle } | null;
@@ -62,6 +67,8 @@ export function createAppSession(): AppSession {
     knownFiles: [],
     knownPaths: new Set(['']),
     knownLazyDirs: [],
+    knownLinks: new Map(),
+    multiRoot: false,
     activeEditor: null,
     activeEditorDirty: false,
     editingBlockId: null,

@@ -118,3 +118,51 @@ test('the open board item is saved and marked, and does not open twice', () => {
   board.open(ALL_SPECS);
   assert.deepEqual(did, [`open ${BOARD_VIEW_PATH} ${ALL_SPECS}`]);
 });
+
+test('the empty board tells about linked folders outside the workspace, and follows the links', async () => {
+  let notice: { innerHTML: string; parentElement?: unknown } | null = null;
+  const part = () => ({ innerHTML: '', textContent: '', value: '', focus() {} });
+  const docEl = {
+    innerHTML: '',
+    ownerDocument: {
+      activeElement: null,
+      createElement: () => ({ innerHTML: '', setAttribute: () => undefined, addEventListener: () => undefined, contains: () => false, remove: () => void (notice = null) }),
+    },
+    querySelector: (selector: string) => (selector === '.sb-bp-outside' ? notice : selector === '.sb-bp-folder' ? null : part()),
+    querySelectorAll: () => [],
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    prepend: (el: { innerHTML: string; parentElement?: unknown }) => {
+      el.parentElement = docEl;
+      notice = el;
+    },
+  };
+  const asked: string[][] = [];
+  const { session, board } = openWorkspace({
+    deps: { docEl: docEl as unknown as HTMLElement },
+    adapter: {
+      readMarkdownFiles: async (paths: string[]) => {
+        asked.push(paths);
+        return [];
+      },
+    },
+  });
+  session.activePath = BOARD_VIEW_PATH;
+  session.knownFiles = ['out/a.md'];
+  session.knownLinks = new Map([['out', { real: '/shared/specs' }]]);
+  await board.refresh();
+  const html = () => notice?.innerHTML ?? '';
+  assert.match(html(), /1 linked folder is not on the board/);
+  assert.deepEqual(asked.flat(), [], 'the host is not asked for files outside');
+
+  // The specs stay the same (none), only the links change.
+  session.knownFiles = ['out/a.md', 'more/b.md'];
+  session.knownLinks = new Map([...session.knownLinks, ['more', { real: '/shared/more' }]]);
+  await board.refresh();
+  assert.match(html(), /2 linked folders are not on the board/);
+
+  session.settings.specFolders = { levels: { out: 'ignore', more: 'ignore' } };
+  await board.refresh();
+  assert.equal(notice, null);
+  board.destroyPage();
+});

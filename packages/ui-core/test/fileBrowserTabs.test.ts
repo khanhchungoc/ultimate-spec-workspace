@@ -2126,3 +2126,16 @@ test('the section can take all of the list, saves that as "full", and stays full
   h.root.querySelector('.sb-fb-all-btn')!.fire('click');
   assert.equal(filesBar.hidden, true);
 });
+
+test('the Specs section lists a spec once when a link leads to its folder', async () => {
+  const link = { real: '/ws/cart', inside: 'cart' };
+  const copy: FileTreeNode = {
+    kind: 'dir', name: 'alias', path: 'alias', symlink: true, link,
+    children: [{ kind: 'file', name: 'a.epic.md', path: 'alias/a.epic.md' }, { kind: 'file', name: 's.us.md', path: 'alias/s.us.md' }],
+  };
+  const h = specsBrowser([copy, ...specFiles], specTexts);
+  await h.browser.reload();
+  await settle();
+  assert.ok(h.row('cart/a.epic.md'));
+  assert.equal(h.row('alias/a.epic.md'), null);
+});

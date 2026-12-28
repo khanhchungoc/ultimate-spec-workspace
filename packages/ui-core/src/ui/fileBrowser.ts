@@ -49,6 +49,7 @@ import {
 import { underRoots, type SpecFolderSetup, type SpecItem, type StatusSetup } from '../specBoard.ts';
 import { foldersOfFiles, isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
 import { levelRows, mergeLevels, type LevelChoices, type WeakFile } from '../specClues.ts';
+import { collectSpecLinks, resolveSpecLinks } from '../specLinks.ts';
 import { showSpecLevels, type LevelsMode } from './specLevels.ts';
 import { createSpecSection, type SpecStatus } from './specSection.ts';
 import { attachPaneResize, PANE_MIN_HEIGHT } from './paneResize.ts';
@@ -2679,7 +2680,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const paths = collectTreeFilePaths(cachedTree);
     const root = pickedFolder();
     if (root && host.listDir && isInLazy(root, lazyDirs(cachedTree))) await readLazyDir(root, paths);
-    return [...paths].filter(isSpecInput).sort();
+    // The load has no picked folder, but the choice between two paths of a file uses it.
+    return [...resolveSpecLinks([...paths].filter(isSpecInput).sort(), collectSpecLinks(cachedTree), specState.specFolders ?? {}).paths];
   }
 
   async function readLazyDir(dirPath: string, paths?: Set<string>) {

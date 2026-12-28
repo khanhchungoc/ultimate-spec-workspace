@@ -20,7 +20,7 @@ export interface PersistedRootSnapshot {
 }
 
 export interface PersistedWorkspaceIndex {
-  version: 1;
+  version: 2;
   roots: PersistedRootSnapshot[];
 }
 
@@ -56,7 +56,7 @@ export async function loadPersistedWorkspaceIndex(
   try {
     const raw = await fsp.readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspaceIndex>;
-    if (parsed?.version !== 1 || !Array.isArray(parsed.roots)) return null;
+    if (parsed?.version !== 2 || !Array.isArray(parsed.roots)) return null;
     if (!rootsMatch(parsed.roots as PersistedRootSnapshot[], expectedRoots)) return null;
     for (const root of parsed.roots) {
       if (!root || typeof root !== 'object') return null;
@@ -104,7 +104,11 @@ export function areFileTreesEqual(a: readonly FileTreeNode[], b: readonly FileTr
       na.kind !== nb.kind ||
       Boolean(na.lazy) !== Boolean(nb.lazy) ||
       Boolean(na.hidden) !== Boolean(nb.hidden) ||
-      Boolean(na.symlink) !== Boolean(nb.symlink)
+      Boolean(na.symlink) !== Boolean(nb.symlink) ||
+      na.link?.real !== nb.link?.real ||
+      na.link?.inside !== nb.link?.inside ||
+      na.link?.top !== nb.link?.top ||
+      na.link?.around !== nb.link?.around
     ) {
       return false;
     }
