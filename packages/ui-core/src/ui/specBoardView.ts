@@ -64,8 +64,10 @@ export interface SpecPageTarget {
 }
 
 export interface SpecBoard {
-  /** Shows the header and tabs of a spec file in `container`, with its Board or List. */
+  /** Shows the header and tabs of a spec file in `container`, with its Board, List or Files. */
   renderItemPage(container: HTMLElement, key: string, tab: SpecTab, tabs: boolean): void;
+  /** The files for the Files tab of an item. */
+  fileCount(key: string): number;
   /** Null if the item of this scope has no file of its own. */
   pageOf(scope: string): SpecPageTarget | null;
   /** Where the last visit of this Board or List was scrolled to. */
@@ -183,6 +185,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** Where `activeBoardPage` is, and what it shows if that is the page of a spec file. */
   let pageContainer: HTMLElement | null = null;
   let itemPage: { key: string; tab: SpecTab; tabs: boolean } | null = null;
+  let filesScope = ''; // The item without a file whose Files tab is open. Unlike Board and List, it is not saved.
   let activeFoldersPage: SpecFoldersPageController | null = null;
   let foldersReq: { dir: string; mode: SpecLevelsMode } = { dir: '', mode: 'change' };
   let foldersReturnTo = '';
@@ -253,6 +256,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
 
   function openBoardView(scope: string) {
     if (session.activePath === BOARD_VIEW_PATH && boardScope === scope) return;
+    filesScope = '';
     void loadFile(BOARD_VIEW_PATH, scope);
   }
 
@@ -379,7 +383,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
           onViewChange: (view) => {
             if (itemPage) return deps.selectTab(view);
             if (view === 'spec') return;
-            saveSpecSetting({ specView: view });
+            filesScope = view === 'files' ? boardScope : ''; if (view !== 'files') saveSpecSetting({ specView: view });
             renderBoardView();
           },
           openTabInNewTab: adapter.openInNewTab
@@ -411,7 +415,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     if (page) return deps.showSpecPage(page);
     const focused = docEl.ownerDocument?.activeElement;
     clearPage();
-    mountPage(docEl, session.settings.specView ?? 'board');
+    mountPage(docEl, filesScope === boardScope ? 'files' : session.settings.specView ?? 'board');
     showSpecsNotices(focused);
     scheduleStickyUpdate();
   }
@@ -745,7 +749,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   return {
-    renderItemPage,
+    renderItemPage, fileCount: (key) => readBoardFiles().get(key)?.files.length ?? 0,
     pageOf,
     savedScroll: () => (savedBoard?.scope === boardScope ? savedBoard.state.scrollTop ?? 0 : 0),
     decorateSheet(body, path) {

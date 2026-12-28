@@ -1,5 +1,5 @@
 /**
- * The page of a spec file: the header and tabs of the board above the file. Board and List hide the file,
+ * The page of a spec file: the header and tabs of the board above the file. Board, List and Files hide the file,
  * and Spec shows it. The file is loaded all the time, so a tab keeps unsaved edits.
  */
 import type { SpecItem } from '../specBoard.ts';
@@ -10,7 +10,7 @@ import type { NavigationHistory } from './navigationHistory.ts';
 import { renderSpecBreadcrumbHtml } from './specFileHeader.ts';
 import type { SpecBoard, SpecPageTarget } from './specBoardView.ts';
 
-/** Set on the root while the file is hidden behind Board or List. */
+/** Set on the root while the file is hidden behind another tab. */
 const HIDDEN_CLASS = 'sb-spec-board-tab';
 
 export interface SpecPageDeps {
@@ -36,7 +36,7 @@ export function pageItem(model: SpecModel, path: string, heading: string | null)
   return own;
 }
 
-/** Every spec above a story has tabs, also if nothing is below it yet. */
+/** Every spec above a story has Board and List, also if nothing is below it yet. */
 export function hasTabs(model: SpecModel, item: SpecItem): boolean {
   return item.level !== 'story' || (model.nodes.get(item.key)?.children.length ?? 0) > 0;
 }
@@ -93,7 +93,8 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     }
     path = filePath;
     if (wanted === 'auto') wanted = defaultTab(model, item);
-    if (!hasTabs(model, item) || session.compareSession || review) wanted = 'spec';
+    const offered = wanted === 'spec' || (wanted === 'files' ? deps.board.fileCount(item.key) > 0 : hasTabs(model, item));
+    if (!offered || session.compareSession || review) wanted = 'spec';
     shown = true;
     const entry = navHistory.current();
     if (entry?.path === filePath) entry.view = wanted;
@@ -179,7 +180,7 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     switchItem,
     sync,
     replaceBoard,
-    /** True while Board or List hide the file. */
+    /** True while another tab hides the file. */
     hidesFile: hidden,
     /** The tab of the open page, for a file that was renamed or a tab that the host replaces. */
     tab: (): SpecTab | 'auto' | undefined => (shown ? wanted : undefined),

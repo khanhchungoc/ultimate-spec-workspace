@@ -45,7 +45,7 @@ export interface BoardPageData extends BoardPageMarks {
   view: SpecTab;
   /** What the item of this page is about. Null if it has no text of its own. It changes only with the model or the scope. */
   about?: { summary: string } | null;
-  /** Set for the page of a spec file. Without `tabs`, the file shows right below the header. */
+  /** Set for the page of a spec file. Without `tabs`, it has no Board and List, as for a story. */
   page?: { tabs: boolean };
   /** Widths of the list columns after the first one, in pixels. */
   widths?: readonly number[];
@@ -223,18 +223,17 @@ function copyHtml(item: SpecItem | null): string {
   return `<button type="button" class="sb-bp-copy sb-icon-btn is-lg" data-bp-copy="${path}" title="Copy path: ${path}" aria-label="Copy path of ${escapeHtml(item.title)}">${iconSvg('copy', 14)}</button>`;
 }
 
-/** The description of the item, then the way to the whole text, the visuals and the files. Open files are below. */
-function aboutHtml(node: SpecNode, data: BoardPageData, state: BoardPageState): string {
+/** The description of the item, then its visuals. */
+function aboutHtml(node: SpecNode, data: BoardPageData): string {
   const { item } = node;
   if (!item) return '';
   const summary = data.about?.summary ? `<p class="sb-bp-summary">${escapeHtml(data.about.summary)}</p>` : '';
-  const read = data.page?.tabs ? '<button type="button" class="sb-bp-read" data-bp-tab="spec">Read full spec →</button>' : '';
-  const links = read + visualsHtml(data, item) + filesButtonHtml(data, item, state);
+  const links = visualsHtml(data, item);
   if (!summary && !links) return '';
-  return `<div class="sb-bp-about">${summary}${links ? `<div class="sb-bp-links">${links}</div>` : ''}${filesHtml(data, item, state)}</div>`;
+  return `<div class="sb-bp-about">${summary}${links ? `<div class="sb-bp-links">${links}</div>` : ''}</div>`;
 }
 
-function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData, state: BoardPageState): string {
+function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData): string {
   const { item } = node;
   let crumbs = '';
   if (node.key !== ALL_SPECS) {
@@ -248,7 +247,7 @@ function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData, state: 
   const status = item?.status ? renderStatusPillHtml(item.status) : '';
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
-  return `<div class="sb-bp-trail">${crumbs}<h1 class="sb-bp-h1">${icon}<span class="sb-bp-title">${escapeHtml(node.title)}</span>${copyHtml(item)}${changeHtml(data, item)}</h1></div><div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${urgent}</div>${aboutHtml(node, data, state)}`;
+  return `<div class="sb-bp-trail">${crumbs}<h1 class="sb-bp-h1">${icon}<span class="sb-bp-title">${escapeHtml(node.title)}</span>${copyHtml(item)}${changeHtml(data, item)}</h1></div><div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${urgent}</div>${aboutHtml(node, data)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -455,6 +454,10 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   }
   if (model.items.size === 0) return `<p class="sb-bp-empty">No specs found in this workspace.</p>`;
   const node = scopeNode(model, data.scope);
+  if (data.view === 'files') {
+    const parts = filesOf(data, node.item).length > 0 ? fileParts(data, node.item!) : [];
+    return parts.length > 0 ? `<ul class="sb-bp-files">${parts.map((part) => `<li>${part}</li>`).join('')}</ul>` : '<p class="sb-bp-empty">No files</p>';
+  }
   const isList = data.view === 'list';
   const cards = cardsOf(node, data.view);
   if (cards.length === 0 && !(isList && node.children.length > 0)) return `<p class="sb-bp-empty">No stories yet</p>`;
@@ -502,13 +505,16 @@ export function nextExpand(data: BoardPageData, state: BoardPageState): { label:
   return open.length > 0 ? { label: 'Collapse all', icon: 'collapse-all', open: [] } : { label: 'Expand all', icon: 'expand-all', open: keys };
 }
 
-const hasTools = ({ model, scope, view }: BoardPageData): boolean => view !== 'spec' && !!model && scopeNode(model, scope).children.length > 0;
+const hasTools = ({ model, scope, view }: BoardPageData): boolean => (view === 'board' || view === 'list') && !!model && scopeNode(model, scope).children.length > 0;
 
-/** Board and List of an item without a file, plus Spec for the page of a spec. A story has no tabs. */
-function tabsHtml({ model, page, scope, view, changes }: BoardPageData): string {
-  if (page ? !page.tabs : !model || scopeNode(model, scope).children.length === 0) return '';
-  const path = model?.items.get(scope)?.path;
-  return specTabsHtml(view, (page && model?.items.get(scope)?.level) || null, (path && changes?.get(path)) || null);
+/** Board and List of an item without a file, plus Spec for the page of a spec, and Files. A story has no Board and List. */
+function tabsHtml(data: BoardPageData): string {
+  const { model, page, scope, view, changes } = data;
+  if (!page && !model) return '';
+  const item = model?.items.get(scope) ?? null, files = filesOf(data, item).length;
+  const boards = page ? page.tabs : files > 0 || scopeNode(model!, scope).children.length > 0;
+  const path = item?.path;
+  return specTabsHtml(view, (page && item?.level) || null, (path && changes?.get(path)) || null, files, boards);
 }
 
 function countText(data: BoardPageData, state: BoardPageState): string {
@@ -554,7 +560,7 @@ function tabRowHtml(data: BoardPageData, state: BoardPageState): string {
 
 /** Pure HTML so tests need no browser. */
 export function renderBoardPageHtml(data: BoardPageData, state: BoardPageState): string {
-  const head = data.model && data.model.items.size > 0 ? headHtml(data.model, scopeNode(data.model, data.scope), data, state) : '';
+  const head = data.model && data.model.items.size > 0 ? headHtml(data.model, scopeNode(data.model, data.scope), data) : '';
   return (
     `<div class="sb-bp"><header class="sb-bp-head">${head}</header>` +
     tabRowHtml(data, state) +
@@ -600,7 +606,7 @@ export function createBoardPage(
   };
   const renderHead = (): void => {
     const head = part('.sb-bp-head');
-    if (head && current.model) head.innerHTML = headHtml(current.model, scopeNode(current.model, current.scope), current, state);
+    if (head && current.model) head.innerHTML = headHtml(current.model, scopeNode(current.model, current.scope), current);
   };
   const renderTabs = (): void => {
     const tabs = part('.sb-bp-tabs');
