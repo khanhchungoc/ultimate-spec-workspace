@@ -689,7 +689,7 @@ export function createCommentsController(
       badge.innerHTML = iconSvg('info', 12);
     }
     const { line, tools } = buildCommentLine(document, {
-      author: meta?.label ?? 'Unknown author',
+      author: meta?.label ?? 'Comment',
       date: meta?.date ? { label: meta.date, title: meta.dateTitle } : undefined,
       badge,
     });
@@ -812,7 +812,7 @@ export function createCommentsController(
           const rText = document.createElement('div');
           rText.className = 'sb-comment-text sb-comment-reply-text';
           rText.textContent = replyText;
-          const reply = buildCommentLine(document, { author: 'Unknown author' });
+          const reply = buildCommentLine(document, { author: 'Reply' });
           reply.tools.append(
             buildCommentTool(document, 'edit', 'Edit reply', () => {
               editingCommentId = null;
