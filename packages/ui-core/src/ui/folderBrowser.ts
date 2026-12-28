@@ -146,12 +146,18 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
     grown?.observe(made.el);
     trigger()?.setAttribute('aria-expanded', 'true');
     const view = doc.defaultView;
+    // In VS Code a press outside the page sends no event here: the page only loses the focus.
+    const onBlur = (): void => {
+      if (!made.busy() && !doc.querySelector(MODAL)) close();
+    };
+    view?.addEventListener('blur', onBlur);
     view?.addEventListener('resize', place);
     stop = () => {
       unwatch();
       grown?.disconnect();
       trigger()?.setAttribute('aria-expanded', 'false');
       view?.removeEventListener('resize', place);
+      view?.removeEventListener('blur', onBlur);
     };
     place();
     return made;
