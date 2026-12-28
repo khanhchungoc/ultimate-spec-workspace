@@ -163,16 +163,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.sb-colb .sb-colb-row.is-open::before {
-  content: '';
-  position: absolute;
-  inset-block: var(--space-4);
-  inset-inline-start: 0;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--sb-accent);
-}
-
 /* Over the end of the name: names have the full width, and are not cut again on hover. */
 .sb-colb-actions {
   position: absolute;
@@ -180,6 +170,9 @@
   inset-inline-end: var(--space-4);
   display: flex;
   align-items: center;
+  /* The name fades out before the button. */
+  padding-inline-start: var(--space-16);
+  mask-image: linear-gradient(to right, transparent, #000 var(--space-12));
   background: linear-gradient(var(--sb-colb-tint), var(--sb-colb-tint)), var(--sb-pop-bg);
   opacity: 0;
   pointer-events: none;

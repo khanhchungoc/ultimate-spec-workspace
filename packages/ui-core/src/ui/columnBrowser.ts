@@ -47,7 +47,12 @@ export interface ColumnBrowser {
   destroy(): void;
 }
 
+/** Without names to fit: a folder that loads or is empty. */
 const WIDTH = 230;
+/** A new column fits its longest name, between these two. */
+const MIN_FIT = 140;
+const MAX_FIT = 320;
+/** The user can go further by hand. */
 const MIN_WIDTH = 120;
 const MAX_WIDTH = 640;
 const NARROW = 480;
@@ -81,7 +86,10 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   let typed = '';
   let typedTimer: ReturnType<typeof setTimeout> | null = null;
   let previewTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Set by the user. */
   const widths = new Map<string, number>();
+  /** Fitted once when the column opens, so that nothing moves under the pointer later. */
+  const fitted = new Map<string, number>();
   const read = new Map<string, FileTreeNode[] | 'error'>();
   const stale = new Set<string>();
   const loading = new Set<string>();
@@ -159,7 +167,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       if (hidden.length) body += hiddenToggleHtml(folder, shownHidden.has(folder)) + (shownHidden.has(folder) ? hidden.map(row).join('') : '');
       if (!body) body = emptyHtml('This folder is empty');
     }
-    return columnHtml(folder, folder, label, widths.get(folder) ?? WIDTH, body);
+    return columnHtml(folder, folder, label, widths.get(folder) ?? fitted.get(folder) ?? WIDTH, body);
   }
 
   function headingColumn(): string {
@@ -169,7 +177,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       const top = Math.min(...headings.map((h) => h.depth));
       body = headings.map((h, i) => headingRowHtml(h, top, i === 0, true)).join('') || emptyHtml('No headings');
     }
-    return columnHtml(HEADINGS_KEY, null, `Headings of ${baseName(headingsOf)}`, widths.get(HEADINGS_KEY) ?? WIDTH, body);
+    return columnHtml(HEADINGS_KEY, null, `Headings of ${baseName(headingsOf)}`, widths.get(HEADINGS_KEY) ?? fitted.get(HEADINGS_KEY + headingsOf) ?? WIDTH, body);
   }
 
   function renderBack(): void {
@@ -204,6 +212,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     selection.clear();
     if (cursor) selection.add(cursor);
     ensureTabStop();
+    if (!narrow) fitNewColumns();
     fitNames(cols);
     for (const c of columns()) c.scrollTop = scrolls.get(c.parentElement!.dataset.colbKey) ?? 0;
     cols.scrollLeft = scrollLeft;
@@ -273,12 +282,33 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     fitNames(wrap);
   }
 
-  function fitColumn(wrap: HTMLElement): void {
-    const rows = Array.from(wrap.querySelectorAll<HTMLElement>('[data-colb-name]'));
-    if (!rows.length) return;
+  /** The width that shows every name of the column in full. 0: it has no names. */
+  function fullWidth(wrap: HTMLElement): number {
+    const labels = Array.from(wrap.querySelectorAll<HTMLElement>('[data-colb-name]'));
     // What a row needs besides its name, plus the name in full.
-    const need = rows.map((label) => wrap.offsetWidth - label.clientWidth + measurer(label)(label.dataset.colbName!));
-    setWidth(wrap, Math.ceil(Math.max(...need)) + 2);
+    const need = labels.map((label) => wrap.offsetWidth - label.clientWidth + measurer(label)(label.dataset.colbName!));
+    return need.length ? Math.ceil(Math.max(...need)) + 2 : 0;
+  }
+
+  function fitNewColumns(): void {
+    const wraps = Array.from(cols.querySelectorAll<HTMLElement>('.sb-colb-wrap'));
+    const idOf = (wrap: HTMLElement): string => wrap.dataset.colbKey! + (wrap.dataset.colbKey === HEADINGS_KEY ? headingsOf : '');
+    const shown = new Set(wraps.map(idOf));
+    for (const id of fitted.keys()) if (!shown.has(id)) fitted.delete(id);
+    const fresh = wraps.filter((w) => !widths.has(w.dataset.colbKey!) && !fitted.has(idOf(w)));
+    const full = fresh.map(fullWidth);
+    fresh.forEach((wrap, i) => {
+      if (!full[i]) return;
+      const width = Math.max(MIN_FIT, Math.min(MAX_FIT, full[i]));
+      fitted.set(idOf(wrap), width);
+      wrap.style.setProperty('--sb-colb-width', `${width}px`);
+    });
+  }
+
+  function fitColumn(wrap: HTMLElement): void {
+    const width = fullWidth(wrap);
+    if (!width) return;
+    setWidth(wrap, width);
     // Keep the edge in reach.
     wrap.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
