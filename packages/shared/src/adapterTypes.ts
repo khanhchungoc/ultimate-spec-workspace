@@ -22,6 +22,10 @@ export interface FileTreeNode {
     real: string;
     /** Workspace path of the target, in the form of `path` ('' for the root folder). Absent outside the workspace. */
     inside?: string;
+    /** Outside the workspace: the highest folder of the same Git repository that several links may share. */
+    top?: string;
+    /** Outside the workspace: the target holds a workspace folder, so it is no folder to add. */
+    around?: boolean;
   };
   /** True for a top-level folder of a multi-root workspace (never for an ordinary folder). */
   workspaceRoot?: boolean;

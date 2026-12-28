@@ -17,8 +17,13 @@ export type SpecLinks = ReadonlyMap<string, SpecLink>;
 export interface OutsideLink {
   /** The path of the link in the workspace. */
   link: string;
-  /** The real folder to add to the workspace. */
+  /** The real folder of the link (of its file for a file link). */
   real: string;
+  /** Where the link leads. */
+  target: string;
+  /** See `FileTreeNode.link.top`. */
+  top?: string;
+  around?: boolean;
   /** The link is one file, not a folder. */
   isFile: boolean;
   /** Its Markdown files, by their path through the link. */
@@ -81,7 +86,7 @@ export function resolveSpecLinks(
       if (!row) {
         const isFile = link === path;
         const folder = isFile ? info.real.slice(0, Math.max(info.real.lastIndexOf('/'), info.real.lastIndexOf('\\'))) : info.real;
-        outside.set(link, (row = { link, real: folder, isFile, files: [] }));
+        outside.set(link, (row = { link, real: folder, target: info.real, top: info.top, around: info.around, isFile, files: [] }));
       }
       row.files.push(path);
       continue;
@@ -99,6 +104,78 @@ export function resolveSpecLinks(
       .filter(({ link, isFile }) => !isIgnored(link, setup) && isKept(isFile ? link : `${link}/x`, setup))
       .sort((a, b) => a.link.localeCompare(b.link)),
   };
+}
+
+/** One folder to add to the workspace, for one or more outside links. */
+export interface OutsideGroup {
+  real: string;
+  /** The paths of the links, sorted. */
+  links: string[];
+  /** Its Markdown files. A file behind two links counts once. */
+  count: number;
+  /** No link leads to the folder itself, so it can hold files that no link shows. */
+  broad: boolean;
+}
+
+/** The segments of a real path, of Windows or not. */
+const segments = (path: string): string[] => path.replace(/(.)[\\/]+$/, '$1').split(/[\\/]/).filter((part, i) => part !== '' || i === 0);
+
+const isWithin = (parts: readonly string[], folder: readonly string[]): boolean => folder.every((part, i) => part === parts[i]);
+
+/** The closest folder that holds all of them, in the text of the first one. */
+function commonParent(paths: readonly string[]): string {
+  const all = paths.map(segments);
+  let shared = all[0].length;
+  for (const parts of all) {
+    let same = 0;
+    while (same < shared && parts[same] === all[0][same]) same++;
+    shared = same;
+  }
+  if (shared === all[0].length) return paths[0];
+  // The segments and the separators between them.
+  const text = paths[0].split(/([\\/])/);
+  const folder = text.slice(0, shared * 2 - 1).join('');
+  // A root keeps its separator: `/` or `C:\`.
+  return folder === '' || folder.endsWith(':') ? folder + text[1] : folder;
+}
+
+/**
+ * Links with the same `top` share their closest common folder. A folder that is equal to or inside
+ * the folder of another group joins that group. A link alone keeps its own folder. A link to a folder
+ * around the workspace is left out: that folder is never one to add.
+ */
+export function groupOutsideLinks(outside: readonly OutsideLink[]): OutsideGroup[] {
+  const together = new Map<string, OutsideLink[]>();
+  for (const link of outside) {
+    if (link.around) continue;
+    const key = link.top ? `top:${link.top}` : `own:${link.real}`;
+    together.set(key, [...(together.get(key) ?? []), link]);
+  }
+
+  const groups: { real: string; parts: string[]; members: OutsideLink[] }[] = [];
+  const found = [...together.values()].map((members) => {
+    const real = commonParent(members.map((link) => link.real));
+    return { real, parts: segments(real), members };
+  });
+  // Shallow folders first, so each one finds the group around it.
+  for (const next of found.sort((a, b) => a.parts.length - b.parts.length)) {
+    const around = groups.find((group) => isWithin(next.parts, group.parts));
+    if (around) around.members.push(...next.members);
+    else groups.push(next);
+  }
+
+  return groups
+    .map(({ real, parts, members }) => {
+      const files = new Set(
+        members.flatMap(({ link, target, isFile, files }) =>
+          files.map((file) => segments(isFile ? target : `${target}/${file.slice(link.length + 1)}`).join('/'))
+        )
+      );
+      // The folder of a file link holds more than that file.
+      const broad = !members.some((link) => !link.isFile && segments(link.real).length === parts.length && isWithin(segments(link.real), parts));
+      return { real, links: members.map((link) => link.link).sort((a, b) => a.localeCompare(b)), count: files.size, broad };
+    })
+    .sort((a, b) => a.real.localeCompare(b.real));
 }
 
 /**
