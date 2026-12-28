@@ -819,7 +819,8 @@ export function createLinkActionController(
       closePopover(false);
       void callbacks.onOpenUnsupported(parsed.targetPath);
     } else {
-      void openModal(parsed, anchor);
+      // A link in the section being edited: closing the sheet gives the typing back to that section.
+      void openModal(parsed, anchor.closest<HTMLElement>('[contenteditable="true"]') ?? anchor);
     }
     return true;
   }
