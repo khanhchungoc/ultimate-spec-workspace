@@ -53,7 +53,7 @@ class StubEl {
   }
 }
 
-/** A bar with room for three buttons beside the file name. */
+/** A bar with room for three folder buttons and the file button. */
 function mount(rootName?: () => string) {
   const doc = Object.assign(new StubEl(), { body: new StubEl(), defaultView: null, createElement: () => new StubEl() });
   const appended: StubEl[] = [];
@@ -62,14 +62,14 @@ function mount(rootName?: () => string) {
   field.closest = () => root as unknown as StubEl;
   const layer = field.querySelector('.sb-addr-crumbs');
   const row = layer.querySelector('.sb-crumb-row');
-  Object.defineProperty(row, 'clientWidth', { value: 300 });
+  Object.defineProperty(row, 'clientWidth', { value: 400 });
   Object.defineProperty(row, 'scrollWidth', { get: () => (row.innerHTML.match(/<button/g) ?? []).length * 100 });
   const opened: string[] = [];
   const crumbs = createPathCrumbs(field as unknown as HTMLElement, (path) => opened.push(path), undefined, rootName);
   Object.assign(row.querySelector('.sb-crumb-more'), { ownerDocument: doc });
   const click = (match: string, crumb?: number) => {
     const target = new StubEl();
-    const hit = Object.assign(new StubEl(), { dataset: { crumb: String(crumb) } });
+    const hit = Object.assign(new StubEl(), { dataset: crumb === undefined ? {} : { crumb: String(crumb) } });
     target.closest = ((sel: string) => (sel === match ? (match === '.sb-crumb-more' ? row.querySelector(match) : hit) : null)) as () => StubEl | null;
     layer.listeners.get('click')!({ target });
   };
@@ -86,6 +86,15 @@ test('a folder item opens its own path, and its press does not reach the input',
   assert.equal(prevented, true);
   click('[data-crumb]', 1);
   assert.deepEqual(opened, ['docs/plans']);
+});
+
+test('clicking the file name opens its parent folder, or workspace root for top-level files', () => {
+  const { crumbs, opened, click } = mount(() => 'my-specs');
+  crumbs.setPath('docs/plans/my-plan.md');
+  click('.sb-crumb-file');
+  crumbs.setPath('README.md');
+  click('.sb-crumb-file');
+  assert.deepEqual(opened, ['docs/plans', '']);
 });
 
 test('folders that do not fit are steps of the "…" menu, and Escape gives the focus back', () => {
@@ -114,7 +123,7 @@ test('each folder item and each step of the menu takes drops for its own folder,
   assert.deepEqual(targets(row.innerHTML), ['a b/c/d/e', 'a b/c/d/e/f']);
   click('.sb-crumb-more');
   assert.deepEqual(targets(appended[0].innerHTML), ['a b', 'a b/c', 'a b/c/d']);
-  assert.match(row.innerHTML, /<span class="sb-crumb-file" tabindex="0">g\.md<\/span>/);
+  assert.match(row.innerHTML, /<button type="button" class="sb-crumb sb-crumb-file" title="g\.md">g\.md<\/button>/);
 });
 
 test('a new fit during a press waits for the release, so that the pressed item stays', async (t) => {
@@ -140,8 +149,8 @@ test('a new fit during a press waits for the release, so that the pressed item s
   assert.match(row.innerHTML, /data-crumb="1"/);
 });
 
-test('the workspace is the first item, stays beside "…" and opens the whole workspace', () => {
-  const { crumbs, row, opened, click } = mount(() => 'my-specs');
+test('the workspace is the first item, stays beside "…", and leads the "…" menu', () => {
+  const { crumbs, row, opened, appended, click } = mount(() => 'my-specs');
   crumbs.setPath('docs/my-plan.md');
   assert.match(row.innerHTML, /^<button[^>]*sb-crumb-root" data-crumb="-1"[^>]*aria-label="my-specs \(workspace root\)"/);
   click('[data-crumb]', -1);
@@ -149,4 +158,13 @@ test('the workspace is the first item, stays beside "…" and opens the whole wo
   crumbs.setPath('a/b/c/d/e/f.md');
   assert.match(row.innerHTML, /sb-crumb-more/);
   assert.match(row.innerHTML, /sb-crumb-root/);
+  click('.sb-crumb-more');
+  const menu = appended[0];
+  const steps = [...menu.innerHTML.matchAll(/--sb-stair:(\d+)" title="([^"]+)"/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual(steps, ['0:my-specs', '1:a', '2:b', '3:c', '4:d']);
+  const rootTarget = new StubEl();
+  const rootHit = Object.assign(new StubEl(), { dataset: { crumb: '-1' } });
+  rootTarget.closest = ((sel: string) => (sel === '[data-crumb]' ? rootHit : null)) as () => StubEl | null;
+  menu.listeners.get('click')!({ target: rootTarget });
+  assert.deepEqual(opened, ['', '']);
 });
