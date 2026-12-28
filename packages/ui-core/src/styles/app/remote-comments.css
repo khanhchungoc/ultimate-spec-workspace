@@ -528,8 +528,9 @@
 }
 .sb-remote-comment-img-btn:hover { border-color: var(--sb-accent); }
 .sb-remote-comment-img-btn:focus-visible,
-.sb-remote-image-thumb-btn:focus-visible,
-.sb-remote-composer-textarea:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
+.sb-remote-image-thumb-btn:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
+/* The section cuts what is outside it, so the ring stays inside the box. */
+.sb-remote-composer-textarea:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: -2px; }
 
 .sb-remote-comment-body img,
 .sb-remote-comment-img { display: block; max-width: 100%; max-height: 240px; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }

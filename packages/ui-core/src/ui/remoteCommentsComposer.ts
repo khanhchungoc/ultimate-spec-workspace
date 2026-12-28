@@ -272,8 +272,9 @@ export function createRemoteCommentsComposer(doc: Document, opts: RemoteComposer
   const textarea = doc.createElement('textarea');
   textarea.className = 'sb-remote-composer-textarea';
   textarea.rows = 2;
-  textarea.placeholder = 'Write a reply... (Ctrl+Enter to post, paste image)';
-  textarea.setAttribute('aria-label', 'Write a reply');
+  const prompt = opts.target.replyTo ? 'Write a reply' : 'Write a comment';
+  textarea.placeholder = `${prompt}... (Ctrl+Enter to post, paste image)`;
+  textarea.setAttribute('aria-label', prompt);
   textarea.value = opts.initialText ?? '';
   textarea.disabled = busy;
 

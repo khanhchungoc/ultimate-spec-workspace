@@ -128,10 +128,10 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
       paneEl.innerHTML = '';
       return;
     }
-    const note = status !== 'error' && result?.truncated ? 'Too many links: the list is not complete.' : '';
+    const note = status !== 'error' && result?.truncated ? 'Too many links: the list is not complete.' : 'Files that link here';
     const headHtml =
       `<div class="sb-refs-head">` +
-      (note ? `<span class="sb-refs-note">${note}</span>` : '') +
+      `<span class="sb-refs-note">${note}</span>` +
       `<button type="button" class="sb-icon-btn is-sm sb-refs-refresh" data-refs-refresh aria-label="Refresh references" title="Refresh references"${busy ? ' disabled' : ''}>${iconSvg('refresh', 13)}</button>` +
       `</div>`;
 
