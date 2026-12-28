@@ -11,13 +11,13 @@
 
 /*
  * The menu of a row is beside the panel, so that the panel does not clip it.
- * The height fits the longest column, from about 8 rows up to the room that folderBrowser.ts
- * sets, and never gets smaller while open (--sb-colb-peak).
+ * The height fits the longest column, from 180px (about 5 rows plus the header) up to the room
+ * that folderBrowser.ts sets, and never gets smaller while open (--sb-colb-peak).
  */
 .sb-colb-drop {
   position: fixed;
   z-index: var(--sb-z-popover);
-  min-height: min(max(calc(var(--sb-colb-row-height) * 10), var(--sb-colb-peak, 0px)), var(--sb-colb-room));
+  min-height: min(max(180px, var(--sb-colb-peak, 0px)), var(--sb-colb-room));
   max-height: var(--sb-colb-room);
 }
 
@@ -273,7 +273,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
   padding: var(--space-4);
   box-sizing: border-box;
 }
