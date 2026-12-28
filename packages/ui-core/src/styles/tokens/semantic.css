@@ -19,7 +19,6 @@
   --sb-contrast-active-border: var(--sb-ide-contrast-active-border, transparent);
   --sb-hover: var(--sb-ide-hover, rgba(15, 23, 42, 0.04));
   --sb-action-hover: var(--sb-ide-action-hover, rgba(15, 23, 42, 0.07));
-  --sb-breadcrumb-bg: var(--sb-ide-breadcrumb-bg, var(--sb-bg));
 
   /* Buttons, links, toggles, inputs, focus */
   --sb-accent: var(--sb-ide-accent, #2563eb);

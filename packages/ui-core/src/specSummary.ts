@@ -105,6 +105,8 @@ export function specSummary(markdown: string, inside: ReadonlySet<string> = new 
 }
 
 export interface SpecFact {
+  /** The written value, if `value` shows something else. */
+  hint?: string;
   name: string;
   value: string;
 }

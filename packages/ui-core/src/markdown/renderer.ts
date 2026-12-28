@@ -7,6 +7,7 @@ import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { ALLOWED_RENDERABLE_TAGS, FORBIDDEN_CONTAINER_TAGS, parseTaggedHtml, type TaggedNode } from './taggedHtml.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
+import { extractHeaderMetadata, findDuplicateTitleHeadingIndex, renderCompactFrontmatterHtml } from '../ui/specFileHeader.ts';
 import { highlightCode } from './codeHighlight.ts';
 import { gherkinLinesHtml, isGherkinBlock } from './gherkin.ts';
 import { slugifyHeading } from './linkSlicer.ts';
@@ -17,8 +18,8 @@ export type { FrontmatterEntry, ParsedFrontmatter } from './frontmatter.ts';
 const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
 import { escapeHtml } from './escapeHtml.ts';
-import { statusKey } from '../specStatus.ts';
-export { escapeHtml };
+import { priorityTone, STATUS_TONES, statusKey, statusTone, type FrontmatterTone } from '../specStatus.ts';
+export { escapeHtml, priorityTone, STATUS_TONES, statusTone, type FrontmatterTone };
 import { isSafeLocalFileUrl, sanitizeLinkHref } from './linkSafety.ts';
 export { isSafeLocalFileUrl, sanitizeLinkHref };
 
@@ -590,47 +591,6 @@ export function tagTone(text: string): number {
 const STATUS_KEY_RE = /^(status|state|stage)$/i;
 const PRIORITY_KEY_RE = /^(priority|moscow)$/i;
 
-export type FrontmatterTone = 'done' | 'active' | 'blocked' | 'waiting' | 'neutral';
-
-/** Lower-case, with spaces, dashes and underscores treated alike: `In-Review` = `in review`. */
-function toneKey(value: string): string {
-  return value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
-}
-
-export const STATUS_TONES: Record<string, FrontmatterTone> = {
-  done: 'done', complete: 'done', completed: 'done', approved: 'done', accepted: 'done', released: 'done', closed: 'done', signed: 'done', 'signed off': 'done',
-  ready: 'done', resolved: 'done', fixed: 'done', verified: 'done', passed: 'done', shipped: 'done', deployed: 'done', published: 'done', live: 'done', ga: 'done', merged: 'done', implemented: 'done', final: 'done', finalized: 'done', ratified: 'done', adopted: 'done', launched: 'done', delivered: 'done', certified: 'done', greenlit: 'done',
-  blocked: 'blocked', rejected: 'blocked', cancelled: 'blocked', canceled: 'blocked',
-  failed: 'blocked', error: 'blocked', broken: 'blocked', declined: 'blocked', stalled: 'blocked', stuck: 'blocked', 'at risk': 'blocked', overdue: 'blocked',
-  review: 'active', 'in review': 'active', 'under review': 'active', reviewing: 'active', 'peer review': 'active', 'code review': 'active', 'qa review': 'active', 'design review': 'active',
-  progress: 'active', 'in progress': 'active', active: 'active', doing: 'active', wip: 'active', working: 'active',
-  open: 'active', started: 'active', developing: 'active', implementing: 'active', 'in dev': 'active', 'in development': 'active',
-  test: 'active', 'in test': 'active', testing: 'active', 'in testing': 'active', qa: 'active', 'in qa': 'active', validating: 'active', verifying: 'active', staging: 'active', canary: 'active', 'rolling out': 'active', triaged: 'active', assigned: 'active', reopened: 'active',
-  draft: 'waiting', drafting: 'waiting', idea: 'waiting', outline: 'waiting', sketch: 'waiting', discovery: 'waiting', exploring: 'waiting',
-  pending: 'waiting', waiting: 'waiting', 'on hold': 'waiting', hold: 'waiting', proposed: 'waiting', rfc: 'waiting',
-  todo: 'waiting', 'to do': 'waiting', backlog: 'waiting', planned: 'waiting', scheduled: 'waiting', queued: 'waiting', upcoming: 'waiting',
-  paused: 'waiting', snoozed: 'waiting', deferred: 'waiting', postponed: 'waiting', 'on ice': 'waiting', icebox: 'waiting', triage: 'waiting', 'needs triage': 'waiting',
-  'ready for review': 'waiting', 'needs review': 'waiting', 'pending review': 'waiting', 'awaiting review': 'waiting', 'awaiting approval': 'waiting', 'needs approval': 'waiting', 'needs info': 'waiting', 'needs changes': 'waiting', 'changes requested': 'waiting',
-};
-
-const TONE_BY_KEY = new Map(Object.entries(STATUS_TONES).map(([word, tone]) => [statusKey(word), tone]));
-
-/** Colour for a status value. Only the words listed here are coloured; anything else stays neutral. */
-export function statusTone(value: string): FrontmatterTone {
-  return TONE_BY_KEY.get(statusKey(value)) ?? 'neutral';
-}
-
-const PRIORITY_TONES: Record<string, FrontmatterTone> = {
-  p0: 'blocked', p1: 'blocked', blocker: 'blocked', critical: 'blocked', highest: 'blocked', urgent: 'blocked', must: 'blocked',
-  p2: 'waiting', high: 'waiting', should: 'waiting',
-  p3: 'active', medium: 'active', could: 'active',
-};
-
-/** Colour for a priority: red (P0, P1, blocker, critical, highest, urgent, Must), amber (P2, high, Should), blue (P3, medium, Could), else neutral (including Won't). */
-export function priorityTone(value: string): FrontmatterTone {
-  return PRIORITY_TONES[toneKey(value).split(' ')[0]] ?? 'neutral';
-}
-
 /** Link for a value (or null); lets the caller decide what counts as a link. `warning` marks a best guess. */
 export type FrontmatterLinkResolver = (key: string, text: string) => { href: string; warning?: string } | null;
 
@@ -786,9 +746,21 @@ export function renderBlockHtml(block: SpecBlock): string {
 
 /** Read-only HTML for a whole document (link previews); `<details>` accordions become native ones. */
 export function renderMarkdownDocument(markdown: string): string {
+  const blocks = parseSpecBlocks(markdown);
+  const fmBlock = blocks.find((b) => b.type === 'frontmatter');
+  const fmMeta = fmBlock ? extractHeaderMetadata(fmBlock.value ?? '') : null;
+  const duplicateHeadingIdx = fmMeta?.title
+    ? findDuplicateTitleHeadingIndex(
+        blocks,
+        fmMeta.title,
+        fmMeta.id || undefined,
+        (b) => !parseCommentBlockRaw(b.raw) && !isRenderableHtmlBlock(b.raw)
+      )
+    : -1;
   let openAccordions = 0;
-  const html = parseSpecBlocks(markdown)
-    .map((block) => {
+  const html = blocks
+    .map((block, idx) => {
+      if (idx === duplicateHeadingIdx) return '';
       if (block.details === 'open') {
         openAccordions += 1;
         return `<details class="spec-details"${block.startsOpen ? ' open' : ''}><summary class="spec-details-toggle">${escapeHtml(block.summary ?? '')}</summary>`;
@@ -805,6 +777,10 @@ export function renderMarkdownDocument(markdown: string): string {
         !isRenderableHtmlBlock(block.raw)
       ) {
         return '';
+      }
+      if (block.type === 'frontmatter') {
+        const headerHtml = renderCompactFrontmatterHtml(block.value ?? '', renderFrontmatterValueHtml);
+        return headerHtml ? `<div class="sb-block">${headerHtml}</div>` : '';
       }
       return `<div class="sb-block">${renderBlockHtml(block)}</div>`;
     })

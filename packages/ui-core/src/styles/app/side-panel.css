@@ -168,18 +168,6 @@
   display: none;
 }
 
-/* The path bar ends where the docked side panel starts. */
-@media (min-width: 961px) {
-  .sb-spec-path:has(+ .sb-main-layout > .sb-right-panel:not([hidden])) {
-    margin-right: var(--sb-right-panel-width, var(--sb-right-panel-width-default));
-  }
-}
-
-/* The path bar has its own room above the page. The panel starts beside it, at the toolbar. */
-.sb-spec-path:not([hidden]) + .sb-main-layout > .sb-right-panel {
-  margin-top: calc(-1 * var(--sb-breadcrumb-height, 30px));
-}
-
 /* The page scrollbar stays at the page's visible edge, not on top of the side panel. */
 .sb-main-layout:has(> .sb-right-panel:not([hidden])) ~ .sb-main-scrollbar {
   margin-right: min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw);
