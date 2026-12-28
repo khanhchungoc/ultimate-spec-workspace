@@ -358,6 +358,8 @@
 .sb-colb .sb-colb-row {
   /* The colour of the row's state, shared with the button over it. */
   --sb-colb-tint: transparent;
+  /* White in the accent: a dark accent shows on a dark background, and the fill stays pale on a light one. */
+  --sb-colb-accent: color-mix(in srgb, var(--sb-accent) 70%, white);
   align-items: center;
   gap: var(--space-6);
   min-height: var(--sb-colb-row-height);
@@ -378,15 +380,40 @@
 }
 
 .sb-colb .sb-colb-row.is-on-path {
-  --sb-colb-tint: var(--sb-action-hover);
+  --sb-colb-tint: color-mix(in srgb, var(--sb-colb-accent) 22%, transparent);
 }
 
 .sb-colb .sb-colb-row.is-selected {
-  --sb-colb-tint: var(--sb-selection);
+  --sb-colb-tint: color-mix(in srgb, var(--sb-colb-accent) 36%, transparent);
 }
 
 .sb-colb .sb-colb-row:is(:hover, .is-on-path, .is-selected) {
   background: var(--sb-colb-tint);
+}
+
+/*
+ * The accent fills alone have too little contrast in many themes. The left bar and the keyboard frame
+ * use the text colour, which each theme keeps clear of its background.
+ * A border, not a background: forced colours remove backgrounds.
+ */
+.sb-colb .sb-colb-row:is(.is-on-path, .is-selected)::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-4);
+  inset-inline-start: 0;
+  border-inline-start: 3px solid var(--sb-fg);
+  border-radius: var(--radius-hair);
+  pointer-events: none;
+}
+
+.sb-colb .sb-colb-row:focus-visible {
+  outline: 1px solid var(--sb-fg);
+  outline-offset: -1px;
+}
+
+/* The frame above replaces the thin one of the file list. */
+.sb-colb .sb-colb-row:is(:focus-visible, .is-selected:not(.active))::after {
+  box-shadow: none;
 }
 
 .sb-colb .sb-colb-row.is-open > .sb-tree-item-label {
