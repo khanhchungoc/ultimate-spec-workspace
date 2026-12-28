@@ -17,7 +17,8 @@ import {
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
-import { attachFileManagement, parentDir, workspaceMarkdownLink, type FileMenuAction, type SpecsMenuState } from './fileManage.ts';
+import { copyLinkButtonHtml, handleCopyLinkClick } from './copyLinkButton.ts';
+import { attachFileManagement, parentDir, type FileMenuAction, type SpecsMenuState } from './fileManage.ts';
 export type { FileMenuAction };
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import {
@@ -240,6 +241,15 @@ export interface FileBrowserController {
   /** Narrow the Specs section and the board to this folder. */
   openAsSpecs?(relPath: string): void;
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
+  /** How this list shows a file or folder, for other lists of the same files. */
+  rows: FileRowRules;
+}
+
+export interface FileRowRules {
+  isHidden(node: FileTreeNode): boolean;
+  /** The change mark of the row: a class and the HTML of the marker. */
+  marker(path: string, isDir: boolean): { cls: string; html: string };
+  toggleHidden(path: string): void;
 }
 
 export function isMarkdownFile(filePath: string): boolean {
@@ -1467,7 +1477,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   stickyEl.addEventListener('click', (e) => {
-    if (handleCopyMdClick(e)) return;
+    if (handleCopyLinkClick(e, doc, host.fileOp && ((op) => host.fileOp!(op)))) return;
     const row = (e.target as HTMLElement).closest('.sb-tree-item') as HTMLElement | null;
     if (!row) return;
     if (row.dataset.stickyMore) {
@@ -1514,9 +1524,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function copyPathBtnHtml(path: string, isDir = false): string {
     // Review mode has its own row button (add a note); one button per row is enough.
-    if (review.active) return '';
-    const target = isDir ? 'folder' : 'file';
-    return `<button class="sb-tree-copy-btn sb-icon-btn is-sm" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite to AI: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
+    return review.active ? '' : copyLinkButtonHtml(path, isDir ? 'folder' : 'file');
   }
 
   function discardBtnHtml(path: string, isDir = false): string {
@@ -3813,25 +3821,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     host.onAddFileNote?.(path, { top: r.top, left: r.left, bottom: r.bottom, right: r.right });
   }
 
-  function handleCopyMdClick(e: Event): boolean {
-    const copyBtn = (e.target as HTMLElement).closest('[data-copy-md-path]') as HTMLElement | null;
-    if (!copyBtn?.dataset.copyMdPath) return false;
-    e.stopPropagation();
-    const text = workspaceMarkdownLink(copyBtn.dataset.copyMdPath);
-    if (host.fileOp) {
-      void host.fileOp({ op: 'copyText', text });
-    } else {
-      void doc.defaultView?.navigator?.clipboard?.writeText?.(text);
-    }
-    copyBtn.classList.add('is-copied');
-    copyBtn.innerHTML = iconSvg('check', 12);
-    setTimeout(() => {
-      copyBtn.classList.remove('is-copied');
-      copyBtn.innerHTML = iconSvg('cite', 12);
-    }, 1200);
-    return true;
-  }
-
   function handleDiscardClick(e: Event): boolean {
     const discardBtn = (e.target as HTMLElement).closest('[data-discard-path]') as HTMLElement | null;
     if (!discardBtn?.dataset.discardPath) return false;
@@ -3847,7 +3836,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function handleRowButtons(e: MouseEvent): boolean {
     if (handleDiscardClick(e)) return true;
-    if (handleCopyMdClick(e)) return true;
+    if (handleCopyLinkClick(e, doc, host.fileOp && ((op) => host.fileOp!(op)))) return true;
     const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
     if (noteBtn?.dataset.addFileNote) {
       e.stopPropagation();
@@ -4042,6 +4031,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         render();
       }
     },
+    rows: { isHidden: (node) => isNodeHidden(node), marker: fileActivityMarker, toggleHidden: toggleHidePath },
     setGitChanges: applyGitChanges,
     setActivePath(path) {
       const changedActive = path !== activePath && Boolean(path);

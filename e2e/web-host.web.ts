@@ -1,95 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { buildDocx } from './docxFixture';
 import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageStates } from './htmlPageFixture';
-
-const FOLDER = 'web-e2e';
-const FIXTURES: Record<string, string> = {
-  'index.md': '# Index\n\nOpening paragraph.\n\nSee [the rules](rules.md).\n',
-  'flow.md': '# Flow\n\nText before.\n\n```mermaid\nflowchart LR\n  Web[Web app] --> API[Booking API]\n  API --> DB[Database]\n```\n\nText after.\n',
-  'rules.md': '# Rules\n\nRule one.\n',
-  'page.html':
-    '<!doctype html><html><body><p id="out">before script</p>' +
-    '<script>document.getElementById("out").textContent = "changed by script";</script></body></html>\n',
-  'form.pdf':
-    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
-    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF',
-  'text.pdf': textPdf(0),
-  'rotated.pdf': textPdf(90),
-  'scan.pdf': scanPdf(),
-};
-
-/** A one-page PDF with two lines of text. */
-function textPdf(rotate: number): string {
-  const content = 'BT /F1 20 Tf 20 60 Td (Hello PDF text) Tj 0 -30 Td (Second line) Tj ET';
-  return (
-    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
-    `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Rotate ${rotate}/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
-    `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj\n` +
-    '5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF'
-  );
-}
-
-/** A one-page PDF with one fax-coded picture, as scanners make them. Its left half is black. */
-function scanPdf(): string {
-  const picture = '2bcc3245fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc00400400>';
-  const content = 'q 200 0 0 100 0 0 cm /Im1 Do Q';
-  return (
-    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
-    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</XObject<</Im1 5 0 R>>>>>>endobj\n' +
-    `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj\n` +
-    '5 0 obj<</Type/XObject/Subtype/Image/Width 400/Height 200/BitsPerComponent 1/ColorSpace/DeviceGray' +
-    '/Filter[/ASCIIHexDecode/CCITTFaxDecode]/DecodeParms[null<</K -1/BlackIs1 true/Columns 400/Rows 200>>]' +
-    `/Length ${picture.length}>>stream\n${picture}\nendstream endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF`
-  );
-}
-
-/** Fills a private browser folder (OPFS) and hands it to the app in place of the folder picker. */
-async function openFolder(page: Page): Promise<void> {
-  await page.addInitScript((folder) => {
-    window.showDirectoryPicker = async () =>
-      (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
-  }, FOLDER);
-  await page.goto('/');
-  await page.evaluate(
-    async ({ folder, files }) => {
-      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
-      for (const [name, text] of Object.entries(files)) {
-        const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
-        await writable.write(text);
-        await writable.close();
-      }
-    },
-    { folder: FOLDER, files: FIXTURES }
-  );
-  await page.getByRole('button', { name: 'Open folder…' }).click();
-  await expect(page.locator('#app .sb-root')).toBeVisible();
-}
-
-/** The file's text in the folder, or null when there is no such file. */
-function readFile(page: Page, name: string): Promise<string | null> {
-  return page.evaluate(
-    async ({ folder, name }) => {
-      try {
-        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
-        return await (await (await dir.getFileHandle(name)).getFile()).text();
-      } catch (err) {
-        if ((err as DOMException).name === 'NotFoundError') return null;
-        // A save was replacing the file at this moment: callers poll, so they read it again.
-        if ((err as DOMException).name === 'NotReadableError') return '(being saved)';
-        throw err;
-      }
-    },
-    { folder: FOLDER, name }
-  );
-}
-
-async function openFile(page: Page, name: string): Promise<void> {
-  // The address hash is how the web host opens a given file.
-  await page.evaluate((file) => {
-    location.hash = new URLSearchParams({ file }).toString();
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, name);
-}
+import { FIXTURES, FOLDER, openFile, openFolder, readFile } from './webFolder';
 
 test.describe('@web web host', () => {
   let errors: string[] = [];
@@ -488,4 +400,123 @@ test.describe('@web web host', () => {
     await expect(pages.nth(2).locator('a', { hasText: 'good' })).toHaveAttribute('href', 'https://example.com/');
     await expect(pages.nth(2).locator('a', { hasText: 'bad' })).not.toHaveAttribute('href');
   });
+});
+
+test('@web the address bar opens a folder from "…", and a pasted Markdown link with Enter', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
+  });
+  const folders = [
+    'product-requirements', 'authentication-and-identity', 'sign-up-and-onboarding-flows', 'regional-variants-europe',
+    'business-account-verification', 'email-confirmation-journeys',
+  ];
+  const deep = `${folders.join('/')}/double-opt-in.md`;
+  await openFolder(page, { [deep]: '# Double opt-in\n' });
+  await openFile(page, deep);
+  const bar = page.locator('#app .sb-addr-field');
+  await expect(bar.locator('.sb-crumb-file')).toHaveText('double-opt-in.md');
+
+  await bar.locator('.sb-crumb-more').click();
+  await page.getByRole('menu', { name: 'Folders above' }).getByRole('menuitem', { name: folders[1] }).click();
+  // The file list shows that folder, and the document stays.
+  await expect(page.locator(`#app .sb-tree-item:has-text("${folders[2]}")`).first()).toBeVisible();
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Double opt-in');
+  await expect(page.locator('#app .sb-addr-input')).not.toBeFocused();
+
+  await page.keyboard.press('Control+l');
+  await page.locator('#app .sb-addr-input').fill('[The rules](rules.md)');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Rules');
+  await expect(bar.locator('.sb-crumb-file')).toHaveText('rules.md');
+  expect(errors).toEqual([]);
+});
+
+const GUIDE = '# Guide\n\nFirst paragraph.\n\n## Setup\n\nInstall it.\n\n## Usage\n\nRun it.\n';
+
+/** Opens docs/guide.md, then the columns from the "docs" item of its path. */
+async function openColumns(page: Page) {
+  await openFolder(page, { 'docs/guide.md': GUIDE, 'docs/other.md': '# Other\n\n## Details\n\nText.\n', 'docs/empty/': '' });
+  await openFile(page, 'docs/guide.md');
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Guide');
+  await page.locator('#app .sb-addr-field .sb-crumb', { hasText: 'docs' }).click();
+  const columns = page.locator('#app .sb-colb');
+  await expect(columns).toBeVisible();
+  return columns;
+}
+
+test('@web folder columns: a file opens behind them, a new file and a rename keep the place', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
+  });
+  const columns = await openColumns(page);
+  const row = (path: string) => columns.locator(`.sb-colb-row[data-open-path="${path}"], .sb-colb-row[data-toggle-dir="${path}"]`);
+  const title = page.locator('#app .sb-doc h1');
+
+  await row('docs/other.md').click();
+  await expect(title).toContainText('Other');
+  await expect(columns.locator('.sb-colb-heading')).toHaveText(['Other', 'Details']);
+
+  await row('docs/empty').click();
+  const empty = columns.locator('.sb-colb-col[data-dir-children="docs/empty"]');
+  await expect(empty).toContainText('This folder is empty');
+  await empty.click({ button: 'right', position: { x: 20, y: 150 } });
+  await expect(page.getByRole('menuitem', { name: /New Folder/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Paste/ })).toBeVisible();
+  await page.getByRole('menuitem', { name: /New File/ }).click();
+  const input = columns.locator('.sb-fb-name-input');
+  await input.fill('note.md');
+  await input.press('Enter');
+  await expect(row('docs/empty/note.md')).toBeVisible();
+  await expect.poll(() => readFile(page, 'docs/empty/note.md')).not.toBeNull();
+
+  await row('docs/empty').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  await input.fill('filled');
+  await input.press('Enter');
+  await expect(row('docs/filled/note.md')).toBeVisible();
+  await expect(row('docs/filled')).toHaveAttribute('aria-expanded', 'true');
+  await expect(columns.locator('.sb-colb-title')).toHaveText('filled');
+
+  await row('docs/guide.md').click();
+  await expect(title).toContainText('Guide');
+  await columns.locator('.sb-colb-heading', { hasText: 'Usage' }).click();
+  await expect(columns).toHaveCount(0);
+  await expect(page.locator('#app .sb-doc h2', { hasText: 'Usage' })).toBeInViewport();
+  expect(errors).toEqual([]);
+});
+
+test('@web folder columns ask before they leave unsaved edits, and Cancel keeps the open file', async ({ page }) => {
+  const columns = await openColumns(page);
+  // The columns lie over the top of the page: edit first, then open them again.
+  await page.keyboard.press('Escape');
+  await expect(columns).toHaveCount(0);
+  const paragraph = page.locator('#app .sb-block[data-block-type="paragraph"]').first();
+  await paragraph.click();
+  await expect(paragraph).toHaveClass(/sb-editing/);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' UNSAVED');
+  await page.locator('#app .sb-addr-field .sb-crumb', { hasText: 'docs' }).click();
+  const guide = columns.locator('.sb-colb-row[data-open-path="docs/guide.md"]');
+  const other = columns.locator('.sb-colb-row[data-open-path="docs/other.md"]');
+  const dialog = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+
+  await other.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(columns).toBeVisible();
+  await expect(guide).toHaveAttribute('aria-current', 'page');
+  await expect(other).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#app .sb-doc')).toContainText('First paragraph. UNSAVED');
+
+  await other.click();
+  await dialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Other');
+  await expect(other).toHaveAttribute('aria-current', 'page');
+  await expect(columns).toBeVisible();
+  expect(await readFile(page, 'docs/guide.md')).toBe(GUIDE);
 });

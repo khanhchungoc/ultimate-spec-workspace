@@ -41,7 +41,7 @@ test('@web data, Gherkin and SQL files open in the text editor with colours and 
   await expect(page.locator('#app .sb-root')).toBeVisible();
 
   for (const [name, { coloured }] of Object.entries(FILES)) {
-    const row = page.locator(`#app .sb-tree-item[data-open-path="${name}"]`);
+    const row = page.locator(`#app .sb-file-browser .sb-tree-item[data-open-path="${name}"]`);
     await expect(row.locator('.sb-tree-file-icon')).not.toHaveAttribute('data-tone', 'other');
     await row.click();
     await expect(page).toHaveURL(new RegExp(name));

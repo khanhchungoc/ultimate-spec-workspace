@@ -132,7 +132,7 @@ export interface SpecCalls extends CommonCalls {
   takePendingSearchFolder: Call<NoArgs, string | null>;
   takePendingOpenBoard: Call<NoArgs, string | null>;
   takePendingSpecFolders: Call<NoArgs, { dir: string; mode: SpecLevelsMode } | null>;
-  revealFolder: Call<{ relativePath: string }>;
+  revealFolder: Call<{ relativePath: string; onlyIfVisible?: boolean }>;
   getReviewedCopy: Call<{ relativePath: string }, string | null>;
   saveReviewedCopy: Call<{ relativePath: string; text: string }>;
   deleteReviewedCopy: Call<{ relativePath: string }>;

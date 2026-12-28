@@ -1336,6 +1336,20 @@ async function openSpecFileInNewTab(
   }
 }
 
+/** `onlyIfVisible`: only to follow the columns, so the sidebar must not open or take the focus. */
+async function revealInSidebar(relPath: string, onlyIfVisible: boolean): Promise<void> {
+  if (onlyIfVisible) {
+    if (specFilesView?.isVisible()) specFilesView.revealFolder(relPath);
+    return;
+  }
+  try {
+    await vscode.commands.executeCommand('baSpecBrowser.files.focus');
+  } catch {
+    /* sidebar view command unavailable */
+  }
+  specFilesView?.revealFolder(relPath);
+}
+
 function bindSpecBrowserWebview(
   context: vscode.ExtensionContext,
   webviewPanel: vscode.WebviewPanel,
@@ -2439,17 +2453,10 @@ function bindSpecBrowserWebview(
           reply(true, pendingSpecFolders);
           pendingSpecFolders = null;
           break;
-        case 'revealFolder': {
-          const relPath = String(msg.relativePath ?? '');
-          try {
-            await vscode.commands.executeCommand('baSpecBrowser.files.focus');
-          } catch {
-            /* sidebar view command unavailable */
-          }
-          specFilesView?.revealFolder(relPath);
+        case 'revealFolder':
+          await revealInSidebar(String(msg.relativePath ?? ''), msg.onlyIfVisible === true);
           reply(true);
           break;
-        }
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;

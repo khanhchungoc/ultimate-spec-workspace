@@ -59,6 +59,8 @@ Gõ vào ô tìm kiếm ở trên cùng rồi nhấn **Enter**. **Trang tìm ki�
 
 Tìm kiếm đọc các đặc tả và tệp dữ liệu. Bật **All files** để tìm cả trong mã nguồn. Để tìm trong một thư mục, nhấn chuột phải vào thư mục đó và chọn **Search in This Folder**.
 
+Nhấn vào một thư mục trong đường dẫn ở trên cùng để duyệt theo **cột**, tới tận các tiêu đề của tệp, mà không rời đặc tả đang đọc. Kéo một tệp hoặc thư mục thả vào thư mục khác để di chuyển. Nhấn nút cạnh ô tìm kiếm để giữ các cột mở phía trên đặc tả. Nếu thư mục của bạn chưa có đặc tả, trang Home cũng hiển thị các cột.
+
 Nhấn **biểu tượng đánh dấu** trong ô tìm kiếm để lưu lại một đặc tả, hoặc một mục riêng trong đó. Nhóm các mục đánh dấu vào thư mục, ví dụ mỗi bản phát hành một thư mục.
 
 ## Làm việc với hai thư mục cạnh nhau

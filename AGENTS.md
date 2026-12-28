@@ -30,9 +30,9 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | X | Y |
 |---|---|
 | State that many parts share | `core/ui/appSession.ts` (`AppSession`), see "Session and feature modules" |
-| App shell, toolbar, `...` menu | `core/ui/app.ts`: `container.innerHTML` in `mountSpecBrowser`, `updateSaveUi`, `updateNavUi` |
+| App shell, toolbar, `...` menu | `core/ui/app.ts`: `container.innerHTML` in `mountSpecBrowser`, `core/ui/appToolbarHtml.ts`, `updateSaveUi`, `updateNavUi` |
 | Open, save, outside change of a file | `core/ui/app.ts`: `loadFile`, `saveToDisk`, `handleExternalChange`, `renderNotices` |
-| File list | `core/ui/fileBrowser.ts` (`createFileBrowser`), `fileManage.ts` (menu, drag, rename), `treeNames.ts`; VS Code sidebar: `fileBrowserView.ts`, `ext/specFilesView.ts` |
+| File list | `core/ui/fileBrowser.ts` (`createFileBrowser`), `fileManage.ts` (menu, drag, rename), `fileDrop.ts` (files from the computer), `treeNames.ts`, `copyLinkButton.ts`; change marks without a sidebar in the page: `core/ui/hostFileList.ts`; VS Code sidebar: `fileBrowserView.ts`, `ext/specFilesView.ts` |
 | Tables | `core/ui/tableEditor.ts`, `tableSelection.ts`, `tableSpotlight.ts`, `core/markdown/tableCells.ts`; `app.ts`: `mountInteractiveTable`, `attachTableViewHeaderHandles` |
 | Block editor | `core/ui/blockEditor.ts`, `richEditHelpers.ts`, `crossBlockSelection.ts`, `core/markdown/richSerializer.ts`; `app.ts`: `openBlockEditor` |
 | Action bar on a selection | `core/ui/actionBar.ts` (`getActionBarGroups`); `app.ts`: `buildBlockActionContext`, `updateSelectionBar` |
@@ -40,7 +40,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Review notes, Cite to AI | `core/ui/reviewMode.ts` (`createReviewMode`), `reviewTray.ts`, `snipCapture.ts`, `core/markdown/reviewNotes.ts`; `ext/chatBridge.ts`, `ext/reviewSnips.ts` |
 | Diffs, changes list | `core/diff/diffEngine.ts`, `diffUi.ts`, `core/ui/changesController.ts`, `changesList.ts`; `app.ts`: `recomputeDiffs`; baseline text: `ext/reviewedCopies.ts` |
 | Version history, compare | `core/ui/compareView.ts` (`createCompareView`), `historyPanel.ts`, `core/diff/compareSession.ts`; `ext/gitHistory.ts`, `ext/localHistoryStore.ts` |
-| Search, address bar, find in file | `core/search.ts`, `shared/search.ts` (limits), `core/ui/searchPage.ts`, `searchShared.ts`, `addressBar.ts`, `findReplace.ts`; text search on disk: `ext/searchText.ts` |
+| Search, address bar, find in file | `core/search.ts`, `shared/search.ts` (limits), `core/ui/searchPage.ts`, `searchShared.ts`, `addressBar.ts`, `findReplace.ts`; path items over the address bar and the folder menu: `core/ui/pathCrumbs.ts`; pasted paths, links and breadcrumbs: `core/pastedPath.ts`; folder columns: `core/ui/folderBrowser.ts` (dropdown, pinned pane, Home, menu of a path item), `folderPane.ts` (pane under the toolbar, its height and saved state), `columnBrowser.ts` (the component), `columnHost.ts` (what it needs from the app), `columnDrag.ts`, `columnScrollbars.ts`, `columnRows.ts`, `columnModel.ts`; text search on disk: `ext/searchText.ts` |
 | Bookmarks, Home | `core/bookmarks.ts`, `core/ui/bookmarksPane.ts`, `homePage.ts`, `storyMap.ts` |
 | Spec board | `core/ui/specBoardView.ts` (`createSpecBoard`: reads the specs, opens the board), `boardPage.ts`, `specColumns.ts`, `core/specView.ts`; Specs section of the file list: `core/ui/specSection.ts`; symbolic links: `core/specLinks.ts` (one path for each file), `core/ui/outsideLinksNotice.ts`, `ext/linkInfo.ts` |
 | Spec folders page, examples | `core/ui/specFoldersPage.ts`, `specScopeStep.ts` (the folder with all specs, the question after a drag from the VS Code sidebar), `specFolderTree.ts` (exceptions), `specTemplateSlots.ts` (one row for each example), `specExamplePicker.ts`; rules learned from examples: `core/specTemplates.ts`; `shared/specConfigYaml.ts` |

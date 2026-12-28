@@ -22,7 +22,7 @@
     "packages/ui-core/src/ui/commentsPanel.ts": 1200,
     "packages/ui-core/src/ui/crossBlockSelection.ts": 1000,
     "packages/ui-core/src/ui/fileBrowser.ts": 4300,
-    "packages/ui-core/src/ui/fileManage.ts": 1700,
+    "packages/ui-core/src/ui/fileManage.ts": 1600,
     "packages/ui-core/src/ui/linkPreview.ts": 900,
     "packages/ui-core/src/ui/richEditHelpers.ts": 1000,
     "packages/ui-core/src/ui/searchPage.ts": 1100,
@@ -55,7 +55,7 @@
     "packages/ui-core/src/ui/crossBlockSelection.ts#extractBoundaryEdit": 175,
     "packages/ui-core/src/ui/fileBrowser.ts#createFileBrowser": 650,
     "packages/ui-core/src/ui/fileBrowser.ts#render": 225,
-    "packages/ui-core/src/ui/fileManage.ts#attachFileManagement": 225,
+    "packages/ui-core/src/ui/fileManage.ts#attachFileManagement": 200,
     "packages/ui-core/src/ui/tableEditor.ts#mountTableEditor": 300,
     "packages/ui-core/src/ui/tableEditor.ts#onEditorKeyDown": 225,
     "packages/web/src/webAdapter.ts#runOp": 175

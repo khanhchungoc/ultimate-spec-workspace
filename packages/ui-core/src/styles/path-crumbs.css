@@ -1,0 +1,132 @@
+/* The path as items over the idle address bar (ui/pathCrumbs.ts). The input stays below. */
+.sb-addr-crumbs {
+  /* Above the input, which is painted as its own layer once it is see-through. */
+  z-index: 1;
+  position: absolute;
+  inset-block: 0;
+  /* Past the search icon: field padding, icon and gap. */
+  inset-inline: calc(var(--space-8) + 14px + var(--space-6)) 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+  font-family: var(--sb-font-ui);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sb-addr-crumbs[hidden],
+.sb-addr-field:has(.sb-addr-input:is(:focus, [aria-expanded="true"])) .sb-addr-crumbs {
+  display: none;
+}
+
+/* Not `color`: forced colours would paint the text again. */
+.sb-addr-field.has-crumbs .sb-addr-input:not(:focus, [aria-expanded="true"]) {
+  opacity: 0;
+}
+
+/* Ctrl+L would cover the path; the copy button takes its place on hover. */
+.sb-addr-field.has-crumbs .sb-addr-input:not(:focus) ~ .sb-addr-hint-slot > .sb-addr-shortcut {
+  display: none;
+}
+
+.sb-crumb-row {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+}
+
+.sb-crumb {
+  appearance: none;
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-secondary);
+  font: inherit;
+  line-height: var(--leading-normal);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.sb-crumb:hover,
+.sb-crumb[aria-expanded="true"] {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-crumb:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+.sb-crumb-sep {
+  flex: none;
+  padding-inline: var(--space-2);
+  color: var(--sb-muted);
+}
+
+.sb-crumb-file {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: var(--space-4);
+  color: var(--sb-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-crumb-row.is-measuring .sb-crumb-file {
+  flex-shrink: 0;
+}
+
+/* Always free at the end: the room of the copy and bookmark buttons, and a little to press for text mode. */
+.sb-crumb-space {
+  flex: 1 0 72px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sb-crumb-hint {
+  display: inline-block;
+  padding-inline-start: var(--space-8);
+  color: var(--sb-muted);
+  opacity: 0.7;
+}
+
+.sb-crumb-probe {
+  position: absolute;
+  visibility: hidden;
+}
+
+.sb-crumb-menu {
+  position: fixed;
+  z-index: var(--sb-z-popover);
+  min-width: 180px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: 75dvh;
+  overflow-y: auto;
+}
+
+.sb-crumb-stair {
+  /* The level, set on each row by pathCrumbs.ts. */
+  --sb-stair: 0;
+  /* One step for each level, up to a limit, so that deep paths stay readable. */
+  padding-inline-start: calc(var(--space-8) + min(var(--sb-stair) * 14px, 112px));
+  text-align: start;
+}
+
+.sb-crumb-menu .sb-menu-item.sb-crumb-stair > svg {
+  color: var(--sb-ft-folder);
+}
+
+/* The file name takes the focus for the menu key, and lets the pointer through to the input. */
+.sb-crumb-file:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}

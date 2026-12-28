@@ -61,6 +61,9 @@ export interface UserSettings {
   tableColWidths?: Record<string, number[]>;
   drawerPinned?: boolean;
   drawerWidth?: number;
+  /** The folder columns stay open as a pane under the toolbar, and the height of that pane. */
+  folderPanePinned?: boolean;
+  folderPaneHeight?: number;
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
   rightPanelWidth?: number;

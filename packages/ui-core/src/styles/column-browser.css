@@ -1,0 +1,345 @@
+/* Folders as columns (ui/columnBrowser.ts). Rows share the look of the file list. */
+.sb-colb {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  font-family: var(--sb-font-ui);
+  font-size: var(--text-sm);
+  color: var(--sb-fg);
+}
+
+/* The menu of a row is beside the panel, so that the panel does not clip it. */
+.sb-colb-drop {
+  position: fixed;
+  z-index: var(--sb-z-popover);
+}
+
+.sb-colb-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  background: var(--sb-pop-bg);
+  border: 1px solid var(--sb-popover-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--sb-pop-shadow);
+}
+
+.sb-colb-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-8);
+  border-bottom: 1px solid var(--sb-border);
+  color: var(--sb-muted);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-colb-title {
+  flex: 1;
+  line-height: var(--leading-relaxed);
+}
+
+.sb-colb-back {
+  appearance: none;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-8);
+  border: 0;
+  border-bottom: 1px solid var(--sb-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-colb-back[hidden] {
+  display: none;
+}
+
+.sb-colb-back:hover {
+  background: var(--sb-action-hover);
+}
+
+.sb-colb-back:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+/* Holds the columns and the scrollbar along their bottom edge, which must not scroll with them. */
+.sb-colb-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-colb-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+}
+
+.sb-colb-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+  width: var(--sb-colb-width);
+  min-height: 0;
+}
+
+.sb-colb-col {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+  box-sizing: border-box;
+}
+
+/* A column is not an opened folder of the tree: no indent guide. */
+.sb-colb-col.sb-tree-children::before {
+  content: none;
+}
+
+.sb-colb-resize {
+  flex: none;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  background: linear-gradient(transparent, var(--sb-border) 18%, var(--sb-border) 60%, transparent 96%) center / 1px 100% no-repeat;
+}
+
+@media (prefers-contrast: more) {
+  .sb-colb-resize {
+    background-image: linear-gradient(var(--sb-border), var(--sb-border));
+  }
+}
+
+.sb-colb-resize:hover,
+.sb-colb-resize:active {
+  background-image: linear-gradient(var(--sb-accent), var(--sb-accent));
+  background-size: 2px 100%;
+}
+
+/* Overlay scrollbars (ui/columnScrollbars.ts). Colours and states: those of the file list. */
+.sb-colb-bar-y {
+  /* Beside the resize grip. */
+  right: 8px;
+}
+
+.sb-colb-view.has-x .sb-colb-bar-y {
+  bottom: 10px;
+}
+
+.sb-colb.is-narrow .sb-colb-bar-y {
+  right: 0;
+}
+
+.sb-colb-bar-x {
+  top: auto;
+  left: 0;
+  width: auto;
+  height: 10px;
+  z-index: 5;
+}
+
+.sb-colb-bar-x > .sb-tree-scrollbar-thumb {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  height: 10px;
+  min-height: 0;
+  min-width: 24px;
+}
+
+.sb-colb-view:hover > .sb-colb-bar-x > .sb-tree-scrollbar-thumb,
+.sb-colb-wrap:hover > .sb-colb-bar-y > .sb-tree-scrollbar-thumb {
+  opacity: 1;
+}
+
+.sb-colb.is-narrow .sb-colb-wrap {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.sb-colb.is-narrow .sb-colb-resize {
+  display: none;
+}
+
+.sb-colb .sb-colb-row {
+  /* The colour of the row's state, shared with the button over it. */
+  --sb-colb-tint: transparent;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 26px;
+  padding-inline: var(--space-6);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.sb-colb .sb-colb-row > .sb-tree-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.sb-colb .sb-colb-row:hover {
+  --sb-colb-tint: var(--sb-hover);
+}
+
+.sb-colb .sb-colb-row.is-on-path {
+  --sb-colb-tint: var(--sb-action-hover);
+}
+
+.sb-colb .sb-colb-row.is-selected {
+  --sb-colb-tint: var(--sb-selection);
+}
+
+.sb-colb .sb-colb-row:is(:hover, .is-on-path, .is-selected) {
+  background: var(--sb-colb-tint);
+}
+
+.sb-colb .sb-colb-row.is-open > .sb-tree-item-label {
+  font-weight: var(--weight-semibold);
+}
+
+/* Over the end of the name: names have the full width, and are not cut again on hover. */
+.sb-colb-actions {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-4);
+  display: flex;
+  align-items: center;
+  /* The name fades out before the button. */
+  padding-inline-start: var(--space-16);
+  mask-image: linear-gradient(to right, transparent, #000 var(--space-12));
+  background: linear-gradient(var(--sb-colb-tint), var(--sb-colb-tint)), var(--sb-pop-bg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sb-colb-row:hover > .sb-colb-actions,
+.sb-colb-actions:has(.is-copied) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sb-colb-heading {
+  /* The level under the highest heading of the file, set on each row. */
+  --sb-colb-level: 0;
+}
+
+.sb-colb .sb-colb-row.sb-colb-heading {
+  padding-inline-start: calc(var(--space-6) + var(--sb-colb-level) * 12px);
+}
+
+.sb-colb-hidden {
+  color: var(--sb-muted);
+}
+
+.sb-colb-empty {
+  padding: var(--space-16) var(--space-8);
+  text-align: center;
+  color: var(--sb-muted);
+  line-height: var(--leading-normal);
+}
+
+/* A name for the first file is being typed. */
+.sb-colb-col:has(input) > .sb-colb-empty {
+  display: none;
+}
+
+/* Drop targets: a folder row, a column, a folder of the path. */
+.sb-colb .sb-colb-row.is-drop-target,
+.sb-colb-col.is-drop-target,
+.sb-crumb.is-drop-target,
+.sb-crumb-stair.is-drop-target {
+  background: var(--sb-selection);
+  box-shadow: inset 0 0 0 1px var(--sb-accent);
+}
+
+/* The pinned pane: it stays under the toolbar, and the page starts below it. */
+.sb-root.sb-folder-pane-open {
+  --sb-toolbar-height: calc(var(--sb-bar-height) + var(--sb-folder-pane-height));
+}
+
+.sb-folder-pane {
+  position: sticky;
+  top: var(--sb-bar-height);
+  z-index: calc(var(--sb-z-sticky) + 4);
+  display: flex;
+  flex-direction: column;
+  height: var(--sb-folder-pane-height);
+  background: var(--sb-pop-bg);
+}
+
+.sb-folder-pane[hidden] {
+  display: none;
+}
+
+/* A pinned drawer lies beside the page. */
+.sb-root.sb-drawer-pinned .sb-folder-pane {
+  margin-left: var(--sb-drawer-width, var(--sb-drawer-width-default));
+}
+
+.sb-folder-pane > .sb-colb {
+  flex: 1;
+}
+
+.sb-folder-pane .sb-colb-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sb-folder-pane-resize {
+  order: 1;
+  flex: none;
+  /* The line is the edge of the pane. The rest of the grip lies over the page. */
+  position: relative;
+  z-index: 1;
+  height: 8px;
+  margin-bottom: -7px;
+  cursor: row-resize;
+  touch-action: none;
+  background: linear-gradient(var(--sb-bar-edge), var(--sb-bar-edge)) top / 100% 1px no-repeat;
+}
+
+.sb-folder-pane-resize:hover,
+.sb-folder-pane-resize:focus-visible,
+.sb-folder-pane.is-resizing > .sb-folder-pane-resize {
+  outline: none;
+  background-image: linear-gradient(var(--sb-accent), var(--sb-accent));
+  background-size: 100% 2px;
+}
+
+/* The columns on Home, for a workspace without specs. */
+.sb-home-columns {
+  height: min(340px, 50vh);
+  display: flex;
+}
+
+.sb-home-columns:empty {
+  display: none;
+}
+
+.sb-home-columns > .sb-colb {
+  flex: 1;
+}
+
+.sb-home-columns .sb-colb-panel {
+  box-shadow: none;
+}

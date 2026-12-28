@@ -1,0 +1,371 @@
+/** The folder columns: the pinned pane, drag and drop, Home, the keyboard, menus and scrollbars. */
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { FOLDER, openFile, openFolder, readFile } from './webFolder';
+
+const GUIDE = '# Guide\n\nFirst paragraph.\n\n## Setup\n\nInstall it.\n\n## Usage\n\nRun it.\n';
+const TREE: Record<string, string> = {
+  'docs/guide.md': GUIDE,
+  'docs/other.md': '# Other\n\n## Details\n\nText.\n',
+  'docs/plans/roadmap.md': '# Roadmap\n',
+  'archive/old.md': '# Old\n',
+};
+
+const columns = (page: Page) => page.locator('#app .sb-colb');
+const row = (page: Page, path: string) =>
+  columns(page).locator(`.sb-colb-row[data-open-path="${path}"], .sb-colb-row[data-toggle-dir="${path}"]`);
+const column = (page: Page, dir: string) => columns(page).locator(`.sb-colb-col[data-dir-children="${dir}"]`);
+const title = (page: Page) => page.locator('#app .sb-doc h1');
+const crumb = (page: Page, name: string) => page.locator('#app .sb-addr-field .sb-crumb', { hasText: name });
+const pinButton = (page: Page) => page.locator('#app #sb-folder-pane-btn');
+const heightOf = async (el: Locator): Promise<number> => Math.round((await el.boundingBox())!.height);
+
+/** Removes a file or folder from the folder, as another program would. */
+function removeEntry(page: Page, path: string): Promise<void> {
+  return page.evaluate(
+    async ({ folder, path }) => {
+      const parts = path.split('/');
+      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+      for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+      await dir.removeEntry(parts[parts.length - 1], { recursive: true });
+    },
+    { folder: FOLDER, path }
+  );
+}
+
+/** The app reads the whole file list again when the window gets the focus, else after 20 seconds. */
+const rescan = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event('focus')));
+
+/**
+ * Drags with the pointer. A real browser repeats `dragover` while the pointer rests, the emulated one
+ * sends it for a move only, so the pointer moves a little on the target before the drop.
+ */
+async function drag(page: Page, source: Locator, target: Locator): Promise<void> {
+  await source.hover();
+  await page.mouse.down();
+  await target.hover();
+  const box = (await target.boundingBox())!;
+  for (const dx of [-2, 0, 2]) await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2);
+  await page.mouse.up();
+}
+
+async function open(page: Page, extra: Record<string, string> = TREE, file = 'docs/guide.md'): Promise<void> {
+  await openFolder(page, extra);
+  await openFile(page, file);
+  await expect(page.locator('#app .sb-addr-field .sb-crumb-file')).toHaveText(file.split('/').pop()!);
+}
+
+async function openColumns(page: Page, extra?: Record<string, string>): Promise<void> {
+  await open(page, extra);
+  await crumb(page, 'docs').click();
+  await expect(columns(page)).toBeVisible();
+}
+
+test.describe('@web folder columns', () => {
+  let errors: string[] = [];
+
+  test.beforeEach(async ({ page }) => {
+    errors = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
+    });
+  });
+
+  test.afterEach(() => {
+    expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
+  });
+
+  test('the pinned pane stays, follows the open file, keeps its height over a reload, and unpins', async ({ page }) => {
+    await open(page);
+    const pane = page.locator('#app .sb-folder-pane');
+    const bar = pane.locator('.sb-folder-pane-resize');
+    await expect(pane).toBeHidden();
+    await pinButton(page).click();
+    await expect(pane).toBeVisible();
+    await expect(pinButton(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(row(page, 'docs/guide.md')).toHaveAttribute('aria-current', 'page');
+    // The page starts below the pane.
+    const below = async () => (await title(page).boundingBox())!.y >= (await pane.boundingBox())!.y + (await pane.boundingBox())!.height;
+    expect(await below()).toBe(true);
+
+    await row(page, 'docs/guide.md').focus();
+    await page.keyboard.press('Escape');
+    await title(page).click();
+    await page.mouse.click(600, 600);
+    await expect(pane).toBeVisible();
+    await expect(row(page, 'docs/guide.md')).toHaveAttribute('aria-selected', 'true');
+
+    await openFile(page, 'archive/old.md');
+    await expect(row(page, 'archive/old.md')).toHaveAttribute('aria-current', 'page');
+    await expect(columns(page).locator('.sb-colb-heading')).toHaveText(['Old']);
+
+    expect(await heightOf(pane)).toBe(240);
+    const box = (await bar.boundingBox())!;
+    await page.mouse.move(box.x + 100, box.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + 62, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => heightOf(pane)).toBe(300);
+    await bar.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => heightOf(pane)).toBe(324);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => heightOf(pane)).toBe(276);
+
+    await page.reload();
+    await expect(pane).toBeVisible();
+    await expect.poll(() => heightOf(pane)).toBe(276);
+    await expect(pinButton(page)).toHaveAttribute('aria-pressed', 'true');
+
+    await pane.getByRole('button', { name: 'Close' }).click();
+    await expect(pane).toBeHidden();
+    await expect(columns(page)).toHaveCount(0);
+    await expect(pinButton(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.reload();
+    await expect(page.locator('#app .sb-root')).toBeVisible();
+    await expect(pane).toBeHidden();
+  });
+
+  test('a dragged file moves to a folder row or a path folder, once, and a drop elsewhere moves nothing', async ({ page }) => {
+    await openColumns(page);
+    await pinButton(page).click();
+    const moved = async (from: string, to: string, text: string) => {
+      await expect.poll(() => readFile(page, to)).toBe(text);
+      expect(await readFile(page, from)).toBeNull();
+      await expect(row(page, to)).toHaveCount(1);
+      await expect(row(page, from)).toHaveCount(0);
+    };
+
+    // Outside every target: nothing moves, and no text lands in the document.
+    await drag(page, row(page, 'docs/other.md'), page.locator('#app .sb-doc h1'));
+    await expect(title(page)).toHaveText(/^Guide/);
+    expect(await readFile(page, 'docs/other.md')).toBe(TREE['docs/other.md']);
+    expect(await readFile(page, 'docs/guide.md')).toBe(GUIDE);
+
+    await drag(page, row(page, 'docs/other.md'), row(page, 'docs/plans'));
+    await moved('docs/other.md', 'docs/plans/other.md', TREE['docs/other.md']);
+
+    // A folder of the path: "docs", from the folder below it.
+    await row(page, 'docs/plans').click();
+    await row(page, 'docs/plans/roadmap.md').click();
+    await expect(title(page)).toContainText('Roadmap');
+    await drag(page, row(page, 'docs/plans/other.md'), crumb(page, 'docs'));
+    await moved('docs/plans/other.md', 'docs/other.md', TREE['docs/other.md']);
+
+    // Resting on a closed folder opens it, and the drop goes into its column.
+    await row(page, 'docs').click();
+    await expect(column(page, 'archive')).toHaveCount(0);
+    const from = (await row(page, 'docs/other.md').boundingBox())!;
+    const folder = (await row(page, 'archive').boundingBox())!;
+    await page.mouse.move(from.x + 20, from.y + 10);
+    await page.mouse.down();
+    // A real browser repeats `dragover` while the pointer rests, the emulated one sends it for a move only.
+    let step = 0;
+    await page.mouse.move(folder.x + 20, folder.y + 10, { steps: 5 });
+    await expect(async () => {
+      await page.mouse.move(folder.x + 20 + (step++ % 4), folder.y + 10);
+      await expect(column(page, 'archive')).toBeVisible({ timeout: 50 });
+    }).toPass();
+    const inside = (await column(page, 'archive').boundingBox())!;
+    await page.mouse.move(inside.x + 40, inside.y + inside.height - 20, { steps: 5 });
+    await page.mouse.move(inside.x + 45, inside.y + inside.height - 20);
+    await page.mouse.up();
+    await moved('docs/other.md', 'archive/other.md', TREE['docs/other.md']);
+  });
+
+  test('Home shows the folders while there are no specs, keeps them over a redraw, and drops them for specs', async ({ page }) => {
+    await openFolder(page, TREE);
+    const home = page.locator('#app .sb-home');
+    const homeColumns = home.locator('.sb-home-columns > .sb-colb');
+    await expect(homeColumns).toBeVisible();
+    await expect(columns(page)).toHaveCount(1);
+    // Pinned on Home: the folders are not shown twice.
+    await pinButton(page).click();
+    await expect(columns(page)).toHaveCount(1);
+    await expect(page.locator('#app .sb-folder-pane')).toBeHidden();
+
+    // A file opened from Home adds a recent file: Home is drawn again around the same columns.
+    await row(page, 'docs').click();
+    await row(page, 'docs/guide.md').click();
+    await expect(title(page)).toContainText('Guide');
+    await expect(page.locator('#app .sb-folder-pane .sb-colb')).toBeVisible();
+    await page.locator('#app #sb-nav-back').click();
+    await expect(homeColumns).toBeVisible();
+    await expect(home.locator('[data-rel-path="docs/guide.md"]')).toBeVisible();
+    await expect(page.locator('#app .sb-folder-pane')).toBeHidden();
+    await expect(columns(page).filter({ visible: true })).toHaveCount(1);
+    await pinButton(page).click();
+    await expect(columns(page)).toHaveCount(1);
+
+    // A bookmark from a row draws Home again: the columns stay the same element, in the same folder.
+    await homeColumns.evaluate((el) => (el.dataset.mark = 'kept'));
+    await row(page, 'docs').click();
+    await row(page, 'docs/plans').click();
+    await row(page, 'docs/plans/roadmap.md').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Bookmark/ }).click();
+    await expect(home.locator('.sb-home-tree-row', { hasText: 'roadmap' })).toBeVisible();
+    await expect(home.locator('.sb-home-columns > .sb-colb[data-mark="kept"]')).toBeVisible();
+    await expect(column(page, 'docs/plans')).toBeVisible();
+
+    await page.evaluate(async (folder) => {
+      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+      dir = await dir.getDirectoryHandle('user-stories', { create: true });
+      const file = await (await dir.getFileHandle('us-1.us.md', { create: true })).createWritable();
+      await file.write('---\nid: US-1\ntitle: Sign in\nstatus: Draft\n---\n# Story 1\n');
+      await file.close();
+    }, FOLDER);
+    await rescan(page);
+    await expect(home.getByRole('heading', { name: 'Story map' })).toBeVisible({ timeout: 15_000 });
+    await expect(home.locator('.sb-home-columns')).toHaveCount(0);
+    await expect(columns(page)).toHaveCount(0);
+  });
+
+  test('the keyboard moves in the columns: arrows select, Enter opens, Right and Left go in and out, letters find', async ({ page }) => {
+    await openColumns(page);
+    // Opened from "docs": that folder has the focus.
+    await expect(row(page, 'docs')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(row(page, 'docs/plans')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(row(page, 'docs/guide.md')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(row(page, 'docs/other.md')).toBeFocused();
+    await expect(row(page, 'docs/other.md')).toHaveAttribute('aria-selected', 'true');
+    // Selecting does not open.
+    await expect(title(page)).toContainText('Guide');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(title(page)).toContainText('Other');
+    await expect(columns(page)).toBeVisible();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(columns(page).locator('.sb-colb-heading', { hasText: 'Other' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(columns(page).locator('.sb-colb-heading', { hasText: 'Details' })).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(row(page, 'docs/other.md')).toBeFocused();
+    await expect(columns(page).locator('.sb-colb-heading')).toHaveCount(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(row(page, 'docs')).toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('gu');
+    await expect(row(page, 'docs/guide.md')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(columns(page)).toHaveCount(0);
+  });
+
+  test('Ctrl-click and middle click open a new tab, the path menu and the cite button copy', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openColumns(page);
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    for (const how of [{ modifiers: ['ControlOrMeta' as const] }, { button: 'middle' as const }]) {
+      const [tab] = await Promise.all([context.waitForEvent('page'), row(page, 'docs/other.md').click(how)]);
+      expect(new URL(tab.url()).hash).toContain('file=docs%2Fother.md');
+      await tab.close();
+      // The file in this tab is the same.
+      await expect(title(page)).toContainText('Guide');
+    }
+
+    await row(page, 'docs/other.md').hover();
+    await row(page, 'docs/other.md').locator('.sb-tree-copy-btn').click();
+    await expect(row(page, 'docs/other.md').locator('.sb-tree-copy-btn')).toHaveClass(/is-copied/);
+    await expect.poll(clipboard).toBe('[other.md](docs/other.md)');
+    await expect(title(page)).toContainText('Guide');
+    await page.keyboard.press('Escape');
+
+    const copy = async (label: string) => {
+      await crumb(page, 'docs').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: label }).click();
+    };
+    await copy('Copy Relative Path');
+    await expect.poll(clipboard).toBe('docs');
+    await copy('Copy Markdown Link');
+    await expect.poll(clipboard).toBe('[docs](docs)');
+    await copy('Copy Full Path');
+    await expect.poll(clipboard).toMatch(/(^|\/)web-e2e\/docs$|^docs$/);
+  });
+
+  test('a column is resized by drag and fits on double-click, a narrow window shows one column, a removed folder is left', async ({ page }) => {
+    const long = 'docs/a-rather-long-file-name-for-fitting-the-column.md';
+    await openColumns(page, { ...TREE, [long]: '# Long\n' });
+    await pinButton(page).click();
+    const wrap = columns(page).locator('.sb-colb-wrap[data-colb-key="docs"]');
+    const width = async () => Math.round((await wrap.boundingBox())!.width);
+    const handle = wrap.locator('.sb-colb-resize');
+    const fitted = await width();
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 4 - 500, box.y + 100, { steps: 5 });
+    await page.mouse.up();
+    // Not below the least width.
+    await expect.poll(width).toBe(120);
+    await expect(row(page, long).locator('.sb-tree-item-label')).toContainText('…');
+    await handle.dblclick();
+    await expect.poll(width).toBeGreaterThanOrEqual(fitted);
+    await expect(row(page, long).locator('.sb-tree-item-label')).toHaveText(long.slice(5));
+
+    await row(page, 'docs/plans').click();
+    await page.setViewportSize({ width: 420, height: 720 });
+    await expect(columns(page).locator('.sb-colb-col')).toHaveCount(1);
+    await expect(column(page, 'docs/plans')).toBeVisible();
+    const back = columns(page).locator('.sb-colb-back');
+    await expect(back).toHaveText('docs');
+    await back.click();
+    await expect(column(page, 'docs')).toBeVisible();
+    await expect(columns(page).locator('.sb-colb-col')).toHaveCount(1);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(columns(page).locator('.sb-colb-col')).toHaveCount(2);
+
+    await row(page, 'docs/plans').click();
+    await expect(column(page, 'docs/plans')).toBeVisible();
+    await removeEntry(page, 'docs/plans');
+    await rescan(page);
+    await expect(column(page, 'docs/plans')).toHaveCount(0, { timeout: 15_000 });
+    await expect(row(page, 'docs/plans')).toHaveCount(0);
+    await expect(columns(page).locator('.sb-colb-title')).toHaveText('docs');
+    await expect(column(page, 'docs')).toBeVisible();
+  });
+
+  test('the overlay scrollbars show on hover only, and a drag scrolls without selecting text', async ({ page }) => {
+    const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`docs/a/b/c/d/e/f/note-${String(i).padStart(2, '0')}.md`, '# Note\n']));
+    await open(page, many, 'docs/a/b/c/d/e/f/note-00.md');
+    await pinButton(page).click();
+    const list = column(page, 'docs/a/b/c/d/e/f');
+    const wrap = columns(page).locator('.sb-colb-wrap[data-colb-key="docs/a/b/c/d/e/f"]');
+    const cols = columns(page).locator('.sb-colb-cols');
+    const down = wrap.locator('.sb-colb-bar-y > .sb-tree-scrollbar-thumb');
+    const across = columns(page).locator('.sb-colb-bar-x > .sb-tree-scrollbar-thumb');
+    await expect(list).toBeVisible();
+
+    await page.mouse.move(5, 700);
+    for (const thumb of [down, across]) await expect(thumb).toHaveCSS('opacity', '0');
+    const scrolled = (el: Locator, key: 'scrollTop' | 'scrollLeft') => el.evaluate((node, k) => node[k], key);
+    const drag = async (thumb: Locator, dx: number, dy: number) => {
+      const box = (await thumb.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(thumb).toHaveCSS('opacity', '1');
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 5 });
+      await page.mouse.up();
+      expect(await page.evaluate(() => window.getSelection()!.toString())).toBe('');
+    };
+    await list.hover();
+    await expect(down).toHaveCSS('opacity', '1');
+    const top = await scrolled(list, 'scrollTop');
+    await drag(down, 0, 60);
+    expect(await scrolled(list, 'scrollTop')).toBeGreaterThan(top + 50);
+
+    // The newest column is in view, so the columns are at their right end.
+    await expect.poll(() => scrolled(cols, 'scrollLeft')).toBeGreaterThan(0);
+    const left = await scrolled(cols, 'scrollLeft');
+    await drag(across, -80, 0);
+    expect(await scrolled(cols, 'scrollLeft')).toBeLessThan(left - 50);
+
+    await page.mouse.move(5, 700);
+    for (const thumb of [down, across]) await expect(thumb).toHaveCSS('opacity', '0');
+  });
+});

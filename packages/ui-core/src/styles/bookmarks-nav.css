@@ -157,15 +157,17 @@
   color: var(--sb-accent);
 }
 
+/* The copy button and the shortcut share one place, and the button wins. */
+.sb-addr-hint-slot:has(> .sb-addr-copy:not([hidden])) > .sb-addr-shortcut {
+  display: none;
+}
+
+/* Hidden buttons keep their room, so that the path is the same at rest and on hover. */
 @media (hover: hover) {
   .sb-addr-bar:not(.is-open) .sb-addr-shortcut:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-bookmark:not([hidden]):not([aria-pressed="true"]) {
-    display: none;
-  }
-
-  .sb-addr-bar:not(.is-open) .sb-addr-field:not(:hover):not(:focus-within):not(:has(.sb-addr-copy[data-copied="true"])) .sb-addr-hint-slot:has(.sb-addr-shortcut[hidden]) {
-    display: none;
+    visibility: hidden;
   }
 
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-shortcut:not([hidden]),
@@ -177,14 +179,7 @@
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-bookmark:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-bookmark:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-bookmark:focus-visible:not([hidden]) {
-    display: inline-flex;
-  }
-
-  .sb-addr-bar:not(.is-open) .sb-addr-field:hover:has(.sb-addr-copy:not([hidden])) .sb-addr-shortcut,
-  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within:has(.sb-addr-copy:not([hidden])) .sb-addr-shortcut,
-  .sb-addr-bar:not(.is-open) .sb-addr-field:has(.sb-addr-copy:focus-visible:not([hidden])) .sb-addr-shortcut,
-  .sb-addr-bar:not(.is-open) .sb-addr-field:has(.sb-addr-copy[data-copied="true"]:not([hidden])) .sb-addr-shortcut {
-    visibility: hidden;
+    visibility: visible;
   }
 }
 
