@@ -54,6 +54,8 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   let wanted: SpecTab | 'auto' = 'auto';
   /** The header of the open page is in the document. */
   let shown = false;
+  /** Details starts closed on each spec page, and a click on it is not saved. */
+  let detailsOpen = false;
   let wasReview = false;
   let pageEl: HTMLElement | null = null;
 
@@ -71,6 +73,7 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   function open(next: string, headingSlug: string | null, view: SpecTab | 'auto' | undefined, spot: boolean): void {
     // A reload of the open file keeps the page as it is.
     if (next === path && !view && !spot) return;
+    if (next !== path) detailsOpen = false;
     rootEl.classList.remove(HIDDEN_CLASS);
     shown = false;
     path = next;
@@ -178,6 +181,13 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     select,
     reveal,
     switchItem,
+    /** Undefined if the open file is not a spec page: the saved choice applies there. */
+    detailsCollapsed: (): boolean | undefined => (shown ? !detailsOpen : undefined),
+    /** False if the open file is not a spec page. */
+    setDetailsCollapsed: (collapsed: boolean): boolean => {
+      if (shown) detailsOpen = !collapsed;
+      return shown;
+    },
     sync,
     replaceBoard,
     /** True while another tab hides the file. */

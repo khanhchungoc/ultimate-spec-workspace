@@ -9576,7 +9576,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function createDetailsAccordion(jiraFrontmatter: { block: SpecBlock | null; blockIdx: number }): HTMLElement {
     return createFrontmatterDetailsPanel({
       block: jiraFrontmatter.block,
-      detailsCollapsed,
+      detailsCollapsed: specPage.detailsCollapsed() ?? detailsCollapsed,
       rawFrontmatter,
       getText: () => session.currentText,
       getActivePath: () => session.activePath,
@@ -9592,7 +9592,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onEditCommit: () => renderDocument(),
       onRawChange: (nextRaw) => setRawFrontmatter(nextRaw),
-      onDetailsCollapsedChange: (collapsed) => setDetailsCollapsed(collapsed),
+      onDetailsCollapsedChange: (collapsed) => specPage.setDetailsCollapsed(collapsed) || setDetailsCollapsed(collapsed),
       setRefreshCallback: (fn) => {
         refreshDetailsTable = fn;
       },
