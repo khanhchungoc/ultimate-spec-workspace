@@ -63,13 +63,13 @@ interface ClassifiedError {
   message: string;
 }
 
-function extractNonEmptyString(value: unknown): string | undefined {
+export function extractNonEmptyString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function validateHttpUrl(rawUrl: string, label: string): { ok: true; value: string } | { ok: false; message: string } {
+export function validateHttpUrl(rawUrl: string, label: string): { ok: true; value: string } | { ok: false; message: string } {
   const trimmed = rawUrl.trim();
   if (!trimmed || CONTROL_CHARS_RE.test(trimmed) || /\s/.test(trimmed)) {
     return { ok: false, message: `Invalid ${label}. Must be an http or https URL.` };
@@ -100,7 +100,7 @@ function validateJiraSite(rawSite: string): { ok: true; value: string } | { ok: 
   return { ok: true, value: trimmed };
 }
 
-function validateRemoteTicket(
+export function validateRemoteTicket(
   ticket: RemoteTicketRef
 ): { ok: true; ticket: RemoteTicketRef } | { ok: false; message: string } {
   if (ticket.platform !== 'ado' && ticket.platform !== 'jira') {
@@ -175,7 +175,7 @@ function normalizeCliExecError(err: unknown): CliExecResult {
   };
 }
 
-function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
+export function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
   return async (command, args, options) => {
     const execOpts = {
       windowsHide: true,
@@ -215,7 +215,7 @@ function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
   };
 }
 
-function parseJsonSafely(raw: string): { ok: true; value: unknown } | { ok: false } {
+export function parseJsonSafely(raw: string): { ok: true; value: unknown } | { ok: false } {
   const trimmed = raw.trim();
   if (!trimmed) return { ok: false };
   try {
@@ -225,7 +225,7 @@ function parseJsonSafely(raw: string): { ok: true; value: unknown } | { ok: fals
   }
 }
 
-function classifyRemoteCliError(platform: RemoteTrackerPlatform, res: CliExecResult): ClassifiedError {
+export function classifyRemoteCliError(platform: RemoteTrackerPlatform, res: CliExecResult): ClassifiedError {
   const combined = `${res.stderr}\n${res.stdout}`.trim();
   const cliName = platform === 'ado' ? 'Azure CLI (az)' : 'Atlassian CLI (twg)';
 
@@ -395,6 +395,7 @@ function parseAdoComments(rawStdout: string): RemoteCommentItem[] | null {
     const formatted = formatAdoCommentBody(rawBody);
     const updatedAt = extractNonEmptyString(c.modifiedDate);
     const commentUrl = extractNonEmptyString(c.url);
+    const authorId = extractNonEmptyString(createdBy?.id);
     return {
       id: String(c.id ?? c.commentId ?? idx),
       author:
@@ -402,11 +403,13 @@ function parseAdoComments(rawStdout: string): RemoteCommentItem[] | null {
         extractNonEmptyString(createdBy?.uniqueName) ??
         extractNonEmptyString(modifiedBy?.displayName) ??
         'Unknown',
+      ...(authorId ? { authorId } : {}),
       createdAt: typeof c.createdDate === 'string' ? c.createdDate : '',
       ...(updatedAt ? { updatedAt } : {}),
       ...(commentUrl ? { url: commentUrl } : {}),
       bodyHtml: formatted.bodyHtml,
       bodyText: formatted.bodyText,
+      ...(formatted.images?.length ? { images: formatted.images } : {}),
     };
   });
 }
@@ -446,6 +449,7 @@ function parseJiraComments(rawStdout: string, ticketUrl?: string): RemoteComment
     const updatedAt = extractNonEmptyString(c.updated) ?? extractNonEmptyString(c.updatedAt);
     const commentUrl = extractNonEmptyString(c.self) ?? extractNonEmptyString(c.url);
     const parentId = extractNonEmptyString(c.parentId) ?? extractNonEmptyString(c.parent_id) ?? (typeof c.parentId === 'number' ? String(c.parentId) : undefined);
+    const authorId = extractNonEmptyString(authorObj?.accountId) ?? extractNonEmptyString(authorObj?.id);
     return {
       id: String(c.id ?? c.commentId ?? idx),
       ...(parentId ? { parentId } : {}),
@@ -454,11 +458,13 @@ function parseJiraComments(rawStdout: string, ticketUrl?: string): RemoteComment
         extractNonEmptyString(authorObj?.name) ??
         extractNonEmptyString(updateAuthorObj?.displayName) ??
         'Unknown',
+      ...(authorId ? { authorId } : {}),
       createdAt: typeof c.created === 'string' ? c.created : typeof c.createdAt === 'string' ? c.createdAt : '',
       ...(updatedAt ? { updatedAt } : {}),
       ...(commentUrl ? { url: commentUrl } : {}),
       bodyHtml: formatted.bodyHtml,
       bodyText: formatted.bodyText,
+      ...(formatted.images?.length ? { images: formatted.images } : {}),
     };
   });
 }
@@ -467,7 +473,7 @@ function remoteCacheKey(ticket: RemoteTicketRef): string {
   return `${ticket.platform}:${ticket.orgUrl ?? ticket.site ?? ''}:${ticket.id}`;
 }
 
-async function runRemoteCliCommand(
+export async function runRemoteCliCommand(
   exec: CliExecFn,
   command: string,
   args: readonly string[],

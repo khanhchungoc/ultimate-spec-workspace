@@ -111,6 +111,8 @@ export function createRemoteCommentsFeature(
       checkStatus: (platform) => remote.checkStatus(platform),
       fetchComments: (ticket, opts) => remote.fetchComments(ticket, opts),
       runAction: (platform, action) => remote.runAction(platform, action),
+      ...(remote.fetchImage ? { fetchImage: (req) => remote.fetchImage!(req) } : {}),
+      ...(remote.postComment ? { postComment: (payload) => remote.postComment!(payload) } : {}),
       openExternalUrl: (url) => {
         if (adapter.openExternalUrl) void adapter.openExternalUrl(url);
         else window.open(url, '_blank', 'noopener,noreferrer');

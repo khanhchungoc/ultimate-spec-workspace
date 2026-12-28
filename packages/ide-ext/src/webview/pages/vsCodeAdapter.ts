@@ -348,6 +348,14 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
         call('remoteComments', { request: { op: 'runAction', platform, action } }) as Promise<
           import('../../../../shared/src/remoteComments.ts').RemoteCliActionResult
         >,
+      fetchImage: (req) =>
+        call('remoteComments', { request: { op: 'fetchImage', req } }) as Promise<
+          import('../../../../shared/src/remoteCommentsReply.ts').RemoteImageFetchResult
+        >,
+      postComment: (payload) =>
+        call('remoteComments', { request: { op: 'postComment', payload } }) as Promise<
+          import('../../../../shared/src/remoteCommentsReply.ts').RemoteCommentPostResult
+        >,
     },
   };
   return adapter;

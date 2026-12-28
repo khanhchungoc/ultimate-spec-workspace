@@ -1,3 +1,14 @@
+import {
+  decodeRemoteHtmlEntities,
+  escapeRemoteHtmlAttr,
+  extractAdoImagesFromHtml,
+  extractJiraImagesFromAdfOrMarkdown,
+  readRemoteHtmlAttr,
+  resolveJiraImageUrl,
+  sanitizeRemoteHref,
+  type RemoteImageAttachment,
+} from './remoteCommentsReply.ts';
+
 export type RemoteTrackerPlatform = 'ado' | 'jira';
 export type RemoteTrackerChoice = RemoteTrackerPlatform | 'disabled';
 
@@ -29,11 +40,13 @@ export interface RemoteCommentItem {
   id: string;
   parentId?: string;
   author: string;
+  authorId?: string;
   createdAt: string;
   updatedAt?: string;
   bodyHtml: string;
   bodyText: string;
   url?: string;
+  images?: RemoteImageAttachment[];
 }
 
 export type RemoteCliErrorCode =
@@ -511,32 +524,6 @@ export function learnRemoteTrackerRule(
   return { ok: false, reason: 'no_match', parsedRef, message: `Ticket ID ${parsedRef.id} was not found in the spec frontmatter, header, title, or file path.` };
 }
 
-function escapeRemoteHtmlAttr(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-function decodeRemoteHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-}
-
-function sanitizeRemoteHref(rawHref: string, allowMailto = true): string | null {
-  const decoded = decodeRemoteHtmlEntities(rawHref).trim();
-  if (!decoded) return null;
-  if (/^https?:\/\/\S+$/i.test(decoded)) return decoded;
-  if (allowMailto && /^mailto:[^\s]+$/i.test(decoded)) return decoded;
-  return null;
-}
-
-function readRemoteHtmlAttr(attrs: string, name: string): string | undefined {
-  const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + '`' + `]+))`, 'i');
-  const match = re.exec(attrs);
-  return match ? decodeRemoteHtmlEntities(match[1] ?? match[2] ?? match[3] ?? '') : undefined;
-}
-
 function remoteHtmlToPlainText(html: string): string {
   const withBreaks = html
     .replace(/<br\s*\/?>/gi, '\n')
@@ -548,15 +535,18 @@ function remoteHtmlToPlainText(html: string): string {
   return decodeRemoteHtmlEntities(withBreaks).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export function formatAdoCommentBody(rawHtmlOrText: string): { bodyHtml: string; bodyText: string } {
+export function formatAdoCommentBody(rawHtmlOrText: string): { bodyHtml: string; bodyText: string; images: RemoteImageAttachment[] } {
   const raw = (rawHtmlOrText ?? '').trim();
-  if (!raw) return { bodyHtml: '', bodyText: '' };
+  if (!raw) return { bodyHtml: '', bodyText: '', images: [] };
   if (!/<[a-z][\s\S]*>/i.test(raw)) {
     const paragraphs = raw.split(/\r?\n\r?\n+/).map((p) => `<p>${escapeRemoteHtmlAttr(p).replace(/\r?\n/g, '<br>')}</p>`);
-    return { bodyHtml: paragraphs.join(''), bodyText: raw.replace(/\r\n/g, '\n').trim() };
+    return { bodyHtml: paragraphs.join(''), bodyText: raw.replace(/\r\n/g, '\n').trim(), images: [] };
   }
 
+  const images = extractAdoImagesFromHtml(raw);
+  let imgIdx = 0;
   let cleaned = raw
+    .replace(/\bdata-sb-remote-img\b/gi, 'data-blocked')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|iframe|object|embed|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(script|style|iframe|object|embed|svg)\b[^>]*\/?>/gi, '')
@@ -565,7 +555,11 @@ export function formatAdoCommentBody(rawHtmlOrText: string): { bodyHtml: string;
       const alt = readRemoteHtmlAttr(attrs, 'alt')?.trim();
       const safeSrc = src ? sanitizeRemoteHref(src, false) : null;
       const label = alt ? `View image in Azure DevOps (${alt})` : 'View image in Azure DevOps';
-      if (safeSrc) return `<a href="${escapeRemoteHtmlAttr(safeSrc)}" target="_blank" rel="noopener noreferrer">${escapeRemoteHtmlAttr(label)}</a>`;
+      if (safeSrc) {
+        const token = images[imgIdx]?.token ?? `ado-img-${imgIdx}`;
+        imgIdx += 1;
+        return `<a href="${escapeRemoteHtmlAttr(safeSrc)}" data-sb-remote-img="${escapeRemoteHtmlAttr(token)}">${escapeRemoteHtmlAttr(label)}</a>`;
+      }
       return alt ? `[Image: ${escapeRemoteHtmlAttr(alt)}]` : '[Image]';
     })
     .replace(/<div\b[^>]*>/gi, '<p>')
@@ -579,17 +573,20 @@ export function formatAdoCommentBody(rawHtmlOrText: string): { bodyHtml: string;
     if (tag === 'a') {
       const href = readRemoteHtmlAttr(attrs, 'href');
       const safeHref = href ? sanitizeRemoteHref(href, true) : null;
-      return safeHref ? `<a href="${escapeRemoteHtmlAttr(safeHref)}" target="_blank" rel="noopener noreferrer">` : '<a>';
+      const imgToken = readRemoteHtmlAttr(attrs, 'data-sb-remote-img');
+      const imgAttr = imgToken && /^ado-img-\d+$/.test(imgToken) ? ` data-remote-img="${imgToken}"` : '';
+      return safeHref ? `<a href="${escapeRemoteHtmlAttr(safeHref)}" target="_blank" rel="noopener noreferrer"${imgAttr}>` : '<a>';
     }
     return `<${tag}>`;
   });
 
   cleaned = cleaned.replace(/<p>\s*<\/p>/gi, '').trim();
-  return { bodyHtml: cleaned, bodyText: remoteHtmlToPlainText(cleaned) };
+  return { bodyHtml: cleaned, bodyText: remoteHtmlToPlainText(cleaned), images };
 }
 
 interface AdfMark { type?: string; attrs?: Record<string, unknown>; }
 interface AdfNode { type?: string; text?: string; attrs?: Record<string, unknown>; marks?: AdfMark[]; content?: AdfNode[]; }
+interface JiraFormatCtx { ticketUrl?: string; imgIdx: number; }
 
 function applyRemoteAdfMarks(escapedText: string, marks?: readonly AdfMark[]): string {
   if (!marks?.length) return escapedText;
@@ -612,8 +609,8 @@ function collectRemoteAdfText(node: AdfNode): string {
   return (node.content ?? []).map(collectRemoteAdfText).join('');
 }
 
-function renderRemoteAdfNode(node: AdfNode, ticketUrl?: string): { html: string; text: string } {
-  const children = (node.content ?? []).map((child) => renderRemoteAdfNode(child, ticketUrl));
+function renderRemoteAdfNode(node: AdfNode, ctx: JiraFormatCtx): { html: string; text: string } {
+  const children = (node.content ?? []).map((child) => renderRemoteAdfNode(child, ctx));
   const ch = children.map((c) => c.html).join('');
   const ct = children.map((c) => c.text).join('');
   switch (node.type) {
@@ -652,26 +649,30 @@ function renderRemoteAdfNode(node: AdfNode, ticketUrl?: string): { html: string;
     case 'mediaSingle':
     case 'mediaGroup': return { html: `<p>${ch}</p>`, text: `${ct.trim()}\n` };
     case 'media': {
-      const mediaUrl = typeof node.attrs?.url === 'string' ? sanitizeRemoteHref(node.attrs.url, false) : null;
-      const safe = mediaUrl ?? (ticketUrl ? sanitizeRemoteHref(ticketUrl, false) : null);
+      const mediaUrl = typeof node.attrs?.url === 'string' ? resolveJiraImageUrl(node.attrs.url, ctx.ticketUrl) : null;
+      const mediaId = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      const safe = mediaUrl ?? (ctx.ticketUrl ? sanitizeRemoteHref(ctx.ticketUrl, false) : null);
       const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt.trim() : '';
       const label = alt ? `View attachment in Jira (${alt})` : 'View attachment in Jira';
+      const imgAttr = mediaUrl || mediaId ? ` data-remote-img="jira-img-${ctx.imgIdx++}"` : '';
       return safe
-        ? { html: `<a href="${escapeRemoteHtmlAttr(safe)}" target="_blank" rel="noopener noreferrer">${escapeRemoteHtmlAttr(label)}</a>`, text: label }
-        : { html: `<span>${escapeRemoteHtmlAttr(label)}</span>`, text: label };
+        ? { html: `<a href="${escapeRemoteHtmlAttr(safe)}" target="_blank" rel="noopener noreferrer"${imgAttr}>${escapeRemoteHtmlAttr(label)}</a>`, text: label }
+        : { html: `<span${imgAttr}>${escapeRemoteHtmlAttr(label)}</span>`, text: label };
     }
     case 'rule': return { html: '<hr>', text: '---\n' };
     default: return typeof node.text === 'string' ? { html: escapeRemoteHtmlAttr(node.text), text: node.text } : { html: ch, text: ct };
   }
 }
 
-function formatJiraInlineMarkdown(line: string, ticketUrl?: string): { html: string; text: string } {
+function formatJiraInlineMarkdown(line: string, ctx: JiraFormatCtx): { html: string; text: string } {
   const codeTokens: string[] = [];
   const linkTokens: string[] = [];
   let textVersion = line;
-  const pushLink = (urlRaw: string, label: string, allowMailto: boolean) => {
+  const pushLink = (urlRaw: string, label: string, allowMailto: boolean, imgToken?: string) => {
     const safeUrl = sanitizeRemoteHref(urlRaw, allowMailto);
-    linkTokens.push(safeUrl ? `<a href="${escapeRemoteHtmlAttr(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeRemoteHtmlAttr(label)}</a>` : escapeRemoteHtmlAttr(label));
+    const imgAttr = imgToken ? ` data-remote-img="${escapeRemoteHtmlAttr(imgToken)}"` : '';
+    const fallback = imgAttr ? `<span${imgAttr}>${escapeRemoteHtmlAttr(label)}</span>` : escapeRemoteHtmlAttr(label);
+    linkTokens.push(safeUrl ? `<a href="${escapeRemoteHtmlAttr(safeUrl)}" target="_blank" rel="noopener noreferrer"${imgAttr}>${escapeRemoteHtmlAttr(label)}</a>` : fallback);
     return `\u0000LINK${linkTokens.length - 1}\u0000`;
   };
   let working = line.replace(/`([^`]+)`/g, (_, code: string) => {
@@ -681,9 +682,11 @@ function formatJiraInlineMarkdown(line: string, ticketUrl?: string): { html: str
   working = working.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, altRaw: string, urlRaw: string) => {
     const alt = altRaw.trim();
     const label = alt ? `View attachment in Jira (${alt})` : 'View attachment in Jira';
-    const target = sanitizeRemoteHref(urlRaw, false) ? urlRaw : (ticketUrl ?? '');
+    const resolvedImg = resolveJiraImageUrl(urlRaw, ctx.ticketUrl);
+    const target = resolvedImg ?? (ctx.ticketUrl ?? '');
+    const imgToken = resolvedImg ? `jira-img-${ctx.imgIdx++}` : undefined;
     textVersion = textVersion.replace(`![${altRaw}](${urlRaw})`, label);
-    return pushLink(target, label, false);
+    return pushLink(target, label, false, imgToken);
   });
   working = working.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, labelRaw: string, urlRaw: string) => {
     textVersion = textVersion.replace(`[${labelRaw}](${urlRaw})`, labelRaw);
@@ -704,12 +707,13 @@ function formatJiraInlineMarkdown(line: string, ticketUrl?: string): { html: str
   return { html, text: textVersion };
 }
 
-function formatJiraMarkdownString(raw: string, ticketUrl?: string): { bodyHtml: string; bodyText: string } {
+function formatJiraMarkdownString(raw: string, ticketUrl?: string): { bodyHtml: string; bodyText: string; images: RemoteImageAttachment[] } {
   const trimmed = raw.trim();
-  if (!trimmed) return { bodyHtml: '', bodyText: '' };
+  if (!trimmed) return { bodyHtml: '', bodyText: '', images: [] };
   const lines = trimmed.split(/\r?\n/);
   const htmlParts: string[] = [];
   const textParts: string[] = [];
+  const ctx: JiraFormatCtx = { ticketUrl, imgIdx: 0 };
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
     if (!line.trim()) { i += 1; continue; }
@@ -722,14 +726,14 @@ function formatJiraMarkdownString(raw: string, ticketUrl?: string): { bodyHtml: 
       textParts.push(code);
     } else if (/^(#{1,6})\s+(.+)$/.test(line.trim())) {
       const [, hashes, rest] = /^(#{1,6})\s+(.+)$/.exec(line.trim())!;
-      const inline = formatJiraInlineMarkdown(rest, ticketUrl);
+      const inline = formatJiraInlineMarkdown(rest, ctx);
       htmlParts.push(`<h${hashes.length}>${inline.html}</h${hashes.length}>`);
       textParts.push(inline.text);
       i += 1;
     } else if (/^\s*>\s?/.test(line)) {
       const qHtml: string[] = [];
       for (; i < lines.length && /^\s*>\s?/.test(lines[i]); i++) {
-        const inline = formatJiraInlineMarkdown(lines[i].replace(/^\s*>\s?/, ''), ticketUrl);
+        const inline = formatJiraInlineMarkdown(lines[i].replace(/^\s*>\s?/, ''), ctx);
         qHtml.push(inline.html); textParts.push(`> ${inline.text}`);
       }
       htmlParts.push(`<blockquote><p>${qHtml.join('<br>')}</p></blockquote>`);
@@ -738,7 +742,7 @@ function formatJiraMarkdownString(raw: string, ticketUrl?: string): { bodyHtml: 
       const re = ordered ? /^\s*\d+\.\s+/ : /^\s*[-+*]\s+/;
       const itemsHtml: string[] = [];
       for (let num = 1; i < lines.length && re.test(lines[i]); i++, num++) {
-        const inline = formatJiraInlineMarkdown(lines[i].replace(re, ''), ticketUrl);
+        const inline = formatJiraInlineMarkdown(lines[i].replace(re, ''), ctx);
         itemsHtml.push(`<li>${inline.html}</li>`);
         textParts.push(`${ordered ? `${num}.` : '-'} ${inline.text}`);
       }
@@ -747,22 +751,22 @@ function formatJiraMarkdownString(raw: string, ticketUrl?: string): { bodyHtml: 
       const pHtml: string[] = [];
       const pText: string[] = [];
       while (i < lines.length && lines[i].trim() && !/^(?:```|#{1,6}\s|\s*>\s?|\s*(?:[-+*]|\d+\.)\s)/.test(lines[i])) {
-        const inline = formatJiraInlineMarkdown(lines[i], ticketUrl);
+        const inline = formatJiraInlineMarkdown(lines[i], ctx);
         pHtml.push(inline.html); pText.push(inline.text); i += 1;
       }
       htmlParts.push(`<p>${pHtml.join('<br>')}</p>`);
       textParts.push(pText.join('\n'));
     }
   }
-  return { bodyHtml: htmlParts.join(''), bodyText: textParts.join('\n').trim() };
+  return { bodyHtml: htmlParts.join(''), bodyText: textParts.join('\n').trim(), images: extractJiraImagesFromAdfOrMarkdown(raw, ticketUrl) };
 }
 
-export function formatJiraCommentBody(rawBody: unknown, ticketUrl?: string): { bodyHtml: string; bodyText: string } {
-  if (rawBody === null || rawBody === undefined) return { bodyHtml: '', bodyText: '' };
+export function formatJiraCommentBody(rawBody: unknown, ticketUrl?: string): { bodyHtml: string; bodyText: string; images: RemoteImageAttachment[] } {
+  if (rawBody === null || rawBody === undefined) return { bodyHtml: '', bodyText: '', images: [] };
   if (typeof rawBody === 'string') return formatJiraMarkdownString(rawBody, ticketUrl);
   if (typeof rawBody === 'object') {
-    const rendered = renderRemoteAdfNode(rawBody as AdfNode, ticketUrl);
-    return { bodyHtml: rendered.html.trim(), bodyText: rendered.text.trim() };
+    const rendered = renderRemoteAdfNode(rawBody as AdfNode, { ticketUrl, imgIdx: 0 });
+    return { bodyHtml: rendered.html.trim(), bodyText: rendered.text.trim(), images: extractJiraImagesFromAdfOrMarkdown(rawBody, ticketUrl) };
   }
   return formatJiraMarkdownString(String(rawBody), ticketUrl);
 }

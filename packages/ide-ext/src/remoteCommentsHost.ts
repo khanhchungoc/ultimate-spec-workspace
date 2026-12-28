@@ -4,8 +4,15 @@ import type {
   RemoteTicketRef,
   RemoteTrackerPlatform,
 } from '../../shared/src/remoteComments.ts';
+import type {
+  RemoteCommentPostPayload,
+  RemoteImageFetchRequest,
+  RemotePastedImage,
+  RemoteReplyAuthorTarget,
+} from '../../shared/src/remoteCommentsReply.ts';
 import type { RemoteCommentsHostResponse } from './webview/messages.ts';
 import { createRemoteCommentsCli } from './remoteCommentsCli';
+import { createRemoteCommentsMedia } from './remoteCommentsMedia';
 import { createRemoteCommentsTerminal } from './remoteCommentsTerminal';
 
 const VALID_ACTIONS = new Set<RemoteCliAction>([
@@ -45,7 +52,62 @@ function parseTicketRef(raw: unknown): RemoteTicketRef {
   };
 }
 
+function parseReplyTo(raw: unknown): RemoteReplyAuthorTarget | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid reply target.');
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.name !== 'string' || !isOptionalString(obj.accountId)) {
+    throw new Error('Invalid reply target fields.');
+  }
+  return { name: obj.name, ...(obj.accountId ? { accountId: obj.accountId } : {}) };
+}
+
+function parsePastedImages(raw: unknown): RemotePastedImage[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length > 4) throw new Error('Invalid pasted images.');
+  return raw.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid image entry.');
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.name !== 'string' || typeof obj.mimeType !== 'string' || typeof obj.base64 !== 'string') {
+      throw new Error('Image entry missing fields.');
+    }
+    return { name: obj.name, mimeType: obj.mimeType, base64: obj.base64 };
+  });
+}
+
+function parseImageFetchReq(raw: unknown): RemoteImageFetchRequest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid image request.');
+  const obj = raw as Record<string, unknown>;
+  if (!isPlatform(obj.platform) || !isOptionalString(obj.imageUrl) || !isOptionalString(obj.attachmentId)) {
+    throw new Error('Invalid image request fields.');
+  }
+  return {
+    platform: obj.platform,
+    ticket: parseTicketRef(obj.ticket),
+    ...(obj.imageUrl ? { imageUrl: obj.imageUrl } : {}),
+    ...(obj.attachmentId ? { attachmentId: obj.attachmentId } : {}),
+  };
+}
+
+function parsePostPayload(raw: unknown): RemoteCommentPostPayload {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid post payload.');
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.markdown !== 'string' || !isOptionalString(obj.parentId)) {
+    throw new Error('Invalid comment post fields.');
+  }
+  const replyTo = parseReplyTo(obj.replyTo);
+  const images = parsePastedImages(obj.images);
+  return {
+    ticket: parseTicketRef(obj.ticket),
+    markdown: obj.markdown,
+    ...(obj.parentId ? { parentId: obj.parentId } : {}),
+    ...(replyTo ? { replyTo } : {}),
+    ...(images ? { images } : {}),
+  };
+}
+
 const sharedCli = createRemoteCommentsCli();
+const sharedMedia = createRemoteCommentsMedia({ clearCommentCache: (p) => sharedCli.clearCache(p) });
 const sharedTerminal = createRemoteCommentsTerminal({ cli: sharedCli });
 
 export async function handleRemoteCommentsRequest(raw: unknown): Promise<RemoteCommentsHostResponse> {
@@ -59,15 +121,22 @@ export async function handleRemoteCommentsRequest(raw: unknown): Promise<RemoteC
   }
   if (req.op === 'fetchComments') {
     const ticket = parseTicketRef(req.ticket);
-    const forceRefresh = req.forceRefresh === true;
-    return sharedCli.fetchComments(ticket, { forceRefresh });
+    return sharedCli.fetchComments(ticket, { forceRefresh: req.forceRefresh === true });
   }
   if (req.op === 'runAction') {
     if (!isPlatform(req.platform)) throw new Error('Invalid platform.');
     if (typeof req.action !== 'string' || !VALID_ACTIONS.has(req.action as RemoteCliAction)) {
       throw new Error('Invalid remote CLI action.');
     }
-    return sharedTerminal.runAction(req.platform, req.action as RemoteCliAction);
+    const res = await sharedTerminal.runAction(req.platform, req.action as RemoteCliAction);
+    if (req.action === 'logout') sharedMedia.clearCache(req.platform);
+    return res;
+  }
+  if (req.op === 'fetchImage') {
+    return sharedMedia.fetchImage(parseImageFetchReq(req.req));
+  }
+  if (req.op === 'postComment') {
+    return sharedMedia.postComment(parsePostPayload(req.payload));
   }
   throw new Error('Unknown remote comments operation.');
 }
