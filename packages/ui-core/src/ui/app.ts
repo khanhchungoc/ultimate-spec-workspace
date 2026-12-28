@@ -1468,7 +1468,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * False: the result opens as anywhere else.
    */
   async function openSearchResultInSpecs(item: SuggestItem): Promise<boolean> {
-    if (!board.source || session.activePath !== BOARD_VIEW_PATH) return false;
+    if (!board.source || (session.activePath !== BOARD_VIEW_PATH && !specPage.hidesFile())) return false;
     const bm = item.group === 'bookmarks' ? (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
     const resolved = bm && resolveBookmark(bm, workspaceRoot, session.knownPaths);
     if (resolved?.status === 'missing' || (bm && opensAsSpecs(bm))) return false;
@@ -1491,6 +1491,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (bm) recordRecentBookmark(bm.id);
       if (spec.level !== 'story') board.open(spec.key);
       else if (spec.path !== session.activePath) void loadFile(spec.path!);
+      else specPage.reveal();
       return true;
     }
     if (bm) {

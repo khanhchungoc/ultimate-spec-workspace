@@ -401,8 +401,8 @@ const CLIPS = {
       await s.say('See every epic and story by status');
       await s.click(s.page.locator('.sb-tree-item[data-spec-key]', { hasText: 'Room Booking' }).locator('.sb-tree-item-label'), 2600);
       await s.say('Or read them as a list');
-      await s.click(s.page.locator('[data-bp-view="list"]'), 2000);
-      await s.click(s.page.locator('[data-bp-view="board"]'), 700);
+      await s.click(s.page.locator('[data-bp-tab="list"]'), 2000);
+      await s.click(s.page.locator('[data-bp-tab="board"]'), 700);
       await s.say('Click a story to read it over the board');
       await s.click(s.page.locator('.sb-bp-cover', { hasText: 'Check in to a booking' }), 2400);
     },

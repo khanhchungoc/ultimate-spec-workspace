@@ -73,7 +73,7 @@ test.describe('@web spec board', () => {
     const card = (await page.locator('[data-bp-col="progress"] .sb-bp-card').first().boundingBox())!;
     expect(card.width).toBeLessThanOrEqual(column.width + 1);
 
-    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
     const rows = page.locator('.sb-bp-list tbody tr');
     await expect(rows).toHaveCount(2);
     const toggle = page.getByRole('button', { name: 'Items in Room booking' });
@@ -98,7 +98,7 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story 26.');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(rows).toHaveCount(2);
-    await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('tab', { name: 'List', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 
   test('an epic card opens its board, its stories open inside it, and the search and newest file work', async ({ page }) => {
@@ -160,7 +160,7 @@ test.describe('@web spec board', () => {
     );
     await sortBy(page, 'Last updated');
     await expect(cards.first()).toContainText('Reports and exports');
-    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
     const rows = page.locator('.sb-bp-list tbody tr');
     await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
     await expect(rows.nth(1)).toContainText('US-8');
@@ -212,8 +212,9 @@ test.describe('@web spec board', () => {
     await expect(sheet).toHaveCount(0);
     await expect(card.locator('.sb-bp-file', { hasText: 'plan.md' })).toBeFocused();
     await allSpecs(page).click();
-    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
     await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
+    await page.getByRole('button', { name: 'Files in Cancel a booking 50' }).click();
     // Two files of the story, and all twelve of the epic.
     await expect(page.locator('.sb-bp-file-row')).toHaveCount(14);
     // A file starts below the ID of its story.
@@ -500,10 +501,12 @@ test.describe('@web spec board', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openFolder(page, { ...SPECS, 'README.md': '---\nowner: Ann\n---\n# Read me\n' });
     await allSpecs(page).click();
-    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
     // A name of an epic opens its board, as it does in the other views.
     await page.locator('.sb-bp-list').getByRole('button', { name: 'Room booking', exact: true }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    // Each page of a spec opens on Board, whatever the last view was.
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
     await sortBy(page, 'ID');
     const name = page.locator('.sb-bp-name').first();
 
@@ -526,7 +529,7 @@ test.describe('@web spec board', () => {
 
     // On hover, a card and the title show a button that copies the path. A press does not open the file.
     const text = () => page.evaluate(() => navigator.clipboard.readText());
-    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await page.getByRole('tab', { name: 'Board', exact: true }).click();
     const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
     const copy = card.locator('.sb-bp-copy');
     await page.locator('.sb-bp h1').hover();
@@ -540,7 +543,7 @@ test.describe('@web spec board', () => {
     await page.locator('.sb-bp h1 .sb-bp-copy').click();
     expect(await text()).toBe('epics/room-booking/room-booking.epic.md');
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
-    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await page.getByRole('tab', { name: 'List', exact: true }).click();
 
     // The path at the top of the page leads to the boards above the story.
     await name.click();
@@ -580,7 +583,7 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
   });
 
-  test('the summary of an epic, and its whole text in the preview sheet', async ({ page }) => {
+  test('the summary of an epic, and its whole text on the Spec tab', async ({ page }) => {
     await openFolder(page, {
       ...SPECS,
       'docs/backlog.md': '# Backlog\n\n## Epic 7: Parking\n\nDrivers find a free space.\n\n### Story 7.1: See spaces\n\nText of the story.\n\n## Epic 8: Lunch\n\nOrder food.\n\n### Story 8.1: Menu\n\nMore.\n',
@@ -588,51 +591,26 @@ test.describe('@web spec board', () => {
     const about = page.locator('.sb-bp-about');
     await page.locator('[data-spec-key="epics/room-booking/room-booking.epic.md"]').click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
-    // Only a heading below the fields, so there is a button but no summary.
-    await expect(about.locator('.sb-bp-summary')).toHaveCount(0);
-    await expect(about).toHaveCount(1);
+    // Only a heading below the fields, so there is nothing to say about it.
+    await expect(about).toHaveCount(0);
 
     await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
     await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
-    const button = about.getByRole('button', { name: 'View full spec' });
-    // The button keeps the same distance to the right edge of the box as to its bottom.
-    const [boxAbout, boxButton] = [(await about.boundingBox())!, (await button.boundingBox())!];
-    expect(boxAbout.x + boxAbout.width - boxButton.x - boxButton.width).toBeGreaterThanOrEqual(8);
-    const sheet = page.getByRole('dialog');
-    // The title of the board does the same.
+    // The title and the summary are text: the file is on the Spec tab.
+    await expect(page.locator('.sb-bp h1').getByRole('button', { name: 'Parking', exact: true })).toHaveCount(0);
     await page.locator('.sb-bp-title').click();
-    await expect(sheet).toContainText('Text of the story.');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.sb-bp-title')).toBeFocused();
-    await button.click();
-    await expect(sheet).toContainText('Text of the story.');
-    await expect(sheet).not.toContainText('Order food.');
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
-    await expect(button).toBeFocused();
-    // A click on the text opens it too, but a selection of the text does not. The box shows only on hover.
-    const summary = about.locator('.sb-bp-summary');
-    await page.mouse.move(0, 0);
-    await expect(about).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await summary.hover();
-    await expect(about).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    const text = (await summary.boundingBox())!;
-    await page.mouse.move(text.x + 2, text.y + text.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(text.x + 90, text.y + text.height / 2, { steps: 5 });
-    await page.mouse.up();
-    expect(await page.evaluate(() => String(getSelection()))).not.toBe('');
-    await expect(sheet).toHaveCount(0);
-    await summary.click({ position: { x: 150, y: 8 } });
-    await expect(sheet).toContainText('Text of the story.');
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await about.locator('.sb-bp-summary').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Spec' }).click();
+    // An item inside a file shows the whole file, at its heading.
+    await expect(page.locator('#sb-doc h2', { hasText: 'Parking' })).toBeInViewport();
+    await expect(page.locator('#sb-doc')).toContainText('Order food.');
     await allSpecs(page).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(about).toHaveCount(0);
   });
 
-  test('the header of a spec: names of linked specs, visuals, files and Edit; the sheet only reads', async ({ page }) => {
+  test('the page of a story: Details closed, visuals, and a Files tab; the sheet only reads', async ({ page }) => {
     const folder = 'epics/room-booking';
     await openFolder(page, {
       'README.md': '# Read me\n',
@@ -653,37 +631,68 @@ test.describe('@web spec board', () => {
     await expect(preview.getByRole('button')).toHaveCount(0);
 
     await openFull(page);
-    const header = page.locator('#sb-doc .sb-spec-hdr');
-    const after = header.locator('[data-spec-key="after"] a');
-    await expect(after).toHaveText('US-1 Pick a date');
-    await expect(after).toHaveAttribute('title', '../s1/s1.us.md');
-    // The breadcrumb shows the parent.
+    const header = page.locator('.sb-bp-head');
     await expect(header.getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', 'EP-1', 'US-2']);
-    await expect(header.locator('[data-spec-key="epic-id"]')).toHaveCount(0);
+    // The header only reads: no field list and no Edit.
+    await expect(header.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    await expect(header.locator('[data-spec-key]')).toHaveCount(0);
+    await expect(page.locator('.sb-bp-tabs').getByRole('tab')).toHaveText([/^Spec/, /^Files 1$/]);
+    const details = page.locator('.sb-doc-details-panel');
+    await expect(details).not.toHaveAttribute('open', '');
+    await details.locator('summary').click();
+    await expect(details.locator('tr[data-fm-key="after"]')).toContainText('../s1/s1.us.md');
 
     await header.getByRole('button', { name: /^Visuals/ }).click();
     await expect(sheet).toHaveAccessibleName('Visuals in See free rooms');
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
-    const files = header.getByRole('button', { name: /^1 file/ });
-    await expect(files).toHaveAttribute('aria-expanded', 'false');
-    await files.click();
-    await header.locator('.sb-bp-file').click();
-    await expect(sheet).toContainText('Rooms API');
+
+    await page.getByRole('tab', { name: /^Files/ }).click();
+    await expect(page.locator('#sb-doc .sb-doc-details-panel')).toBeHidden();
+    await page.locator('.sb-bp-files .sb-bp-file').click();
+    await expect(sheet.getByRole('heading', { name: 'Rooms API' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
-    await files.click();
-    await expect(header.locator('.sb-bp-file')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Spec' }).click();
+    await expect(page.locator('#sb-doc')).toContainText('See free rooms');
+  });
 
-    await header.hover();
-    await header.getByRole('button', { name: 'Edit', exact: true }).click();
-    // Edit has every field, with the written value.
-    await expect(header.locator('tr[data-fm-key="epic-id"]')).toBeVisible();
-    await expect(header.locator('tr[data-fm-key="after"]')).toContainText('../s1/s1.us.md');
-    await expect(after).toBeHidden();
-    await header.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(header.locator('tr[data-fm-key="epic-id"]')).toBeHidden();
-    await expect(after).toBeVisible();
+  test('an epic page: switch tabs, edit on Spec, and Back and Forward return to the tab', async ({ page }) => {
+    const path = 'epics/room-booking/room-booking.epic.md';
+    await openFolder(page, { ...SPECS, [path]: `${SPECS[path]}\nRooms for all teams.\n` });
+    await page.locator('.sb-tree-item[data-spec-key="epics/room-booking/room-booking.epic.md"] .sb-tree-item-label').click();
+    const tab = (name: string | RegExp) => page.getByRole('tab', { name });
+    const selected = (name: string) => expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+    await selected('Board');
+    await expect(page.locator('.sb-bp-card')).not.toHaveCount(0);
+    await tab('List').click();
+    await expect(page.locator('.sb-bp-list')).toBeVisible();
+    await tab('Spec').click();
+    await selected('Spec');
+    await expect(page.getByRole('searchbox', { name: 'Search epics and stories' })).toHaveCount(0);
+    const paragraph = page.locator('#sb-doc .sb-block[data-block-type="paragraph"]');
+    await paragraph.click();
+    await expect(paragraph).toHaveClass(/sb-editing/);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' today');
+    // A change of tab keeps the edit that is not saved yet.
+    await tab('Board').click();
+    await expect(page.locator('.sb-bp-card')).not.toHaveCount(0);
+    await tab('Spec').click();
+    await expect(page.locator('#sb-doc')).toContainText('Rooms for all teams. today');
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => page.evaluate(async (folder) => {
+      const dir = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle(folder)).getDirectoryHandle('epics')).getDirectoryHandle('room-booking');
+      return (await (await dir.getFileHandle('room-booking.epic.md')).getFile()).text();
+    }, FOLDER)).toContain('Rooms for all teams. today');
+
+    await allSpecs(page).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await selected('Spec');
+    await expect(page.locator('#sb-doc')).toContainText('Rooms for all teams. today');
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
   });
 
   test('a click on a spec goes into its folder in the file list', async ({ page }) => {
@@ -1126,8 +1135,8 @@ test.describe('@web spec board', () => {
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
 
-    // The search stays, and it finds nothing in this epic.
-    await page.getByRole('button', { name: 'Clear search' }).click();
+    // Each item has its own search.
+    await expect(page.getByRole('searchbox', { name: 'Search epics and stories' })).toHaveValue('');
 
     // With a file open, folding the section changes only the sidebar.
     await page.locator('.sb-bp-cover').first().click();
@@ -1161,8 +1170,9 @@ test.describe('@web spec board', () => {
     await card.click();
     await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('The last story.');
-    // Several stories share the file, so its name is last.
-    await expect(page.locator('#sb-doc').getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', 'backlog.md']);
+    // The page is that of the story inside the file.
+    await expect(page.locator('.sb-bp h1')).toContainText('See free rooms');
+    await expect(page.locator('#sb-doc').getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', '1', '1.2']);
     const heading = page.locator('#sb-doc h3', { hasText: 'See free rooms' });
     await expect(heading).toBeInViewport();
     await expect(page.locator('#sb-doc h3', { hasText: 'Pick a date' })).not.toBeInViewport();

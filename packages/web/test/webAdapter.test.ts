@@ -1194,3 +1194,11 @@ test('spec board settings are kept for each opened folder', async () => {
   assert.equal((await b.getSettings()).specScope, 'b.md');
   assert.equal(JSON.parse(saved!).specsOpen, undefined);
 });
+
+test('a new tab keeps the asked tab of a spec page, and the page address gives it to the first load', async () => {
+  const opened: unknown[][] = [];
+  const { adapter } = setup({ 'docs/b.md': '' }, { initialView: 'list', openTab: (...args) => void opened.push(args) });
+  assert.equal(adapter.initialView, 'list');
+  await adapter.openInNewTab!('docs/b.md', null, undefined, 'spec');
+  assert.deepEqual(opened, [['docs/b.md', null, 'spec']]);
+});

@@ -3,11 +3,9 @@ import { test } from 'node:test';
 import type { SpecItem } from '../src/specBoard.ts';
 import { buildSpecModel } from '../src/specView.ts';
 import {
-  extractCompactFactsFromMarkdown,
   extractHeaderMetadata,
   isDuplicateTitleHeading,
   renderCompactFrontmatterHtml,
-  withoutParentFacts,
 } from '../src/ui/specFileHeader.ts';
 import { specRefLabel } from '../src/ui/specHeaderExtras.ts';
 
@@ -35,11 +33,6 @@ test('the first heading repeats the title also with the ID before it', () => {
   assert.equal(isDuplicateTitleHeading('', 'Book a room'), false);
 });
 
-test('parent fields can be left out of a header that shows the parent', () => {
-  const meta = extractHeaderMetadata('epic: Booking\nEpic-ID: E1\nparent: x\nparent-id: y\nowner: Ann');
-  assert.deepEqual(names(withoutParentFacts(meta.allFacts)), ['owner']);
-});
-
 test('the header of a preview shows every field, also the parent, and has no buttons', () => {
   const html = renderCompactFrontmatterHtml('title: Pay\nepic: Booking\na: 1\nb: 2\nc: 3\nd: 4', (entry) => entry.text ?? '');
   for (const key of ['epic', 'a', 'b', 'c', 'd']) assert.ok(html.includes(`data-spec-key="${key}"`), key);
@@ -63,13 +56,4 @@ test('a path to a spec reads as its ID and title, and every other value keeps it
   assert.equal(label('https://example.com/a.md'), null);
   assert.equal(label('Search'), null);
   assert.equal(label('../s1/s1.us.md', 'title'), null, 'a title is never a reference');
-});
-
-test('board facts show spec names, with the written value as the hint', () => {
-  const markdown = '---\nafter: [../s1/s1.us.md, ../notes.md]\nowner: Ann\n---\n';
-  const facts = extractCompactFactsFromMarkdown(markdown, (key, text) => specRefLabel(model, 'e/s4/s4.us.md', files, key, text));
-  assert.deepEqual(facts, [
-    { name: 'After', value: '001 Search, ../notes.md', hint: '../s1/s1.us.md, ../notes.md' },
-    { name: 'Owner', value: 'Ann' },
-  ]);
 });

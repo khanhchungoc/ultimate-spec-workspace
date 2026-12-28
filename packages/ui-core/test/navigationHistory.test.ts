@@ -117,3 +117,14 @@ test('each item on the board is its own page in the history', () => {
   assert.equal(nav.getBackList().length, 1);
   assert.equal(nav.back()?.headingSlug, ':all');
 });
+
+test('navigationHistory keeps the tab of a spec page, and each item of a file is a page of its own', () => {
+  const nav = createNavigationHistory();
+  nav.push('e.md', null, 'auto');
+  nav.push('e.md', null, 'spec');
+  assert.equal(nav.canGoBack(), false, 'another tab of the same item is the same page');
+  assert.equal(nav.current()?.view, 'spec');
+  nav.push('e.md', 'story-1', 'auto');
+  assert.deepEqual(nav.back(), { path: 'e.md', headingSlug: null, view: 'spec' });
+  assert.deepEqual(nav.forward(), { path: 'e.md', headingSlug: 'story-1', view: 'auto' });
+});

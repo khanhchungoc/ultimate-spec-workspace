@@ -47,8 +47,8 @@
 .sb-bp .sb-bp-tab[aria-selected="true"] { border-bottom-color: var(--sb-accent); color: var(--sb-fg); font-weight: var(--weight-semibold); }
 
 /* A spec page on Board or List: the file below stays loaded, but out of sight. It keeps its width, so pictures can measure. */
-.sb-root.sb-spec-board-tab .sb-doc { position: relative; max-width: none; cursor: default; }
-.sb-spec-board-tab .sb-doc > :not(.sb-doc-top-accordions) { position: absolute; top: 0; width: 100%; height: 0; overflow: hidden; visibility: hidden; }
+.sb-root.sb-spec-board-tab #sb-doc { position: relative; max-width: none; cursor: default; }
+.sb-spec-board-tab #sb-doc > :not(.sb-doc-top-accordions) { position: absolute; top: 0; width: 100%; height: 0; overflow: hidden; visibility: hidden; }
 .sb-spec-board-tab :is(.sb-right-panel, #sb-right-panel-btn, #sb-dots, .sb-jump-pill, .sb-diff-overview) { display: none !important; }
 
 /* Search and options */
