@@ -12,11 +12,11 @@ import {
 } from '../src/remoteComments.ts';
 
 test('parseRemoteTicketUrl parses ADO edit, view, visualstudio, self-hosted, and query links', () => {
-  const cloudEdit = parseRemoteTicketUrl('https://dev.azure.com/contoso/My%20Project/_workitems/edit/373488');
+  const cloudEdit = parseRemoteTicketUrl('https://dev.azure.com/contoso/My%20Project/_workitems/edit/12345');
   assert.deepEqual(cloudEdit, {
     platform: 'ado',
-    id: '373488',
-    url: 'https://dev.azure.com/contoso/My%20Project/_workitems/edit/373488',
+    id: '12345',
+    url: 'https://dev.azure.com/contoso/My%20Project/_workitems/edit/12345',
     orgUrl: 'https://dev.azure.com/contoso',
     project: 'My Project',
   });
@@ -186,7 +186,7 @@ test('resolveSpecRemoteReference applies saved rules and handles disabled/unreso
   assert.deepEqual(unresolvedSuggested, { kind: 'unresolved', suggestedPlatform: 'ado' });
 
   const byRule = resolveSpecRemoteReference(
-    { path: 'specs/feature.md', content: '---\nparent_id: 111\nplatform_id: 373488\n---\n# Feature' },
+    { path: 'specs/feature.md', content: '---\nparent_id: 111\nplatform_id: 12345\n---\n# Feature' },
     {
       platform: 'ado',
       rule: {
@@ -199,13 +199,13 @@ test('resolveSpecRemoteReference applies saved rules and handles disabled/unreso
   );
   assert.equal(byRule.kind, 'resolved');
   if (byRule.kind === 'resolved') {
-    assert.equal(byRule.ref.id, '373488');
-    assert.equal(byRule.ref.url, 'https://dev.azure.com/contoso/Core/_workitems/edit/373488');
+    assert.equal(byRule.ref.id, '12345');
+    assert.equal(byRule.ref.url, 'https://dev.azure.com/contoso/Core/_workitems/edit/12345');
   }
 });
 
 test('learnRemoteTrackerRule learns rules across frontmatter, header, title, and filename and handles errors', () => {
-  const adoUrl = 'https://dev.azure.com/contoso/My%20Proj/_workitems/edit/373488';
+  const adoUrl = 'https://dev.azure.com/contoso/My%20Proj/_workitems/edit/12345';
   const jiraUrl = 'https://acme.atlassian.net/browse/PAY-42';
 
   const invalid = learnRemoteTrackerRule({ path: 'a.md', content: '' }, 'https://example.com/nope');
@@ -217,7 +217,7 @@ test('learnRemoteTrackerRule learns rules across frontmatter, header, title, and
   if (!wrongPlatform.ok) assert.equal(wrongPlatform.reason, 'wrong_platform');
 
   const fromFm = learnRemoteTrackerRule(
-    { path: 'a.md', content: '---\nparent_id: 373488\nplatform_id: AB#373488\n---\n# Title' },
+    { path: 'a.md', content: '---\nparent_id: 12345\nplatform_id: AB#12345\n---\n# Title' },
     adoUrl,
     'ado'
   );
@@ -250,7 +250,7 @@ test('learnRemoteTrackerRule learns rules across frontmatter, header, title, and
   assert.equal(fromTitle.ok, true);
   if (fromTitle.ok) assert.equal(fromTitle.rule.matchKind, 'title');
 
-  const fromPath = learnRemoteTrackerRule({ path: 'specs/373488/spec.md', content: '# Checkout' }, adoUrl);
+  const fromPath = learnRemoteTrackerRule({ path: 'specs/12345/spec.md', content: '# Checkout' }, adoUrl);
   assert.equal(fromPath.ok, true);
   if (fromPath.ok) {
     assert.equal(fromPath.rule.matchKind, 'filename');
@@ -278,7 +278,7 @@ test('formatAdoCommentBody converts images to links, preserves safe HTML, and st
 
   const formatted = formatAdoCommentBody(html);
   assert.match(formatted.bodyHtml, /<p>Please review <strong>section 2<\/strong>\.<\/p>/);
-  assert.match(formatted.bodyHtml, /<a href="https:\/\/dev\.azure\.com\/org\/_apis\/wit\/attachments\/1\?fileName=ui\.png" target="_blank" rel="noopener noreferrer">View image in Azure DevOps \(UI mockup\)<\/a>/);
+  assert.match(formatted.bodyHtml, /<a href="https:\/\/dev\.azure\.com\/org\/_apis\/wit\/attachments\/1\?fileName=ui\.png" target="_blank" rel="noopener noreferrer" data-remote-img="ado-img-0">View image in Azure DevOps \(UI mockup\)<\/a>/);
   assert.ok(!formatted.bodyHtml.includes('<script'));
   assert.ok(!formatted.bodyHtml.includes('onclick'));
   assert.ok(!formatted.bodyHtml.includes('javascript:'));
@@ -321,7 +321,7 @@ test('formatJiraCommentBody handles ADF objects and Markdown/plain strings', () 
   assert.match(fromAdf.bodyHtml, /<code><strong>API<\/strong><\/code>/);
   assert.match(fromAdf.bodyHtml, /<a href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">docs<\/a>/);
   assert.match(fromAdf.bodyHtml, /<pre><code>const ok = true;<\/code><\/pre>/);
-  assert.match(fromAdf.bodyHtml, /<a href="https:\/\/acme\.atlassian\.net\/browse\/PAY-42" target="_blank" rel="noopener noreferrer">View attachment in Jira \(trace\.png\)<\/a>/);
+  assert.match(fromAdf.bodyHtml, /<a href="https:\/\/acme\.atlassian\.net\/browse\/PAY-42" target="_blank" rel="noopener noreferrer" data-remote-img="jira-img-0">View attachment in Jira \(trace\.png\)<\/a>/);
   assert.ok(fromAdf.bodyText.includes('@Alice check API docs'));
   assert.ok(fromAdf.bodyText.includes('- Fix retry'));
 
@@ -342,8 +342,8 @@ test('formatJiraCommentBody handles ADF objects and Markdown/plain strings', () 
 test('formatRemoteCommentForChat formats a clean Cite to AI snippet', () => {
   const ticket: RemoteTicketRef = {
     platform: 'ado',
-    id: '373488',
-    url: 'https://dev.azure.com/contoso/Core/_workitems/edit/373488',
+    id: '12345',
+    url: 'https://dev.azure.com/contoso/Core/_workitems/edit/12345',
     orgUrl: 'https://dev.azure.com/contoso',
     project: 'Core',
   };
@@ -360,7 +360,7 @@ test('formatRemoteCommentForChat formats a clean Cite to AI snippet', () => {
     snippet,
     [
       '@specs/auth/login.md',
-      'Remote comment from Azure DevOps #373488 (https://dev.azure.com/contoso/Core/_workitems/edit/373488)',
+      'Remote comment from Azure DevOps #12345 (https://dev.azure.com/contoso/Core/_workitems/edit/12345)',
       'Author: Alice | Date: 2026-12-28T09:00:00Z',
       '> Update SLA',
       '> Include timeout case',

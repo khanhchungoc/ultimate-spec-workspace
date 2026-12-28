@@ -20,17 +20,27 @@ import type {
   RemoteTicketRef,
   RemoteTrackerPlatform,
 } from '../../../shared/src/remoteComments.ts';
+import type {
+  RemoteCommentPostPayload,
+  RemoteCommentPostResult,
+  RemoteImageFetchRequest,
+  RemoteImageFetchResult,
+} from '../../../shared/src/remoteCommentsReply.ts';
 import type { MenuAction } from './menuActions.ts';
 
 export type RemoteCommentsHostRequest =
   | { op: 'checkStatus'; platform: RemoteTrackerPlatform }
   | { op: 'fetchComments'; ticket: RemoteTicketRef; forceRefresh?: boolean }
-  | { op: 'runAction'; platform: RemoteTrackerPlatform; action: RemoteCliAction };
+  | { op: 'runAction'; platform: RemoteTrackerPlatform; action: RemoteCliAction }
+  | { op: 'fetchImage'; req: RemoteImageFetchRequest }
+  | { op: 'postComment'; payload: RemoteCommentPostPayload };
 
 export type RemoteCommentsHostResponse =
   | RemoteCliStatus
   | RemoteCommentsFetchResult
-  | RemoteCliActionResult;
+  | RemoteCliActionResult
+  | RemoteImageFetchResult
+  | RemoteCommentPostResult;
 
 /** A request of the page, and what the extension answers. */
 interface Call<Args = NoArgs, Result = void> {
