@@ -116,3 +116,26 @@ test('each folder item and each step of the menu takes drops for its own folder,
   assert.deepEqual(targets(appended[0].innerHTML), ['a b', 'a b/c', 'a b/c/d']);
   assert.match(row.innerHTML, /<span class="sb-crumb-file" tabindex="0">g\.md<\/span>/);
 });
+
+test('a new fit during a press waits for the release, so that the pressed item stays', async (t) => {
+  let resized = (): void => {};
+  const before = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(fn: () => void) {
+      resized = fn;
+    }
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  t.after(() => (globalThis.ResizeObserver = before));
+  const { crumbs, doc, layer, row } = mount();
+  crumbs.setPath('docs/plans/my-plan.md');
+  row.innerHTML = 'the pressed items';
+  layer.listeners.get('pointerdown')!({ button: 0, target: new StubEl(), clientX: 0, clientY: 0 });
+  resized();
+  assert.equal(row.innerHTML, 'the pressed items');
+  doc.listeners.get('pointerup')!({ type: 'pointerup', target: new StubEl(), clientX: 0, clientY: 0 });
+  assert.equal(row.innerHTML, 'the pressed items', 'not before the click');
+  await new Promise((done) => setTimeout(done, 5));
+  assert.match(row.innerHTML, /data-crumb="1"/);
+});

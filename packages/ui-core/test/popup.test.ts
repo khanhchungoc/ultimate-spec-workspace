@@ -85,3 +85,32 @@ test('a panel stays open on Tab and on a press in what it opened', () => {
   listeners.get('pointerdown')!({ target: {} });
   assert.equal(closed, 1);
 });
+
+test('a press in a preview frame closes the menu: the window loses the focus to the frame', async () => {
+  const listeners = new Map<string, () => void>();
+  const view = {
+    addEventListener: (type: string, fn: () => void) => listeners.set(type, fn),
+    removeEventListener: (type: string) => listeners.delete(type),
+  };
+  const inner = { tagName: 'IFRAME' };
+  const doc = { defaultView: view, activeElement: null as unknown, addEventListener() {}, removeEventListener() {} };
+  const closed: boolean[] = [];
+  const stop = watchPopup({
+    doc: doc as unknown as Document,
+    inside: [{ contains: (node: unknown) => node === inner } as unknown as HTMLElement],
+    close: (restore) => closed.push(restore),
+    items: () => [],
+  });
+  const blur = async (active: unknown) => {
+    doc.activeElement = active;
+    listeners.get('blur')!();
+    await new Promise((done) => setTimeout(done, 5));
+  };
+  await blur({ tagName: 'BODY' }); // Another window or tab.
+  await blur(inner);
+  assert.deepEqual(closed, []);
+  await blur({ tagName: 'IFRAME' });
+  assert.deepEqual(closed, [false]);
+  stop();
+  assert.equal(listeners.has('blur'), false);
+});

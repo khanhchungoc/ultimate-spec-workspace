@@ -625,6 +625,25 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card`, { hasText: 'US-3' }).locator('.sb-bp-visuals .sb-tree-change')).toHaveAttribute('title', 'Updated');
   });
 
+  test('@viewer the columns say who last updated a file that Git has', async ({ page }) => {
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const setup = `
+        files.set('specs/notes.txt', { modifiedAt: '2026-12-01T00:00:00Z', content: 'note' });
+        const log = adapter.git.getLog;
+        adapter.git.getLog = async (path) => path !== 'specs/notes.txt' ? log(path) : { status: 'ok', changedSinceHead: false, hasMore: false,
+          commits: [{ hash: 'abc1234', shortHash: 'abc1234', subject: 's', authorName: 'Mai Nguyen', authorDate: '2026-05-02T09:30:00.000Z' }] };
+        mountSpecBrowser(editorHost, adapter);`;
+      const body = (await response.text()).replace('mountSpecBrowser(editorHost, adapter);', () => setup);
+      await route.fulfill({ response, body });
+    });
+    await page.goto('/');
+    const host = page.locator(HOST_SELECTOR);
+    await host.locator('.sb-addr-field .sb-crumb', { hasText: 'specs' }).click();
+    await host.locator('.sb-colb-row[data-open-path="specs/notes.txt"]').click();
+    await expect(host.getByRole('group', { name: 'Details of notes.txt' })).toContainText(/Last updated by\s*Mai Nguyen/);
+  });
+
   test('@viewer the board shows saved specs before it reads the files, then adds the visuals', async ({ page }) => {
     await page.route('**/demoMain.ts*', async (route) => {
       const response = await route.fetch();
