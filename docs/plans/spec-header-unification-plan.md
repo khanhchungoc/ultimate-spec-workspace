@@ -29,6 +29,12 @@ Make the header the same in board view, full spec tab, and bottom sheet. Keep it
 ### Bottom sheet
 - Same view as the full spec tab, but read-only: no breadcrumb, no `Edit`. `Open` still opens the full tab.
 
+### Added after the preview review
+- The description stays above the metadata list.
+- A header value that points to a spec file shows "ID Title" (hint: the path) in the full tab, the bottom sheet and the board facts. Edit keeps the raw value.
+- The full spec tab has the board's `Visuals` and `N files` buttons between `Show more` and `Edit`. Not in the bottom sheet.
+- The description shows 3 lines in the full tab and the bottom sheet. One `Show more` button opens it and the extra rows.
+
 ## Done so far (commit on this branch)
 - New module `packages/ui-core/src/ui/specFileHeader.ts`, new CSS `packages/ui-core/src/styles/spec-file-header.css`.
 - Board header, full tab header, bottom sheet, duplicate-heading hiding, Edit/Done, breadcrumb gap fix.
@@ -38,7 +44,9 @@ Make the header the same in board view, full spec tab, and bottom sheet. Keep it
 
 1. **Styling: done, waiting for the user's approval of the preview.** Metadata uses the description size, the key column is as narrow as its text, `Show more` is muted and aligned, parent fields leave the top 3 when the breadcrumb shows the parent, and `Edit` shows on hover or keyboard focus (always on touch screens and while editing).
 2. Open visual issues: the type icon left of the title (board and full tab) is kept for now. Long `After:` paths truncate in the horizontal facts row on board view.
-3. After the user approves the preview:
+3. The three additions above are built and wait for the preview approval.
+
+   After the user approves the preview:
    - Update tests that break: `packages/ui-core/test/boardPage.test.ts` (around line 519, checks `.sb-bp-id` in the `<h1>`), `e2e/spec-board.web.ts` (uses removed `#sb-spec-path`).
    - Add tests: metadata extraction order and dedupe, `isDuplicateTitleHeading`, parent-field skip, Edit/Done, bottom sheet read-only.
    - Run `npm run check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`.

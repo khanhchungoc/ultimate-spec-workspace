@@ -124,7 +124,7 @@ function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChang
 const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
   node.children.some((child) => changeOf(marks, child.item) || visualChangeOf(marks, child.item) || hasChangeBelow(marks, child));
 
-function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
+export function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
   const names = visuals.map((v) => v.name).join(', ');
@@ -143,7 +143,7 @@ const toggleHtml = (key: string, open: boolean, locked: boolean, icon: 'folder' 
 
 const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: BoardPageState): string {
+export function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: Pick<BoardPageState, 'expanded'>): string {
   const n = filesOf(marks, item).length;
   if (n === 0) return '';
   const key = filesKey(item!);
@@ -177,7 +177,7 @@ function fileParts(marks: BoardPageMarks, item: SpecItem): string[] {
   return files.map((path) => fileHtml(folder, path));
 }
 
-const filesHtml = (marks: BoardPageMarks, item: SpecItem | null, state: BoardPageState): string =>
+export const filesHtml = (marks: BoardPageMarks, item: SpecItem | null, state: Pick<BoardPageState, 'expanded'>): string =>
   item && filesOf(marks, item).length > 0 && state.expanded.includes(filesKey(item)) ? listOfParts(filesKey(item), fileParts(marks, item)) : '';
 
 /** An item below a card. A story shows its state and opens in the sheet. All others open their own board. */

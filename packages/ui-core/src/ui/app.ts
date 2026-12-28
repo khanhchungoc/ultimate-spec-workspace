@@ -2750,7 +2750,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderMarkdown: (md) => renderMarkdownDocument(md),
     afterRender: (bodyEl, markdown, targetPath) => {
       sizePreviewTables(bodyEl, markdown);
-      enhanceInlineImages(bodyEl, targetPath);
+      enhanceInlineImages(bodyEl, targetPath); board.decorateSheet(bodyEl, targetPath ?? session.activePath);
       enhancePreviewCodeBlocks(bodyEl, markdown, targetPath);
     },
     onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
@@ -9758,7 +9758,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           mountDetailsEditor: (detailsHost) => {
             detailsHost.replaceChildren(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }, true));
           },
-          renderValue: renderFrontmatterValueHtml,
+          renderValue: renderFrontmatterValueHtml, decorate: board.decorateHeader,
           knownFiles: session.knownFiles,
           getActivePath: () => session.activePath,
           getFileInfo: adapter.getFileInfo ? (p) => adapter.getFileInfo!(p) : undefined,

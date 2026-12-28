@@ -12,9 +12,9 @@
 .sb-bp :is(ul, ol) { list-style: none; }
 .sb-bp li { margin: 0; }
 /* No weight of its own, so the shared controls keep their look. */
-:where(.sb-bp) button:where(:not(.sb-btn, .sb-seg-btn)) { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
-.sb-bp svg { flex: none; cursor: inherit; }
-.sb-bp :is(button, input):focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
+:where(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) button:where(:not(.sb-btn, .sb-seg-btn)) { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) svg { flex: none; cursor: inherit; }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) :is(button, input):focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
 
 /* Header */
 /* Breadcrumb on its own top line above the title. */
@@ -109,24 +109,24 @@
 /* The gap of the box moves inside, so that it opens and closes with the list. */
 .sb-bp-about > .sb-bp-fold { margin-top: calc(-1 * var(--space-12)); }
 .sb-bp .sb-bp-about > .sb-bp-fold > .sb-bp-files { margin-top: calc(var(--space-12) + var(--space-6)); }
-.sb-bp .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) .sb-bp-files { position: relative; z-index: 1; display: grid; gap: 0; margin-top: var(--space-6); list-style: none; padding-top: var(--space-4); border-top: 1px solid var(--sb-border); }
 .sb-bp :is(.sb-bp-head, .sb-bp-about) > .sb-bp-fold > .sb-bp-files { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: var(--space-20); }
 .sb-bp .sb-bp-head > .sb-bp-fold > .sb-bp-files { margin-bottom: var(--space-12); }
 .sb-bp-files-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 /* The shared folder is filled. Here it is a line icon, like the one for visuals. */
 .sb-bp-files-toggle > svg:first-child path { fill: none; stroke: currentColor; }
-.sb-bp .sb-bp-file { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; min-height: 24px; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere; }
-.sb-bp .sb-bp-file:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) .sb-bp-file { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; min-height: 24px; font-size: var(--text-sm); text-align: left; overflow-wrap: anywhere; }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) .sb-bp-file:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp-file > .sb-tree-type-icon { flex: none; }
 .sb-bp-dir { color: var(--sb-muted); }
 .sb-bp-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); }
 .sb-bp-files li > .sb-bp-file { flex: 1 1 0; }
 .sb-bp-list .sb-bp-file-row td { padding-block: var(--space-2); }
 /* Wireframes, diagrams and images of the spec. */
-.sb-bp :is(.sb-bp-visuals, .sb-bp-read) { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); height: 24px; padding: 0 var(--space-6); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) :is(.sb-bp-visuals, .sb-bp-read) { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); height: 24px; padding: 0 var(--space-6); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; }
 /* It has no icon, so its color shows that it is a link. */
 .sb-bp .sb-bp-read { color: var(--sb-link); }
-.sb-bp :is(.sb-bp-visuals, .sb-bp-read):hover { background: var(--sb-action-hover); color: var(--sb-fg); }
+:is(.sb-bp, .sb-spec-hdr-actions, .sb-spec-hdr-files) :is(.sb-bp-visuals, .sb-bp-read):hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-bp-visuals > .sb-tree-change { margin: 0; padding: 0; }
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
@@ -207,6 +207,7 @@
   .sb-bp-list { --sb-bp-lead: 42px; }
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
   .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-read, .sb-bp-file, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
+  :is(.sb-spec-hdr-actions, .sb-spec-hdr-files) :is(.sb-bp-visuals, .sb-bp-file) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }
 }
 

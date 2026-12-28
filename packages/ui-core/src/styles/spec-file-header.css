@@ -105,6 +105,13 @@ button.sb-spec-hdr-crumb:hover {
   overflow-wrap: anywhere;
 }
 
+.sb-spec-hdr-summary.is-clamped:not(.is-open) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
 .sb-spec-hdr-meta {
   display: flex;
   flex-direction: column;
@@ -165,9 +172,37 @@ button.sb-spec-hdr-crumb:hover {
   color: var(--sb-muted);
 }
 
-/* The text starts under the key column, not after the button padding. */
-.sb-spec-hdr-more {
+/* The text of the first button starts under the key column, not after the button padding. */
+.sb-spec-hdr-actions {
   margin-inline-start: calc(-1 * var(--space-6));
+}
+
+.sb-spec-hdr-more[hidden] {
+  display: none;
+}
+
+/* The visuals and files buttons sit between Show more and Edit. Their look is that of the board. */
+.sb-spec-hdr-extras {
+  display: contents;
+}
+
+.sb-spec-hdr-files {
+  width: 100%;
+}
+
+.sb-spec-hdr-files:empty {
+  display: none;
+}
+
+.sb-spec-hdr .sb-spec-hdr-files :is(ul, li) {
+  margin: 0;
+  list-style: none;
+}
+
+.sb-spec-hdr .sb-spec-hdr-files .sb-bp-files {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  column-gap: var(--space-20);
+  padding-inline: 0;
 }
 
 /* Edit shows on hover or keyboard focus. Touch screens and Done always show it. */
