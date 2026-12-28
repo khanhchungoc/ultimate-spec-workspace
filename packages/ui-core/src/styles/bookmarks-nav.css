@@ -88,7 +88,7 @@
   flex: none;
   display: inline-flex;
   color: var(--sb-muted);
-  pointer-events: none;
+  cursor: pointer;
 }
 
 /* The whole field opens the search: this button fills it, under the path items. */

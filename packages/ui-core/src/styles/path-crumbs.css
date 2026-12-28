@@ -98,12 +98,11 @@
   color: var(--sb-muted);
 }
 
-.sb-crumb-file {
+.sb-crumb.sb-crumb-file {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-inline: var(--space-4);
   color: var(--sb-fg);
   font-weight: var(--weight-semibold);
 }
@@ -159,11 +158,4 @@
 
 .sb-crumb-menu .sb-menu-item.sb-crumb-stair > svg {
   color: var(--sb-ft-folder);
-}
-
-/* The file name takes the focus for the menu key, and lets the pointer through to the button. */
-.sb-crumb-file:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -2px;
-  border-radius: var(--radius-sm);
 }

@@ -126,7 +126,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   openBtn.addEventListener('click', () => host.onOpenSearch());
   // The search icon and the gaps are the field itself: a press there opens the search too.
   fieldEl.addEventListener('click', (e) => {
-    if (e.target === fieldEl) host.onOpenSearch();
+    if (e.target === fieldEl || (e.target as HTMLElement).closest?.('.sb-addr-icon')) host.onOpenSearch();
   });
   homeBtn?.addEventListener('click', () => host.onGoHome?.());
   bookmarkBtn.addEventListener('click', () => host.onToggleBookmark());

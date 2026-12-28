@@ -74,26 +74,39 @@ export function createPathCrumbs(
     list.className = 'sb-menu sb-crumb-menu';
     list.setAttribute('role', 'menu');
     list.setAttribute('aria-label', 'Folders above');
-    list.innerHTML = segments
-      .slice(0, hidden)
-      .map(
-        (name, i) =>
-          `<button type="button" class="sb-menu-item sb-crumb-stair" role="menuitem" data-drill-drop-dir="${escapeHtml(segments.slice(0, i + 1).join('/'))}" data-crumb="${i}" style="--sb-stair:${i}" title="${escapeHtml(name)}">` +
-          `${iconSvg('folder', 14)}<span class="sb-truncate">${escapeHtml(name)}</span></button>`
-      )
-      .join('');
+    const rootItem = root
+      ? `<button type="button" class="sb-menu-item sb-crumb-stair" role="menuitem" data-drill-drop-dir="" data-crumb="-1" style="--sb-stair:0" title="${escapeHtml(root)}">` +
+        `${iconSvg('folder', 14)}<span class="sb-truncate">${escapeHtml(root)}</span></button>`
+      : '';
+    const offset = root ? 1 : 0;
+    list.innerHTML =
+      rootItem +
+      segments
+        .slice(0, hidden)
+        .map(
+          (name, i) =>
+            `<button type="button" class="sb-menu-item sb-crumb-stair" role="menuitem" data-drill-drop-dir="${escapeHtml(segments.slice(0, i + 1).join('/'))}" data-crumb="${i}" style="--sb-stair:${i + offset}" title="${escapeHtml(name)}">` +
+            `${iconSvg('folder', 14)}<span class="sb-truncate">${escapeHtml(name)}</span></button>`
+        )
+        .join('');
     list.addEventListener('click', (e) => openFolderOf(e.target as HTMLElement));
     // Outside the toolbar: it is a size container, which would move a fixed menu.
     (field.closest('.sb-root') ?? doc.body).appendChild(list);
     menu = list;
     more.setAttribute('aria-expanded', 'true');
-    placeBelow(list, more, 'left', { width: 240, height: 28 * hidden + 8 });
+    placeBelow(list, more, 'left', { width: 240, height: 28 * (hidden + offset) + 8 });
     const items = () => Array.from(list.querySelectorAll<HTMLElement>('.sb-crumb-stair'));
     unwatch = watchPopup({ doc, inside: [list, more], close: closeMenu, items, closeOnLeave: true });
     items()[0]?.focus();
   }
 
   function openFolderOf(target: HTMLElement): void {
+    const file = target.closest<HTMLElement>('.sb-crumb-file');
+    if (file) {
+      closeMenu();
+      onOpenFolder(segments.slice(0, -1).join('/'));
+      return;
+    }
     const item = target.closest<HTMLElement>('[data-crumb]');
     if (!item) return;
     const path = segments.slice(0, Number(item.dataset.crumb) + 1).join('/');
@@ -119,8 +132,7 @@ export function createPathCrumbs(
         .slice(hidden, -1)
         .map((name, i) => `<button type="button" class="sb-crumb" data-drill-drop-dir="${escapeHtml(segments.slice(0, hidden + i + 1).join('/'))}" data-crumb="${hidden + i}" title="${escapeHtml(name)}">${escapeHtml(name)}</button>${SEPARATOR}`)
         .join('') +
-      // Focusable for the menu key: the name itself lets the pointer through to the input.
-      `<span class="sb-crumb-file" tabindex="0">${escapeHtml(segments[segments.length - 1])}</span>`;
+      `<button type="button" class="sb-crumb sb-crumb-file" title="${escapeHtml(segments[segments.length - 1])}">${escapeHtml(segments[segments.length - 1])}</button>`;
   }
 
   function fitHint(): void {
@@ -150,7 +162,7 @@ export function createPathCrumbs(
     fitHint();
   }
 
-  /** The path item of a right-click. The file name is found by position, as the input gets the event. */
+  /** The path item of a right-click. */
   function itemAt(e: MouseEvent): HTMLElement | null {
     const target = e.target as HTMLElement;
     const item = target.closest<HTMLElement>('.sb-crumb[data-crumb], .sb-crumb-file');
@@ -171,9 +183,6 @@ export function createPathCrumbs(
     e.preventDefault();
     const depth = item.dataset.crumb;
     onMenu!(segments.slice(0, depth === undefined ? segments.length : Number(depth) + 1).join('/'), depth !== undefined, e, item);
-  });
-  row?.addEventListener?.('keydown', (e) => {
-    if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('sb-crumb-file')) field.querySelector<HTMLElement>('.sb-addr-open')?.click();
   });
 
   let hold: ReturnType<typeof setTimeout> | null = null;
