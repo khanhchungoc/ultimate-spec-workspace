@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import {
   formatAdoCommentBody,
@@ -144,12 +145,48 @@ export function validateRemoteTicket(
   return { ok: true, ticket: { ...ticket, id, site } };
 }
 
-function buildWindowsCmdLine(command: string, args: readonly string[]): string {
+export function buildWindowsCmdLine(command: string, args: readonly string[]): string {
   const quoteToken = (token: string): string => {
     if (CONTROL_CHARS_RE.test(token)) throw new Error('Invalid control character in CLI argument.');
     return `"${token.replace(/"/g, '""').replace(/%/g, '%%')}"`;
   };
-  return [quoteToken(command), ...args.map(quoteToken)].join(' ');
+  const inner = [quoteToken(command), ...args.map(quoteToken)].join(' ');
+  // cmd.exe /d /s /c strips one outer pair of quotes, preserving inner quotes around paths with spaces.
+  return `"${inner}"`;
+}
+
+export function findWindowsCliPath(
+  command: 'az' | 'twg',
+  env: Record<string, string | undefined> = process.env,
+  fileExists: (p: string) => boolean = existsSync
+): string | null {
+  const candidates: string[] = [];
+  if (command === 'az') {
+    const roots = [
+      env.ProgramFiles,
+      env['ProgramFiles(x86)'],
+      env.LOCALAPPDATA ? `${env.LOCALAPPDATA}\\Programs` : undefined,
+      'C:\\Program Files',
+      'C:\\Program Files (x86)',
+    ];
+    for (const root of roots) {
+      if (root) candidates.push(`${root.replace(/[\\/]+$/, '')}\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd`);
+    }
+  } else {
+    if (env.LOCALAPPDATA) candidates.push(`${env.LOCALAPPDATA.replace(/[\\/]+$/, '')}\\twg\\twg.exe`);
+    if (env.USERPROFILE) {
+      const home = env.USERPROFILE.replace(/[\\/]+$/, '');
+      candidates.push(`${home}\\.local\\bin\\twg.exe`, `${home}\\.twg\\bin\\twg.exe`);
+    }
+  }
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (fileExists(candidate)) return candidate;
+  }
+  return null;
 }
 
 function normalizeCliExecError(err: unknown): CliExecResult {
@@ -183,31 +220,34 @@ export function defaultRemoteCliExec(platform: NodeJS.Platform): CliExecFn {
       maxBuffer: options?.maxBuffer ?? CLI_MAX_BUFFER,
       encoding: 'utf8' as const,
     };
+    if (platform === 'win32' && command === 'az') {
+      const comspec = process.env.ComSpec || 'cmd.exe';
+      const azTarget = findWindowsCliPath('az') ?? 'az.cmd';
+      try {
+        const { stdout, stderr } = await execFileAsync(
+          comspec,
+          ['/d', '/s', '/c', buildWindowsCmdLine(azTarget, args)],
+          { ...execOpts, windowsVerbatimArguments: true }
+        );
+        return { code: 0, stdout, stderr };
+      } catch (shellErr) {
+        return normalizeCliExecError(shellErr);
+      }
+    }
     try {
       const { stdout, stderr } = await execFileAsync(command, [...args], execOpts);
       return { code: 0, stdout, stderr };
     } catch (err) {
       const normalized = normalizeCliExecError(err);
-      if (platform === 'win32' && command === 'az' && (normalized.errnoCode === 'ENOENT' || normalized.errnoCode === 'EINVAL')) {
-        try {
-          const { stdout, stderr } = await execFileAsync('az.cmd', [...args], execOpts);
-          return { code: 0, stdout, stderr };
-        } catch (cmdErr) {
-          const cmdNormalized = normalizeCliExecError(cmdErr);
-          if (cmdNormalized.errnoCode === 'EINVAL') {
-            try {
-              const comspec = process.env.ComSpec || 'cmd.exe';
-              const { stdout, stderr } = await execFileAsync(
-                comspec,
-                ['/d', '/s', '/c', buildWindowsCmdLine('az.cmd', args)],
-                execOpts
-              );
-              return { code: 0, stdout, stderr };
-            } catch (shellErr) {
-              return normalizeCliExecError(shellErr);
-            }
+      if (platform === 'win32' && command === 'twg' && normalized.errnoCode === 'ENOENT') {
+        const twgPath = findWindowsCliPath('twg');
+        if (twgPath) {
+          try {
+            const { stdout, stderr } = await execFileAsync(twgPath, [...args], execOpts);
+            return { code: 0, stdout, stderr };
+          } catch (retryErr) {
+            return normalizeCliExecError(retryErr);
           }
-          return cmdNormalized;
         }
       }
       return normalized;
