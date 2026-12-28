@@ -598,11 +598,6 @@
     inset: -11px;
   }
 
-  .sb-toolbar .sb-addr-clear:not([hidden]) + .sb-addr-bookmark::before {
-    left: -3px;
-    right: -6px;
-  }
-
   .sb-col-handle-btn::before {
     inset: -11px -10px;
   }

@@ -54,7 +54,7 @@ class StubEl {
 }
 
 /** A bar with room for three buttons beside the file name. */
-function mount() {
+function mount(rootName?: () => string) {
   const doc = Object.assign(new StubEl(), { body: new StubEl(), defaultView: null, createElement: () => new StubEl() });
   const appended: StubEl[] = [];
   const field = Object.assign(new StubEl(), { ownerDocument: doc });
@@ -65,7 +65,7 @@ function mount() {
   Object.defineProperty(row, 'clientWidth', { value: 300 });
   Object.defineProperty(row, 'scrollWidth', { get: () => (row.innerHTML.match(/<button/g) ?? []).length * 100 });
   const opened: string[] = [];
-  const crumbs = createPathCrumbs(field as unknown as HTMLElement, (path) => opened.push(path));
+  const crumbs = createPathCrumbs(field as unknown as HTMLElement, (path) => opened.push(path), undefined, rootName);
   Object.assign(row.querySelector('.sb-crumb-more'), { ownerDocument: doc });
   const click = (match: string, crumb?: number) => {
     const target = new StubEl();
@@ -138,4 +138,15 @@ test('a new fit during a press waits for the release, so that the pressed item s
   assert.equal(row.innerHTML, 'the pressed items', 'not before the click');
   await new Promise((done) => setTimeout(done, 5));
   assert.match(row.innerHTML, /data-crumb="1"/);
+});
+
+test('the workspace is the first item, stays beside "…" and opens the whole workspace', () => {
+  const { crumbs, row, opened, click } = mount(() => 'my-specs');
+  crumbs.setPath('docs/my-plan.md');
+  assert.match(row.innerHTML, /^<button[^>]*sb-crumb-root" data-crumb="-1"[^>]*aria-label="my-specs \(workspace root\)"/);
+  click('[data-crumb]', -1);
+  assert.deepEqual(opened, ['']);
+  crumbs.setPath('a/b/c/d/e/f.md');
+  assert.match(row.innerHTML, /sb-crumb-more/);
+  assert.match(row.innerHTML, /sb-crumb-root/);
 });

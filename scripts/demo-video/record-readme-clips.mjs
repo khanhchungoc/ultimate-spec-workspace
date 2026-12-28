@@ -302,7 +302,7 @@ const CLIPS = {
       await s.plainEditor(false);
       await s.wait(2000);
       await s.say('3. Or search for one');
-      await s.click('.sb-addr-input', 300);
+      await s.click('.sb-addr-open', 300);
       await s.type('glossary', 80);
       await s.wait(1800);
     },
@@ -353,7 +353,7 @@ const CLIPS = {
     },
     async play(s) {
       await s.say('Type in the search box, then press Enter');
-      await s.click('.sb-addr-input', 300);
+      await s.click('.sb-addr-open', 300);
       await s.type('login', 90);
       await s.wait(1200);
       await s.page.keyboard.press('Enter');

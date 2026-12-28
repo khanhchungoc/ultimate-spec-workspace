@@ -91,21 +91,23 @@
   pointer-events: none;
 }
 
-.sb-addr-input {
+/* The whole field opens the search: this button fills it, under the path items. */
+.sb-addr-open {
+  appearance: none;
   flex: 1;
   min-width: 0;
   height: 100%;
+  display: flex;
+  align-items: center;
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--sb-fg);
+  color: var(--sb-muted);
   font-family: var(--sb-font-ui);
   font-size: var(--text-sm);
+  text-align: start;
   outline: none;
-}
-
-.sb-addr-input::placeholder {
-  color: var(--sb-muted);
+  cursor: text;
 }
 
 .sb-addr-shortcut {
@@ -125,15 +127,8 @@
   user-select: none;
 }
 
-.sb-addr-bar.is-open .sb-addr-shortcut,
 .sb-addr-shortcut[hidden] {
   display: none;
-}
-
-.sb-addr-clear {
-  font-family: var(--sb-font-ui);
-  font-size: var(--text-lg-plus);
-  line-height: var(--leading-none);
 }
 
 .sb-addr-hint-slot {
@@ -148,8 +143,7 @@
   grid-area: 1 / 1;
 }
 
-.sb-addr-hint-slot:not(:has(> :not([hidden]))),
-.sb-addr-bar.is-open .sb-addr-hint-slot {
+.sb-addr-hint-slot:not(:has(> :not([hidden]))) {
   display: none;
 }
 
@@ -164,27 +158,23 @@
 
 /* Hidden buttons keep their room, so that the path is the same at rest and on hover. */
 @media (hover: hover) {
-  .sb-addr-bar:not(.is-open) .sb-addr-shortcut:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-bookmark:not([hidden]):not([aria-pressed="true"]) {
+  .sb-addr-bar .sb-addr-shortcut:not([hidden]),
+  .sb-addr-bar .sb-addr-copy:not([hidden]),
+  .sb-addr-bar .sb-addr-bookmark:not([hidden]):not([aria-pressed="true"]) {
     visibility: hidden;
   }
 
-  .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-shortcut:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-shortcut:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-copy:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-copy:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-copy:focus-visible:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-copy[data-copied="true"]:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-bookmark:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-bookmark:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-bookmark:focus-visible:not([hidden]) {
+  .sb-addr-bar .sb-addr-field:hover .sb-addr-shortcut:not([hidden]),
+  .sb-addr-bar .sb-addr-field:focus-within .sb-addr-shortcut:not([hidden]),
+  .sb-addr-bar .sb-addr-field:hover .sb-addr-copy:not([hidden]),
+  .sb-addr-bar .sb-addr-field:focus-within .sb-addr-copy:not([hidden]),
+  .sb-addr-bar .sb-addr-copy:focus-visible:not([hidden]),
+  .sb-addr-bar .sb-addr-copy[data-copied="true"]:not([hidden]),
+  .sb-addr-bar .sb-addr-field:hover .sb-addr-bookmark:not([hidden]),
+  .sb-addr-bar .sb-addr-field:focus-within .sb-addr-bookmark:not([hidden]),
+  .sb-addr-bar .sb-addr-bookmark:focus-visible:not([hidden]) {
     visibility: visible;
   }
-}
-
-.sb-addr-bar.is-open .sb-addr-copy {
-  display: none;
 }
 
 .sb-addr-bookmark.is-bookmarked {
@@ -197,22 +187,6 @@
 
 .sb-addr-field {
   position: relative;
-}
-
-.sb-addr-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: var(--sb-z-popover);
-  max-height: 75vh;
-  max-height: 75dvh;
-  overflow-y: auto;
-  padding-inline: 0;
-}
-
-.sb-addr-dropdown:has(> .sb-addr-footer) {
-  padding-bottom: 0;
 }
 
 .sb-addr-within-bar {
@@ -580,42 +554,6 @@
   .sb-addr-scope-thumb {
     transition: none;
   }
-}
-
-.sb-addr-dropdown :is(.sb-addr-item, button:not(:disabled), [role="switch"]),
-.sb-addr-dropdown :is(.sb-addr-item, button:not(:disabled), [role="switch"]) * {
-  cursor: pointer;
-}
-
-.sb-addr-within {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-left: auto;
-  min-width: 0;
-}
-
-.sb-addr-within b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--sb-fg);
-  font-weight: 600;
-}
-
-.sb-addr-within-clear {
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.sb-addr-within-clear:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
 }
 
 /* ===== Sidebar Bookmarks Pane ===== */

@@ -291,6 +291,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { appToolbarHtml } from './appToolbarHtml.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
+import { rootLabel } from './columnModel.ts';
 import { createFolderPane } from './folderPane.ts';
 import { createHostFileList, type AppFileBrowser } from './hostFileList.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
@@ -444,7 +445,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Made with the address bar. Trees and change marks can arrive before that. */
   let folderBrowser: FolderBrowser | null = null;
   const lazyDirCache = new Map<string, FileTreeNode[]>();
-  let searchWithinPath = '';
   const headingCache = new LruCache<string, SearchHeading[]>(50);
   let selectedBlockAnchor: BookmarkAnchor | null = null;
   let selectedBlockLabel = '';
@@ -1296,9 +1296,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     else await loadFile(path, headingSlug);
   }
 
-  /** Open the full-screen Search page limited to a folder. */
+  /** The search of the folder columns, or the Search page when they have no place. */
   function searchInFolder(relPath: string) {
-    openSearchView({ query: '', withinPath: relPath });
+    if (!folderBrowser?.open(relPath)) openSearchView({ query: '', withinPath: relPath });
   }
 
   /** `onlyIfVisible`: the sidebar follows, but stays closed when it is closed. */
@@ -1563,54 +1563,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return children;
   }
 
+  const rootName = (): string => rootLabel(session.multiRoot, workspaceName, workspaceRoot);
   const addressBar = createAddressBar(document, {
-    getSuggestions: (query) =>
-      suggest(query, {
-        files: session.knownFiles,
-        folders: knownFolders,
-        withinPath: searchWithinPath || undefined,
-        scope: session.settings.searchScope ?? 'spec',
-        headings: getAllCachedHeadings(),
-        recents: getRecentFilePaths(),
-        bookmarks: getResolvedBookmarksForSuggest(),
-      }),
-    getSearchScope: () => session.settings.searchScope ?? 'spec',
-    onSearchScopeChange: (scope) => {
-      session.settings = { ...session.settings, searchScope: scope };
-      void adapter.saveSettings(session.settings);
-    },
-    getSearchWithin: () => searchWithinPath,
-    onSearchWithinChange: (path) => {
-      searchWithinPath = path;
-    },
-    getFolderChildren: (dirPath) => getSearchFolderChildren(dirPath),
-    loadFolderChildren: adapter.listDir ? (dirPath) => loadSearchFolderChildren(dirPath) : undefined,
-    searchText: adapter.searchText
-      ? async (query, opts) => {
-          const textHits = await searchFileText(query, {
-            signal: opts?.signal,
-            limit: 50,
-            scope: session.settings.searchScope ?? 'spec',
-            withinPath: searchWithinPath || undefined,
-          });
-          return suggest(query, {
-            files: session.knownFiles,
-            textHits,
-            withinPath: searchWithinPath || undefined,
-            scope: session.settings.searchScope ?? 'spec',
-          }).filter((g) => g.kind === 'text');
-        }
-      : undefined,
-    onSelect: (item) => void handleAddressBarSelect(item),
-    onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
-    onOpenPath: paste.open,
-    cleanQuery: paste.query,
+    rootName,
+    onOpenSearch: () => searchInFolder(''),
     onOpenFolder: (path) => folderBrowser?.open(path),
-    onPathMenu: (path, _isDir, event, opener) => folderBrowser?.pathMenu(path, event, opener),
-    onFullSearch: (query, withinPath) => {
-      if (query.trim()) recordRecentSearchQuery(query);
-      openSearchView({ query, withinPath });
-    },
+    onPathMenu: (path, isDir, event, opener) => folderBrowser?.pathMenu(path, isDir, event, opener),
     onToggleBookmark: () => toggleCurrentPageBookmark(),
     onCopyPath: (path) => {
       void adapter.copyToClipboard(path, path);
@@ -1642,6 +1600,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     searchInFolder,
     say: flashStatus,
     workspaceRoot: () => workspaceRoot,
+    rootName,
+    search: {
+      getSuggestions: (query, within) =>
+        suggest(query, {
+          files: session.knownFiles,
+          folders: knownFolders,
+          withinPath: within || undefined,
+          scope: session.settings.searchScope ?? 'spec',
+          headings: getAllCachedHeadings(),
+          recents: getRecentFilePaths(),
+          bookmarks: getResolvedBookmarksForSuggest(),
+        }),
+      searchText: adapter.searchText
+        ? async (query, within, signal) => {
+            const scope = session.settings.searchScope ?? 'spec';
+            const textHits = await searchFileText(query, { signal, limit: 50, scope, withinPath: within || undefined });
+            return suggest(query, { files: session.knownFiles, textHits, withinPath: within || undefined, scope })
+              .filter((g) => g.kind === 'text');
+          }
+        : undefined,
+      getScope: () => session.settings.searchScope ?? 'spec',
+      setScope: (scope) => {
+        session.settings = { ...session.settings, searchScope: scope };
+        void adapter.saveSettings(session.settings);
+      },
+      getFolderChildren: (dirPath) => getSearchFolderChildren(dirPath),
+      loadFolderChildren: adapter.listDir ? (dirPath) => loadSearchFolderChildren(dirPath) : undefined,
+      recentQueries: () => recentSearchQueries,
+      recordQuery: recordRecentSearchQuery,
+      onSelect: (item) => void handleAddressBarSelect(item),
+      onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
+      onOpenPath: paste.open,
+      cleanQuery: paste.query,
+      onFullSearch: (query, withinPath) => openSearchView({ query, withinPath }),
+    },
     canReveal: !dockedPanel,
     followInSidebar: (dir) => revealFolderPath(dir, true),
   });
@@ -12339,7 +12332,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isAddressBarKey) {
       e.preventDefault();
       e.stopPropagation();
-      addressBar.focus();
+      searchInFolder('');
     } else if (isFindKey || isReplaceKey) {
       e.preventDefault();
       e.stopPropagation();

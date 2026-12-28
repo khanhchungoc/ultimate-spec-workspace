@@ -423,10 +423,12 @@ test('@web the address bar opens a folder from "…", and a pasted Markdown link
   // The file list shows that folder, and the document stays.
   await expect(page.locator(`#app .sb-tree-item:has-text("${folders[2]}")`).first()).toBeVisible();
   await expect(page.locator('#app .sb-doc h1')).toContainText('Double opt-in');
-  await expect(page.locator('#app .sb-addr-input')).not.toBeFocused();
+  // The columns open at that folder, with the cursor in their search box.
+  await expect(page.locator('#app .sb-colb-field input')).toBeFocused();
+  await expect(page.locator('#app .sb-colb-scope > span')).toHaveText(folders[1]);
 
   await page.keyboard.press('Control+l');
-  await page.locator('#app .sb-addr-input').fill('[The rules](rules.md)');
+  await page.locator('#app .sb-colb-field input').fill('[The rules](rules.md)');
   await page.keyboard.press('Enter');
   await expect(page.locator('#app .sb-doc h1')).toContainText('Rules');
   await expect(bar.locator('.sb-crumb-file')).toHaveText('rules.md');
@@ -479,7 +481,7 @@ test('@web folder columns: a file opens behind them, a new file and a rename kee
   await input.press('Enter');
   await expect(row('docs/filled/note.md')).toBeVisible();
   await expect(row('docs/filled')).toHaveAttribute('aria-expanded', 'true');
-  await expect(columns.locator('.sb-colb-title')).toHaveText('filled');
+  await expect(columns.locator('.sb-colb-scope > span')).toHaveText('filled');
 
   await row('docs/guide.md').click();
   await expect(title).toContainText('Guide');

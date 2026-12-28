@@ -40,10 +40,9 @@
 /*
  * Popups ease in when they open and close at once, so that the next click never waits.
  * Only a menu moves: code can measure a button inside the action bar while it opens.
- * The suggestions of the address bar have no motion: they follow the typing.
  */
 @media (prefers-reduced-motion: no-preference) {
-  .sb-menu:not(.sb-addr-dropdown) {
+  .sb-menu {
     animation: sbMenuIn var(--dur-layout) var(--curve-out);
   }
 

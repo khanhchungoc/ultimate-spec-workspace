@@ -147,7 +147,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 | — | Completed | **Specs Section in the File List** | Shows the spec folders it finds, below the files; **Open as Specs** adds a folder by hand (`ui/specSection.ts`). |
 | — | Completed | **Home Page** | Start page with recent files, bookmarks and a story map (`ui/homePage.ts`, `ui/storyMap.ts`). |
 | — | Completed | **Bookmarks** | Bookmark files, folders, headings and blocks, in folders of your own (`ui/bookmarksPane.ts`). |
-| — | Completed | **Address Bar & Search Page** | `Ctrl+L` to go to a file or search the workspace; full results on a search page (`ui/addressBar.ts`, `ui/searchPage.ts`). |
+| — | Completed | **Address Bar & Search Page** | `Ctrl+L` or a press on the bar opens the folder columns with a search box, limited to the selected folder; the first path item is the workspace; full results on a search page (`ui/addressBar.ts`, `ui/columnSearch.ts`, `ui/searchPage.ts`). |
 | — | Completed | **Open Tabs Menu** | List of the open spec tabs, to switch to one or close it (`ui/openTabsMenu.ts`). |
 | — | Completed | **Browsing History** | Page with the files you opened before, `Alt+H` (`ui/accessHistoryPage.ts`). |
 | — | Completed | **HTML Export & Comment Import** | **Export HTML** makes one file that reviewers can comment on; **Import HTML comments…**, or dropping that file on the page, brings the comments back (`export/`). |

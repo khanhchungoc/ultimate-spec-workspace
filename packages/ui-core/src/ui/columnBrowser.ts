@@ -47,6 +47,8 @@ export interface ColumnBrowserHost {
   /** The element around the address bar: its folders take drops while a row is dragged. */
   dropZone?(): HTMLElement | null;
   dragEnded?(): void;
+  /** The selected folder ('' = the workspace), after each drawing. */
+  folderShown?(dir: string): void;
 }
 
 export interface ColumnBrowser {
@@ -234,7 +236,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     back.hidden = !narrow || shown === null;
     if (back.hidden) return;
     back.innerHTML = `${iconSvg('arrow-left', 14)}<span class="sb-truncate">${escapeHtml(shown ? baseName(shown) : host.rootName())}</span>`;
-    back.setAttribute('aria-label', `Back to ${shown ? baseName(shown) : host.rootName()}`);
+    back.title = `Back to ${shown ? baseName(shown) : host.rootName()}`;
+    back.setAttribute('aria-label', back.title);
   }
 
   function render(): void {
@@ -255,6 +258,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     cols.innerHTML = fileColumns(columnDirs(dir));
     title.textContent = dir ? baseName(dir) : host.rootName();
     title.title = dir || host.rootName();
+    host.folderShown?.(dir);
     renderBack();
     selection.clear();
     if (cursor) selection.add(cursor);

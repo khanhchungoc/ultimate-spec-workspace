@@ -10,7 +10,7 @@ import {
   type TextHit,
 } from '../src/search.ts';
 import { deriveRecentPaths, markVisitEdited, recordVisit } from '../src/accessHistory.ts';
-import { createAddressBar, renderSearchFooterHtml, renderSuggestionsHtml } from '../src/ui/addressBar.ts';
+import { renderSearchFooterHtml, renderSuggestionsHtml } from '../src/ui/suggestList.ts';
 import {
   commonDirPrefix,
   formatHeadingTrail,
@@ -61,10 +61,10 @@ test('accessHistory ignores SEARCH_VIEW_PATH', () => {
 });
 
 test('renderSearchFooterHtml includes View all results button when showFullSearch is true', () => {
-  const hidden = renderSearchFooterHtml('spec', '');
+  const hidden = renderSearchFooterHtml('spec');
   assert.equal(hidden.includes('View all results'), false);
 
-  const shown = renderSearchFooterHtml('spec', 'docs', { showFullSearch: true });
+  const shown = renderSearchFooterHtml('spec', { showFullSearch: true });
   assert.equal(shown.includes('sb-addr-view-all'), true);
   assert.equal(shown.includes('View all results'), true);
 });
@@ -266,7 +266,7 @@ test('renderScopeSwitchHtml renders a single accessible toggle switch with one l
   assert.equal(fullHtml.includes('aria-checked="true"'), true);
   assert.equal(fullHtml.includes('data-scope-toggle'), true);
 
-  const footer = renderSearchFooterHtml('full', '');
+  const footer = renderSearchFooterHtml('full');
   assert.equal(footer.includes('role="switch"'), true);
   assert.equal(footer.includes('aria-checked="true"'), true);
 });
@@ -378,92 +378,6 @@ test('navbar settings dropdown no longer renders sb-search-page-btn', () => {
   assert.equal(appSrc.includes('searchPageBtnEl'), false);
 });
 
-test('addressBar closes dropdown on capture-phase pointerdown and window blur and cleans up listeners', () => {
-  const docCalls: Array<{ type: string; capture: boolean; removed?: boolean }> = [];
-  const winCalls: Array<{ type: string; removed?: boolean }> = [];
-  const docListeners = new Map<string, (e: unknown) => void>();
-  const winListeners = new Map<string, () => void>();
-
-  const makeEl = () => {
-    const classes = new Set<string>();
-    const attrs = new Map<string, string>();
-    const el: Record<string, unknown> = {
-      className: '',
-      value: '',
-      hidden: false,
-      innerHTML: '',
-      clientWidth: 200,
-      scrollWidth: 100,
-      classList: {
-        add: (c: string) => classes.add(c),
-        remove: (c: string) => classes.delete(c),
-        toggle: (c: string, force?: boolean) => (force ?? !classes.has(c) ? classes.add(c) : classes.delete(c)),
-        contains: (c: string) => classes.has(c),
-      },
-      setAttribute: (k: string, v: string) => attrs.set(k, v),
-      getAttribute: (k: string) => attrs.get(k) ?? null,
-      removeAttribute: (k: string) => attrs.delete(k),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      querySelectorAll: () => [],
-      appendChild: () => {},
-      contains: () => false,
-      focus: () => {},
-      select: () => {},
-      blur: () => {},
-    };
-    el.querySelector = () => el;
-    return el;
-  };
-
-  const doc = {
-    createElement: () => makeEl(),
-    defaultView: {
-      addEventListener: (type: string, cb: () => void) => {
-        winCalls.push({ type });
-        winListeners.set(type, cb);
-      },
-      removeEventListener: (type: string) => {
-        winCalls.push({ type, removed: true });
-      },
-    },
-    addEventListener: (type: string, cb: (e: unknown) => void, capture?: boolean) => {
-      docCalls.push({ type, capture: Boolean(capture) });
-      docListeners.set(type, cb);
-    },
-    removeEventListener: (type: string, _cb: (e: unknown) => void, capture?: boolean) => {
-      docCalls.push({ type, capture: Boolean(capture), removed: true });
-    },
-  };
-
-  const bar = createAddressBar(doc as unknown as Document, {
-    getSuggestions: () => [],
-    onSelect: () => {},
-    onOpenPath: () => {},
-    onToggleBookmark: () => {},
-  });
-
-  const pdCall = docCalls.find((c) => c.type === 'pointerdown' && !c.removed);
-  assert.ok(pdCall && pdCall.capture === true, 'expected capture-phase pointerdown listener');
-  assert.ok(winListeners.has('blur'), 'expected window blur listener');
-
-  bar.setPath('specs/auth.md');
-  bar.focus();
-  assert.equal(bar.el.classList.contains('is-open'), true);
-
-  winListeners.get('blur')!();
-  assert.equal(bar.el.classList.contains('is-open'), false);
-
-  bar.focus();
-  assert.equal(bar.el.classList.contains('is-open'), true);
-  docListeners.get('pointerdown')!({ target: {} });
-  assert.equal(bar.el.classList.contains('is-open'), false);
-
-  bar.destroy();
-  assert.ok(docCalls.some((c) => c.type === 'pointerdown' && c.capture === true && c.removed));
-  assert.ok(winCalls.some((c) => c.type === 'blur' && c.removed));
-});
-
 test('path and heading trail helpers keep differing segments and cap trail depth', () => {
   assert.equal(formatHeadingTrail(['Guide', 'Billing', 'Refunds'], 2), '… › Billing › Refunds');
   assert.equal(formatHeadingTrail(['Guide', 'Billing'], 2), 'Guide › Billing');
@@ -486,7 +400,7 @@ test('path and heading trail helpers keep differing segments and cap trail depth
   assert.ok(v2.length <= 52);
 });
 
-test('searchPage and addressBar render heading trails without line numbers and dim common prefixes', () => {
+test('searchPage and the suggestion list render heading trails without line numbers and dim common prefixes', () => {
   const hits: TextHit[] = [
     {
       path: 'docs/features/v1/billing.md',

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex } from '../src/ui/columnModel.ts';
+import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex, rootLabel } from '../src/ui/columnModel.ts';
 
 test('there is a column for the root and for each folder down to the target', () => {
   assert.deepEqual(columnDirs(''), ['']);
@@ -67,4 +67,12 @@ test('typed letters go to the next name that starts with them, and wrap', () => 
   assert.equal(typeAheadIndex(names, 'a', -1), 0);
   assert.equal(typeAheadIndex(names, 'z', 1), -1);
   assert.equal(typeAheadIndex([], 'a', -1), -1);
+});
+
+test('the root is named after the one open folder, and "Workspace" with several or without a name', () => {
+  assert.equal(rootLabel(false, 'my-specs', '/home/me/other'), 'my-specs');
+  assert.equal(rootLabel(false, '', '/home/me/repo/'), 'repo');
+  assert.equal(rootLabel(false, '', 'C:\\Users\\me\\repo'), 'repo');
+  assert.equal(rootLabel(true, 'my-specs', '/home/me/repo'), 'Workspace');
+  assert.equal(rootLabel(false, '', ''), 'Workspace');
 });

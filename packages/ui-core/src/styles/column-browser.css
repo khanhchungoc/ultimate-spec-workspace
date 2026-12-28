@@ -6,12 +6,19 @@
   font-family: var(--sb-font-ui);
   font-size: var(--text-sm);
   color: var(--sb-fg);
+  --sb-colb-row-height: 26px;
 }
 
-/* The menu of a row is beside the panel, so that the panel does not clip it. */
+/*
+ * The menu of a row is beside the panel, so that the panel does not clip it.
+ * The height fits the longest column, from about 8 rows up to the room that folderBrowser.ts
+ * sets, and never gets smaller while open (--sb-colb-peak).
+ */
 .sb-colb-drop {
   position: fixed;
   z-index: var(--sb-z-popover);
+  min-height: min(max(calc(var(--sb-colb-row-height) * 10), var(--sb-colb-peak, 0px)), var(--sb-colb-room));
+  max-height: var(--sb-colb-room);
 }
 
 .sb-colb-panel {
@@ -70,6 +77,171 @@
 .sb-colb-back:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: -2px;
+}
+
+/*
+ * With the search box (ui/columnSearch.ts) the header is one row: Back in a narrow panel, the box in
+ * place of the title, Close. Home has no box and keeps its title.
+ */
+.sb-colb-head.is-search {
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  color: inherit;
+  font-weight: inherit;
+}
+
+.sb-colb-head.is-search > .sb-colb-title {
+  display: none;
+}
+
+/* The arrow only: the box needs the room. Its name is in the tooltip. */
+.sb-colb-head.is-search > .sb-colb-back {
+  padding: var(--space-6);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.sb-colb-head.is-search > .sb-colb-back[hidden] {
+  display: none;
+}
+
+.sb-colb-head.is-search > .sb-colb-back > span {
+  display: none;
+}
+
+/* The row under the box belongs to the header. */
+.sb-colb-head.is-search:has(+ .sb-colb-quick:not([hidden])) {
+  border-bottom: 0;
+}
+
+.sb-colb-field {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-6);
+  padding: 0 var(--space-4) 0 var(--space-8);
+  height: 28px;
+  box-sizing: border-box;
+  cursor: text;
+  background: var(--sb-input-bg);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-md);
+}
+
+.sb-colb-field:focus-within {
+  border-color: var(--sb-focus);
+  box-shadow: 0 0 0 1px var(--sb-focus);
+}
+
+/* The folder that is searched. A long name gives way to the input. */
+.sb-colb-scope {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: min(32ch, 40%);
+  padding-inline: var(--space-6) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-relaxed);
+  cursor: default;
+}
+
+.sb-colb-scope:has(> [hidden]) {
+  padding-inline-end: var(--space-6);
+}
+
+.sb-colb.is-narrow .sb-colb-scope {
+  max-width: 35%;
+}
+
+.sb-colb-field input {
+  flex: 1;
+  min-width: 8ch;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sb-fg);
+  font: inherit;
+}
+
+.sb-colb-field input::placeholder {
+  color: var(--sb-muted);
+}
+
+/* One row, which scrolls sideways. */
+.sb-colb-quick {
+  flex: none;
+  border-bottom: 1px solid var(--sb-border);
+  display: flex;
+  gap: var(--space-12);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.sb-colb-quick[hidden] {
+  display: none;
+}
+
+.sb-colb-quick > .sb-addr-recents {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding-block: var(--space-2) var(--space-6);
+  border: 0;
+  white-space: nowrap;
+}
+
+.sb-colb-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sb-colb-results[hidden] {
+  display: none;
+}
+
+.sb-colb-results > * {
+  flex: none;
+}
+
+.sb-colb-results > .sb-addr-footer {
+  margin-top: auto;
+}
+
+.sb-colb-results :is(.sb-addr-item, button:not(:disabled), [role="switch"]),
+.sb-colb-results :is(.sb-addr-item, button:not(:disabled), [role="switch"]) * {
+  cursor: pointer;
+}
+
+.sb-colb-quick .sb-addr-recent-chip.is-missing {
+  opacity: 0.6;
+}
+
+/* The columns stay laid out behind the results. */
+.sb-colb.is-searching .sb-colb-view {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sb-colb.is-searching .sb-colb-view * {
+  visibility: hidden;
+}
+
+.sb-colb.is-searching .sb-colb-back {
+  display: none;
 }
 
 /* Holds the columns and the scrollbar along their bottom edge, which must not scroll with them. */
@@ -183,7 +355,7 @@
   --sb-colb-tint: transparent;
   align-items: center;
   gap: var(--space-6);
-  min-height: 26px;
+  min-height: var(--sb-colb-row-height);
   padding-inline: var(--space-6);
   white-space: nowrap;
   user-select: none;
