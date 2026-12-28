@@ -34,6 +34,7 @@ import {
   type TextHit,
 } from '../../ui-core/src/search.ts';
 import { isSpecInput, isSpecSidecar } from '../../ui-core/src/specSidecars.ts';
+import { SPEC_CONFIG_FILE } from '../../shared/src/specs.ts';
 import { MAX_REVIEWED, MAX_REVIEWED_CHARS } from './savedFolder.ts';
 import { joinPath, normalizePath, parentDir, type FolderStore } from './folderStore.ts';
 
@@ -463,7 +464,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const stampOf = (info: { modifiedAt: number; size: number }): string => `${info.modifiedAt}:${info.size}`;
 
   async function statClosedFiles(tree: Set<string>) {
-    const paths = [...tree].filter((p) => (isMarkdown(p) || isSpecSidecar(p)) && p !== currentPath);
+    const paths = [...tree].filter((p) => (isMarkdown(p) || isSpecSidecar(p) || p === SPEC_CONFIG_FILE) && p !== currentPath);
     for (const path of [...seen.keys()]) if (!paths.includes(path)) seen.delete(path);
     for (const path of paths) {
       let info;
@@ -727,6 +728,8 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const path = inside(rel);
       await store.writeBytes(path, encoder.encode(content));
       await remember(path);
+      // The app wrote the pins itself: the next sweep must not call that a change.
+      if (path === SPEC_CONFIG_FILE) seen.delete(path);
       rewritten.emit([path]);
     },
     async openFile(rel) {

@@ -94,6 +94,21 @@
 .sb-bp .sb-bp-card[data-kind] > .sb-bp-copy { right: 28px; }
 /* Touch has no hover, and a hidden button must not take a tap. The long-press menu has the same action. */
 @media (hover: none) { .sb-bp .sb-bp-copy { display: none; } }
+/* Pins a parent. It shows on hover, on keyboard focus and when the item is pinned. */
+.sb-bp .sb-pin { opacity: 0; }
+.sb-bp :is(.sb-bp-card, .sb-bp-list tr):hover .sb-pin,
+.sb-bp .sb-pin:is(:focus-visible, [aria-pressed="true"]) { opacity: 1; }
+.sb-pin > .sb-icon { width: 14px; height: 14px; }
+.sb-pin[aria-pressed="true"] { color: var(--sb-accent); }
+.sb-pin[aria-pressed="true"] > .sb-icon { fill: currentColor; }
+/* On a card it is at the end of the title, with its own room. The copy button moves to its left. */
+.sb-bp .sb-bp-card > .sb-pin { position: absolute; top: var(--space-8); right: var(--space-6); z-index: 1; }
+.sb-bp .sb-bp-card > .sb-bp-cover:has(~ .sb-pin) { padding-right: var(--space-24); }
+.sb-bp .sb-bp-card > .sb-bp-copy:has(+ .sb-pin) { right: 32px; }
+.sb-bp .sb-bp-card[data-kind] > .sb-pin { right: 28px; }
+.sb-bp .sb-bp-card[data-kind] > .sb-bp-cover:has(~ .sb-pin) { padding-right: 48px; }
+.sb-bp .sb-bp-card[data-kind] > .sb-bp-copy:has(+ .sb-pin) { right: 54px; }
+@media (hover: none) { .sb-bp .sb-pin { opacity: 1; } }
 /* New or changed file: the mark of the file list, in the corner of the card. */
 .sb-bp-change { display: inline-flex; flex: none; cursor: pointer; }
 .sb-bp-card[data-kind] { border-color: color-mix(in srgb, var(--sb-change-color) 55%, var(--sb-border)); }
@@ -208,6 +223,10 @@
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
   .sb-bp :is(.sb-bp-crumb, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-file, .sb-btn, .sb-bp-tab, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }
+  .sb-bp .sb-pin { width: 44px; height: 44px; }
+  .sb-bp .sb-bp-card > .sb-pin { top: 0; right: 0; }
+  .sb-bp .sb-bp-card > .sb-bp-cover:has(~ .sb-pin) { padding-right: var(--space-32); }
+  .sb-bp .sb-bp-card[data-kind] > .sb-pin { right: 28px; }
 }
 
 @media (forced-colors: active) {

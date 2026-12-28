@@ -44,6 +44,8 @@ export interface SpecModel {
   duplicates: ReadonlyMap<string, readonly string[]>;
   /** Items inside a file that do not show the file's change mark: another item of the file shows it. */
   unmarked: ReadonlySet<string>;
+  /** Item keys that are pinned to the top. A key can be of an item that does not exist now. */
+  pinned: ReadonlySet<string>;
 }
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -73,7 +75,11 @@ export function shortenIds(ids: readonly string[]): Map<string, string> {
   return new Map(distinct.map((id) => [id, id]));
 }
 
-export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup = {}): SpecModel {
+export function buildSpecModel(
+  found: readonly SpecItem[],
+  statuses: StatusSetup = {},
+  pinned: ReadonlySet<string> = new Set()
+): SpecModel {
   const sorted = [...found].sort(byId);
   const items = new Map(sorted.map((item) => [item.key, item]));
   const nodes = new Map<string, SpecNode>();
@@ -180,7 +186,7 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   group(NO_PARENT, 'No parent found', loose('story'), all);
 
   finish(all);
-  return { items, statuses, all, nodes, shortIds, linkIds, duplicates, unmarked };
+  return { items, statuses, all, nodes, shortIds, linkIds, duplicates, unmarked, pinned };
 }
 
 /** Breadcrumb label for a spec node: spec ID, or file name if no ID exists, or group/folder title. */
@@ -274,7 +280,14 @@ export function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): 
   return below.reduce((newest, child) => Math.max(newest, child.item ? newestTime(model, child.item, times) : 0), own);
 }
 
-/** A sorted copy. Equal items keep the ID order. Only the `updated` sort needs `times`. */
+/** A parent can be pinned. A pinned item always can, to unpin it. */
+export function canPin(model: SpecModel, item: SpecItem): boolean {
+  if (model.pinned.has(item.key)) return true;
+  if (item.level === 'story') return false;
+  return item.level === 'initiative' || item.level === 'epic' || (model.nodes.get(item.key)?.children.length ?? 0) > 0;
+}
+
+/** A sorted copy. Pinned items come first. Equal items keep the ID order. Only the `updated` sort needs `times`. */
 export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: SpecSort, times: SpecTimes = new Map()): SpecItem[] {
   const newest = new Map(sort === 'updated' ? items.map((item) => [item, newestTime(model, item, times)]) : []);
   const priority = (item: SpecItem): number => {
@@ -290,14 +303,17 @@ export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: Sp
     updated: (a, b) => newest.get(b)! - newest.get(a)!,
     blocked: (a, b) => blocked(a) - blocked(b) || priority(a) - priority(b),
   };
-  return [...items].sort((a, b) => first[sort](a, b) || byId(a, b));
+  const unpinned = (item: SpecItem): number => Number(!model.pinned.has(item.key));
+  return [...items].sort((a, b) => unpinned(a) - unpinned(b) || first[sort](a, b) || byId(a, b));
 }
 
-/** The rows below a node: by level, sorted inside each level, groups last. */
+/** The rows below a node: pinned items, then by level, sorted inside each level, groups last. */
 export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort, times?: SpecTimes): SpecNode[] {
   const items = node.children.flatMap((child) => child.item ?? []);
+  const pinned = sortSpecs(model, items.filter((item) => model.pinned.has(item.key)), sort, times);
+  const rest = items.filter((item) => !model.pinned.has(item.key));
   return [
-    ...SPEC_LEVELS.flatMap((level) => sortSpecs(model, items.filter((item) => item.level === level), sort, times))
+    ...[...pinned, ...SPEC_LEVELS.flatMap((level) => sortSpecs(model, rest.filter((item) => item.level === level), sort, times))]
       .map((item) => model.nodes.get(item.key)!),
     ...node.children.filter((child) => !child.item),
   ];

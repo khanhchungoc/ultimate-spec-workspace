@@ -1,36 +1,24 @@
 /** The header, tabs, Board and List of the spec board and of a spec page. Every title, ID, status and path is untrusted text. */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import { statusKey } from '../specStatus.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs, specCrumbLabel } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
+import { changeHtml, changeOf, filesButtonHtml, filesHtml, filesKey, filesOf, fileParts, hasChangeBelow, hidden, itemsHtml, itemsKey, mark, pinHtml, visualChangeOf, visualsHtml, type BoardPageMarks } from './boardCardParts.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuEntry, type ContextMenuItem } from './contextMenu.ts';
-import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
-import type { FileChangeState } from './fileTreeFilter.ts';
-import { iconSvg, treeChevronHtml, treeFileIconHtml, TREE_SPACER_HTML, type IconName } from './icons.ts';
+import { iconSvg, treeChevronHtml, TREE_SPACER_HTML, type IconName } from './icons.ts';
 import { attachColumnResize } from './listColumns.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import { renderPriorityBadgeHtml, renderSpecBreadcrumbHtml, renderSpecProgressHtml, renderStatusPillHtml } from './specFileHeader.ts';
 import { moveSpecTab, specTabsHtml, type SpecTab } from './specTabs.ts';
-import { levelIcon, specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
+import { levelIcon, specIconHtml, specItemIcon } from './specTree.ts';
 
-export type { SpecTab };
+export type { SpecTab, BoardPageMarks };
 type ColumnKey = BoardColumn | 'none';
 
 export interface BoardPageState { query: string; /** Cards shown per column, by column */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list, and of the cards that show what is inside */ expanded: readonly string[]; scrollTop?: number }
-/** What the cards and list rows show about files, by path. */
-export interface BoardPageMarks {
-  model?: SpecModel | null;
-  /** Files that are new or changed. The marks are the same as in the file list. A deleted story stays for a moment. */
-  changes?: ReadonlyMap<string, FileChangeState>;
-  /** Wireframes, diagrams and images of each spec. */
-  visuals?: ReadonlyMap<string, readonly SpecVisual[]>;
-  /** The other files in the folder of each item. */
-  files?: SpecFiles;
-}
 export interface BoardPageData extends BoardPageMarks {
   /** Null while the specs are being read. */
   model: SpecModel | null;
@@ -61,6 +49,8 @@ export interface BoardPageHost {
   peekSpec?(path: string, heading: string | null, findOpener: () => HTMLElement | null): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
+  /** Pins or unpins a parent. */
+  togglePin?(key: string): void;
   /** Right-click, middle-click and Ctrl+click. Without it, they do nothing special. */
   openFileInNewTab?(path: string, heading: string | null): void;
   openScopeInNewTab?(scope: string): void;
@@ -93,12 +83,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-copy', 'data-bp-tab', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
-
-const hidden = (text: string): string => `<span class="sb-sr-only">${escapeHtml(text)}</span>`;
-/** An icon without a word: a hint on hover and a label for screen readers. */
-const mark = (icon: string, text: string, cls: string): string =>
-  `<span class="sb-bp-mark ${cls}" title="${escapeHtml(text)}">${icon}${hidden(text)}</span>`;
+const FOCUS_KEYS = ['data-bp-pin', 'data-bp-copy', 'data-bp-tab', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
 
 /** The priority as an icon and a word. */
 const priorityHtml = (priority: PriorityLevel): string => renderPriorityBadgeHtml(priority);
@@ -106,113 +91,6 @@ const progressHtml = renderSpecProgressHtml;
 
 function scopeNode(model: SpecModel, scope: string): SpecNode {
   return model.nodes.get(scope) ?? model.all;
-}
-
-/** A deleted file takes all its items. Another change shows on the file's top item only. */
-export function specChange(model: SpecModel | null | undefined, changes: BoardPageMarks['changes'], item: SpecItem | null): FileChangeState | undefined {
-  const change = item?.path ? changes?.get(item.path) : undefined;
-  return change && (change.kind === 'deleted' || !model?.unmarked.has(item!.key)) ? change : undefined;
-}
-const changeOf = (marks: BoardPageMarks, item: SpecItem | null) => specChange(marks.model, marks.changes, item);
-
-/** The change of a file that the spec links to. A drawing in the text belongs to the spec itself. */
-function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
-  if (!item?.path || !marks.changes?.size) return undefined;
-  for (const { path } of marks.visuals?.get(item.key) ?? []) {
-    const change = path ? marks.changes.get(path) : undefined;
-    if (change) return change;
-  }
-  return undefined;
-}
-
-const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
-  node.children.some((child) => changeOf(marks, child.item) || visualChangeOf(marks, child.item) || hasChangeBelow(marks, child));
-
-export function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
-  const visuals = item ? marks.visuals?.get(item.key) : undefined;
-  if (!visuals?.length) return '';
-  const names = visuals.map((v) => v.name).join(', ');
-  const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(`Show visuals: ${names}`)}">${iconSvg('diagram', 14)}Visuals${hidden(`: ${names}`)}${change.html}</button>`;
-}
-
-const filesOf = (marks: BoardPageMarks, item: SpecItem | null): readonly string[] => (item && marks.files?.get(item.key)?.files) || [];
-
-/** Names the open file list of an item. In the List tab, the key of a parent already stands for its rows. */
-const filesKey = (item: SpecItem): string => (item.level === 'story' ? item.key : `files ${item.key}`);
-
-/** A button with a count that opens a list inside a card or below the title. */
-const toggleHtml = (key: string, open: boolean, locked: boolean, icon: 'folder' | 'list-ul' | 'list-state', text: string, hint: string, of: string): string =>
-  `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${open}"${locked ? ' disabled' : ''} title="${escapeHtml(hint)}">${iconSvg(icon, 14)}${text}${hidden(of)}${iconSvg('chevron-down', 14)}</button>`;
-
-const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-export function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: Pick<BoardPageState, 'expanded'>): string {
-  const n = filesOf(marks, item).length;
-  if (n === 0) return '';
-  const key = filesKey(item!);
-  return toggleHtml(key, state.expanded.includes(key), false, 'folder', counted(n, 'file', 'files'), `Files in the folder of this ${item!.level}`, ` in the folder of ${item!.title}`);
-}
-
-/** Names the open list of the items inside a card. */
-const itemsKey = (item: SpecItem): string => `items ${item.key}`;
-
-/** The stories and other items inside a card. With `found`, a search, the list is open and shows only the items that it found. */
-function itemsHtml(marks: BoardPageMarks, item: SpecItem, state: BoardPageState, below: readonly SpecNode[], found: ReadonlySet<string> | null): { button: string; list: string } {
-  if (below.length === 0) return { button: '', list: '' };
-  const key = itemsKey(item);
-  const matches = found ? below.filter((node) => found.has(node.key)) : [];
-  const open = matches.length > 0 || state.expanded.includes(key);
-  const onlyStories = below.every((node) => node.item?.level === 'story');
-  const text = onlyStories ? counted(below.length, 'story', 'stories') : counted(below.length, 'item', 'items');
-  return {
-    button: toggleHtml(key, open, matches.length > 0, onlyStories ? 'list-state' : 'list-ul', text, `Items in this ${item.level}`, ` in ${item.title}`),
-    list: open ? listOfParts(key, (matches.length > 0 ? matches : below).map((node) => childHtml(marks, node))) : '',
-  };
-}
-
-/** The outer box has no space of its own, so its height can go to 0 when `key` opens or closes. */
-const listOfParts = (key: string, parts: readonly string[]): string =>
-  `<div class="sb-bp-fold" data-bp-fold="${escapeHtml(key)}"><ul class="sb-bp-files">${parts.map((part) => `<li>${part}</li>`).join('')}</ul></div>`;
-
-/** The files of an item, without those that belong to its stories. */
-function fileParts(marks: BoardPageMarks, item: SpecItem): string[] {
-  const { folder, files } = marks.files!.get(item.key)!;
-  return files.map((path) => fileHtml(folder, path));
-}
-
-export const filesHtml = (marks: BoardPageMarks, item: SpecItem | null, state: Pick<BoardPageState, 'expanded'>): string =>
-  item && filesOf(marks, item).length > 0 && state.expanded.includes(filesKey(item)) ? listOfParts(filesKey(item), fileParts(marks, item)) : '';
-
-/** An item below a card. A story shows its state and opens in the sheet. All others open their own board. */
-function childHtml(marks: BoardPageMarks, node: SpecNode): string {
-  const { key, item, title } = node;
-  const { model } = marks;
-  const isStory = item?.level === 'story' && item.path !== null;
-  const icon = item ? specIconHtml(specItemIcon(item, model?.statuses ?? {})) : '';
-  const hint = isStory ? item.status || 'No status' : 'Open the board of this item';
-  const button = `<button type="button" class="sb-bp-file" ${isStory ? 'data-bp-peek' : 'data-bp-scope'}="${escapeHtml(key)}" title="${escapeHtml(hint)}">${icon}<span>${escapeHtml(title)}</span></button>`;
-  return button + changeHtml(marks, item, node);
-}
-
-/** A file in the folder of an item. Folders inside it stand before the name, in gray. */
-function fileHtml(folder: string, path: string): string {
-  const inside = path.slice(folder.length + 1);
-  const name = inside.slice(inside.lastIndexOf('/') + 1);
-  const dir = inside.slice(0, inside.length - name.length);
-  return `<button type="button" class="sb-bp-file" data-bp-file="${escapeHtml(path)}" title="${escapeHtml(inside)}">${treeFileIconHtml(path)}<span>${dir ? `<span class="sb-bp-dir">${escapeHtml(dir)}</span>` : ''}${escapeHtml(name)}</span></button>`;
-}
-
-/** What a click does with an item: `data-bp-peek` shows its spec in the sheet, `data-bp-scope` opens its board. */
-type OpenAttribute = 'data-bp-peek' | 'data-bp-scope';
-
-/** The mark of the item's own file, then a dot if something below it changed. */
-function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNode, opens: OpenAttribute = 'data-bp-peek', isBelow = Boolean(node && hasChangeBelow(marks, node))): string {
-  if (!marks.changes?.size) return '';
-  const own = changeMarkerHtml(false, changeOf(marks, item) ?? null);
-  const below = changeMarkerHtml(true, isBelow ? { updating: false } : null);
-  if (!own.html && !below.html) return '';
-  return `<span class="sb-bp-change${own.cls}"${item?.path ? ` ${opens}="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
 /** Shows on hover and on keyboard focus. The path starts at the workspace folder; an item without a file has the path of its folder. */
@@ -347,7 +225,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   // The lines sit above the stretched title button so that hints work; they do the same as the card.
   return (
     `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
-    `<button type="button" class="sb-bp-cover" ${target}${isStory && isReadable ? ' aria-haspopup="dialog"' : ''}>${icon}<span>${title}</span></button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, opens)}` +
+    `<button type="button" class="sb-bp-cover" ${target}${isStory && isReadable ? ' aria-haspopup="dialog"' : ''}>${icon}<span>${title}</span></button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${pinHtml(marks, item)}${changeHtml(marks, item, node, opens)}` +
     `<div class="sb-bp-meta" ${target}>${meta.join('')}</div>` +
     (progress ? `<div class="sb-bp-meta sb-bp-line" ${target}>${progress}</div>` : '') +
     (!isShort && (problems.length || extras) ? `<div class="sb-bp-problems" ${target}>${problems.join('')}${extras}</div>` : '') +
@@ -406,7 +284,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek', isBelow)}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${pinHtml(marks, item)}${copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek', isBelow)}</div></td>` +
       `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
       `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
@@ -656,6 +534,9 @@ export function createBoardPage(
     const { el, path, open } = target;
     const items: ContextMenuItem[] = [];
     if (open) items.push({ label: 'Open in New Tab', icon: 'external', run: open });
+    const key = el.getAttribute('data-bp-peek') ?? el.getAttribute('data-bp-scope');
+    const pin = key === null ? null : el.closest('.sb-bp-card, tr')?.querySelector(`[data-bp-pin="${CSS.escape(key)}"]`);
+    if (pin && host.togglePin) items.push({ label: pin.getAttribute('aria-pressed') === 'true' ? 'Unpin' : 'Pin to top', icon: 'pin', run: () => host.togglePin!(key!) });
     if (path && host.copyPath) items.push({ label: 'Copy Path', icon: 'link', run: () => host.copyPath!(path) });
     if (items.length === 0) return;
     event.preventDefault();
@@ -747,7 +628,7 @@ export function createBoardPage(
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
     const hit = event.target as Element;
-    const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
       rowTarget(hit);
     if (!el) return;
     const peek = el.getAttribute('data-bp-peek');
@@ -759,7 +640,10 @@ export function createBoardPage(
     const clear = el.getAttribute('data-bp-clear');
     const file = el.getAttribute('data-bp-file');
     const copy = el.getAttribute('data-bp-copy');
-    if (copy !== null) {
+    const pin = el.getAttribute('data-bp-pin');
+    if (pin !== null) {
+      host.togglePin?.(pin);
+    } else if (copy !== null) {
       host.copyPath?.(copy);
       el.innerHTML = iconSvg('check', 14);
       el.classList.add('is-copied');

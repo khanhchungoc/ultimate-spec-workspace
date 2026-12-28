@@ -1,7 +1,8 @@
 /** Connects the Spec folders page to the app: what the page lists, reads, previews and saves. */
 import { serializeSpecConfigYaml } from '../../../shared/src/specConfigYaml.ts';
-import { MARKDOWN_RE, SPEC_CONFIG_FILE, SPEC_FOLDERS_VIEW_PATH, type SpecFolderSetup, type SpecLevelsMode } from '../../../shared/src/specs.ts';
+import { MARKDOWN_RE, SPEC_FOLDERS_VIEW_PATH, type SpecFolderSetup, type SpecLevelsMode } from '../../../shared/src/specs.ts';
 import type { StorageAdapter, UserSettings } from '../adapter.ts';
+import { parsePinnedSpecs, setPinnedSpecs } from '../../../shared/src/specPins.ts';
 import { underRoots, type SpecItem } from '../specBoard.ts';
 import { levelRows, mergeLevels } from '../specClues.ts';
 import { addLinkRows, outsideLinkAt, resolveSpecLinks, specAlias } from '../specLinks.ts';
@@ -10,12 +11,15 @@ import type { SpecSource } from '../specSource.ts';
 import { ALL_SPECS } from '../specView.ts';
 import type { AppSession } from './appSession.ts';
 import { isMarkdownFile } from './fileBrowser.ts';
+import type { SpecConfigFile } from './specConfigFile.ts';
 import { createSpecFoldersPage, type SpecFoldersPageController } from './specFoldersPage.ts';
 
 export interface SpecFoldersViewDeps {
   adapter: StorageAdapter;
   docEl: HTMLElement;
   source: SpecSource | null;
+  /** The team file. */
+  configFile: SpecConfigFile;
   /** The items of the board, null before the first look. */
   items(): readonly SpecItem[] | null;
   failed(): boolean;
@@ -171,7 +175,10 @@ export function createSpecFoldersView(session: AppSession, deps: SpecFoldersView
           specFolders: nextSetup,
           ...(picked ? { specsOpen: true } : {}),
         });
-        void adapter.saveFile?.(SPEC_CONFIG_FILE, serializeSpecConfigYaml(nextSetup)).catch(() => undefined);
+        // The pins of the file stay.
+        void deps.configFile
+          .update((old) => setPinnedSpecs(serializeSpecConfigYaml(nextSetup), parsePinnedSpecs(old)))
+          .catch(() => undefined);
         deps.showInFileList();
         await deps.refresh();
         deps.flashStatus(found > 0 ? `Spec folders saved — ${found} ${found === 1 ? 'spec' : 'specs'}` : 'Spec folders saved');

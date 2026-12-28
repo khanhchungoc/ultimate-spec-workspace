@@ -79,9 +79,41 @@
   }
 }
 
+.sb-home-map-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* The room of the pin is always there, so nothing moves when it shows. */
+.sb-home-map-head > .sb-pin {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.sb-home-map-row:hover .sb-pin,
+.sb-home-map-head > .sb-pin:is(:focus-visible, [aria-pressed="true"]) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sb-home-map-head > .sb-pin {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .sb-home-map-head > .sb-pin {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .sb-home-map-name {
   appearance: none;
   align-self: start;
+  flex: 1;
   min-width: 0;
   padding: 0;
   border: 0;

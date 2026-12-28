@@ -3892,7 +3892,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (!rel || hasSkippedDirSegment(rel)) return;
     if (wasOwnChange(uri.fsPath) || (kind !== 'deleted' && wasRecentlySaved(uri.fsPath))) {
       // Not an outside change, but the spec board still needs the new text.
-      if (kind !== 'deleted' && isSpecInput(rel)) postFilesRewritten([rel]);
+      if (kind !== 'deleted' && (isSpecInput(rel) || rel === SPEC_CONFIG_FILE)) postFilesRewritten([rel]);
       return;
     }
     if (kind !== 'changed' && (await isFolderEventAsync(uri.fsPath, kind))) {
