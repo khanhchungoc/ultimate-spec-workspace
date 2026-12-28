@@ -51,7 +51,7 @@ export interface ColumnBrowser {
 const WIDTH = 230;
 /** A new column fits its longest name, between these two. */
 const MIN_FIT = 140;
-const MAX_FIT = 320;
+const MAX_FIT = 300;
 /** The user can go further by hand. */
 const MIN_WIDTH = 120;
 const MAX_WIDTH = 640;
