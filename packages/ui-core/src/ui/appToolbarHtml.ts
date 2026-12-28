@@ -14,6 +14,7 @@ export function appToolbarHtml(dockedPanel: boolean, hostFileList: boolean): str
         </div>
         <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <div class="sb-addr-slot" id="sb-addr-slot"></div>
+        <button class="sb-btn sb-btn-icon" id="sb-folder-pane-btn" type="button" aria-pressed="false" aria-label="Keep the folder browser open" title="Keep the folder browser open">${iconSvg('panel-top', 16)}</button>
         <button class="sb-btn sb-btn-icon sb-open-tabs-trigger" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}<span class="sb-open-tabs-count" aria-hidden="true" hidden></span></button>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>

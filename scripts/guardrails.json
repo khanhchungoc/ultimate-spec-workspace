@@ -22,7 +22,7 @@
     "packages/ui-core/src/ui/commentsPanel.ts": 1200,
     "packages/ui-core/src/ui/crossBlockSelection.ts": 1000,
     "packages/ui-core/src/ui/fileBrowser.ts": 4300,
-    "packages/ui-core/src/ui/fileManage.ts": 1700,
+    "packages/ui-core/src/ui/fileManage.ts": 1600,
     "packages/ui-core/src/ui/linkPreview.ts": 900,
     "packages/ui-core/src/ui/richEditHelpers.ts": 1000,
     "packages/ui-core/src/ui/searchPage.ts": 1100,

@@ -1,34 +1,24 @@
-/** The column browser as a dropdown under the address bar, and the menu of a path item. */
-import type { FileTreeNode, StorageAdapter } from '../adapter.ts';
+/**
+ * Where the column browser is shown: a dropdown under the address bar, a pinned pane under the
+ * toolbar, or inside Home. Also the menu of a path item.
+ */
+import { isSpecialView } from '../accessHistory.ts';
 import { toAbsPath } from '../bookmarks.ts';
-import { extractHeadingsFromMarkdown } from '../search.ts';
 import type { AppSession } from './appSession.ts';
-import { createColumnBrowser, type ColumnBrowser, type ColumnBrowserHost } from './columnBrowser.ts';
+import { createColumnBrowser, type ColumnBrowser } from './columnBrowser.ts';
+import { columnHost, type ColumnHostDeps } from './columnHost.ts';
 import { contextMenuPoint, openContextMenu } from './contextMenu.ts';
-import type { FileRowRules } from './fileBrowser.ts';
-import { baseName, workspaceMarkdownLink } from './fileManage.ts';
+import { workspaceMarkdownLink } from './fileManage.ts';
+import type { FolderPane } from './folderPane.ts';
 import { watchPopup } from './popup.ts';
-import { findDirNode } from './treeScroll.ts';
 
-export interface FolderBrowserDeps {
-  adapter: StorageAdapter;
-  rootEl: HTMLElement;
+export interface FolderBrowserDeps extends ColumnHostDeps {
   toolbarEl: HTMLElement;
   addressEl: HTMLElement;
-  tree(): FileTreeNode[];
-  /** Folders that were read after the tree (dependency and build folders). */
-  lazyDirs: ReadonlyMap<string, FileTreeNode[]>;
-  loadDir(dir: string): Promise<FileTreeNode[]>;
-  rows(): FileRowRules;
-  reload(): Promise<void>;
-  openFile(path: string, headingSlug: string | null): void | Promise<void>;
-  scrollToHeading(slug: string): void;
-  bookmark(path: string, kind: 'file' | 'dir'): void;
-  searchInFolder(dir: string): void;
-  say(message: string): void;
-  workspaceRoot(): string;
-  canReveal: boolean;
+  pane: FolderPane;
   followInSidebar(dir: string): void;
+  /** Home can show its columns now: draw it again. */
+  updateHome(): void;
 }
 
 export interface FolderBrowser {
@@ -36,6 +26,14 @@ export interface FolderBrowser {
   /** The files changed (`reread`), or only their change marks. */
   refresh(reread: boolean): void;
   pathMenu(path: string, event: MouseEvent, opener: HTMLElement): void;
+  /** The toolbar button. */
+  togglePinned(): void;
+  /** Makes the pane match the settings. */
+  sync(): void;
+  /** Another file is open, or the open one has new text. */
+  follow(): void;
+  /** The columns of Home, or null when Home has none now. */
+  home(shown: boolean): HTMLElement | null;
 }
 
 const HEIGHT = 380;
@@ -45,63 +43,24 @@ const EDGE = 8;
 const MODAL = '[aria-modal="true"]';
 const OWN_POPUPS = `${MODAL}, :has(> ${MODAL}), .sb-crumb-menu, .sb-page-menu, [role="status"]`;
 
-function columnHost(session: AppSession, deps: FolderBrowserDeps, close: () => void): ColumnBrowserHost {
-  const { adapter } = deps;
-  const openInNewTab = adapter.openInNewTab?.bind(adapter);
-  return {
-    rootName: () => baseName(deps.workspaceRoot().replace(/[\\/]+$/, '').replace(/\\/g, '/')) || 'Workspace',
-    folder(dir) {
-      if (!dir) return deps.tree();
-      const read = deps.lazyDirs.get(dir);
-      const node = read ? undefined : findDirNode(deps.tree(), dir);
-      return read ?? (node && !(node.lazy && !node.children?.length) ? (node.children ?? []) : undefined);
-    },
-    loadFolder: async (dir) => (adapter.listDir ? deps.loadDir(dir) : []),
-    rows: {
-      isHidden: (node) => deps.rows().isHidden(node),
-      marker: (path, isDir) => deps.rows().marker(path, isDir),
-      toggleHidden: (path) => deps.rows().toggleHidden(path),
-    },
-    activePath: () => session.activePath,
-    open(path, headingSlug) {
-      // The columns lie over the top of the page, where the heading comes.
-      if (headingSlug) close();
-      // The open file is not read again for one of its headings.
-      if (headingSlug && path === session.activePath) deps.scrollToHeading(headingSlug);
-      else return deps.openFile(path, headingSlug);
-    },
-    openInNewTab: openInNewTab && ((path) => void openInNewTab(path, null, session.activePath)),
-    async headings(path) {
-      const text = path === session.activePath ? session.currentText : await adapter.readFile(path);
-      return extractHeadingsFromMarkdown(path, text);
-    },
-    files: adapter.fileOp && {
-      fileOp: (op) => adapter.fileOp!(op),
-      reload: deps.reload,
-      onBookmark: deps.bookmark,
-      onSearchFolder(dir) {
-        close();
-        deps.searchInFolder(dir);
-      },
-      onRemoveWorkspaceFolder: adapter.removeWorkspaceFolder && ((dir) => void adapter.removeWorkspaceFolder!(dir).then(deps.reload)),
-      canReveal: deps.canReveal,
-      showNotice: deps.say,
-      getWorkspaceRoot: deps.workspaceRoot,
-    },
-    close,
-  };
-}
-
 export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps): FolderBrowser {
-  const { rootEl, adapter } = deps;
+  const { rootEl, adapter, pane } = deps;
   const doc = rootEl.ownerDocument;
+  /** The dropdown, or the content of the pane. */
   let browser: ColumnBrowser | null = null;
+  /** Set while it is a dropdown. */
   let stop: (() => void) | null = null;
+  let homeBrowser: ColumnBrowser | null = null;
+  /** The file list was read: before that, every folder would look empty. */
+  let treeRead = false;
   /** How many folders lead to the crumb that opened it. -1: opened another way. */
   let crumb = -1;
+  /** The open file that the pane shows, and its text then. */
+  let followed = '';
+  let followedText = '';
 
   function place(): void {
-    if (!browser) return;
+    if (!browser || !stop) return;
     const root = rootEl.getBoundingClientRect();
     // As wide as the toolbar, so that an open sidebar beside it stays in view.
     const bar = deps.toolbarEl.getBoundingClientRect();
@@ -113,26 +72,43 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
     style.height = `${Math.max(160, Math.min(HEIGHT, root.bottom - top - EDGE))}px`;
   }
 
-  function close(restoreFocus = false): void {
-    if (!browser) return;
+  function create(): ColumnBrowser {
+    const leave = (): void => {
+      if (stop) close();
+    };
+    browser = createColumnBrowser(doc, {
+      ...columnHost(session, deps, leave),
+      close: () => (stop ? close(true) : togglePinned()),
+      escapeCloses: () => Boolean(stop),
+      dragEnded: follow,
+    });
+    return browser;
+  }
+
+  function destroy(): void {
     stop?.();
     stop = null;
-    browser.destroy();
+    browser?.destroy();
     browser = null;
+    followed = '';
+  }
+
+  /** Closes the dropdown. */
+  function close(restoreFocus = false): void {
+    if (!browser || !stop) return;
+    destroy();
     if (!restoreFocus) return;
     const opener = deps.addressEl.querySelector<HTMLElement>(`.sb-crumb[data-crumb="${crumb}"]`);
     (opener ?? deps.addressEl.querySelector<HTMLElement>('.sb-crumb-more, .sb-crumb-file'))?.focus({ preventScroll: true });
   }
 
-  function mount(): ColumnBrowser {
-    const made = createColumnBrowser(doc, columnHost(session, deps, () => close(true)));
+  function dropDown(): ColumnBrowser {
+    const made = create();
     made.el.classList.add('sb-colb-drop');
     rootEl.appendChild(made.el);
-    browser = made;
-    place();
     const unwatch = watchPopup({
       doc,
-      inside: [made.el, deps.addressEl.querySelector<HTMLElement>('.sb-addr-crumbs')],
+      inside: [made.el, deps.addressEl.querySelector<HTMLElement>('.sb-addr-crumbs'), pane.button],
       keepOpen: (target) => Boolean(target.closest?.(OWN_POPUPS)),
       close: (escape) => {
         // Escape belongs to a dialog that is open over the columns.
@@ -154,17 +130,95 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
       doc.removeEventListener('focusin', onFocus);
       view?.removeEventListener('resize', place);
     };
+    place();
     return made;
   }
 
+  /** The dropdown becomes the content of the pane, with its place, selection and widths. */
+  function dock(): void {
+    stop?.();
+    stop = null;
+    browser!.el.classList.remove('sb-colb-drop');
+    browser!.el.removeAttribute('style');
+    // Moving an element loses its scroll places.
+    const scrolled = Array.from(browser!.el.querySelectorAll('.sb-colb-cols, .sb-colb-col'), (el) => [el, el.scrollLeft, el.scrollTop] as const);
+    pane.el.prepend(browser!.el);
+    for (const [el, left, top] of scrolled) {
+      el.scrollLeft = left;
+      el.scrollTop = top;
+    }
+    browser!.refresh(false);
+  }
+
+  function follow(): void {
+    if (!browser || stop || !pane.shown() || browser.busy()) return;
+    const path = session.activePath;
+    if (!path || isSpecialView(path)) return;
+    if (path !== followed) browser.showFile(path);
+    else if (session.currentText !== followedText) browser.reloadHeadings(path);
+    followed = path;
+    followedText = session.currentText;
+  }
+
+  function sync(): void {
+    // Home has the columns itself: not twice.
+    const shown = pane.pinned() && !homeBrowser;
+    pane.show(shown);
+    // Unpinned, by the button or in another tab.
+    if (!pane.pinned() && browser && !stop) return destroy();
+    if (!shown || !treeRead) return;
+    if (!browser) {
+      const made = create();
+      pane.el.prepend(made.el);
+      // Without a file to follow, it shows the workspace.
+      made.refresh(false);
+    } else if (stop) dock();
+    follow();
+  }
+
+  function togglePinned(): void {
+    pane.setPinned(!pane.pinned());
+    sync();
+  }
+
   return {
+    togglePinned,
+    sync,
+    follow,
+    home(shown) {
+      if (!shown || !treeRead) {
+        if (!homeBrowser) return null;
+        homeBrowser.destroy();
+        homeBrowser = null;
+        sync();
+        return null;
+      }
+      if (!homeBrowser) {
+        close();
+        homeBrowser = createColumnBrowser(doc, columnHost(session, deps));
+        homeBrowser.refresh(false);
+        sync();
+      }
+      return homeBrowser.el;
+    },
     open(dir) {
       crumb = session.activePath.startsWith(`${dir}/`) ? dir.split('/').length - 1 : -1;
       // Before the columns take the focus, so that the sidebar cannot take it from them.
       deps.followInSidebar(dir);
-      (browser ?? mount()).show(dir);
+      if (homeBrowser) return homeBrowser.show(dir);
+      if (pane.shown() && !browser) pane.el.prepend(create().el);
+      (browser ?? dropDown()).show(dir);
     },
-    refresh: (reread) => browser?.refresh(reread),
+    refresh(reread) {
+      if (reread && !treeRead) {
+        treeRead = true;
+        sync();
+        deps.updateHome();
+        return;
+      }
+      browser?.refresh(reread);
+      homeBrowser?.refresh(reread);
+    },
     pathMenu(path, event, opener) {
       const copy = (text: string, what: string): void => {
         void adapter.copyToClipboard(text, text);

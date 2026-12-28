@@ -289,6 +289,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { appToolbarHtml } from './appToolbarHtml.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
+import { createFolderPane } from './folderPane.ts';
 import { createHostFileList, type AppFileBrowser } from './hostFileList.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
@@ -738,6 +739,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     maxMounted: MAX_HOT_MOUNTED_DIAGRAMS,
   });
   const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
+  const folderPane = createFolderPane(session, {
+    rootEl,
+    toolbarEl,
+    save: () => void adapter.saveSettings(session.settings),
+    moved: () => scheduleStickyUpdate(),
+    toggle: () => folderBrowser?.togglePinned(),
+    settings: () => folderBrowser?.sync(),
+  });
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
   const navReloadBtnEl = container.querySelector('#sb-nav-reload') as HTMLButtonElement;
@@ -836,14 +845,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void board.refresh();
   }
 
-  function homeHintText(): string {
-    return hostFileList
-      ? 'Select a specification from the Spec Files sidebar, or search above.'
-      : dockedPanel
-        ? 'Select a specification from the file panel (Ctrl+B), or search above.'
-        : 'Select a specification from the Files drawer (Ctrl+B), or search above.';
-  }
-
   function getRecentFilePaths(): string[] {
     const fromHistory = deriveRecentPaths(accessHistory, 20);
     return fromHistory.length > 0 ? fromHistory : (session.settings.recentFiles ?? []);
@@ -861,6 +862,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function buildHomePageData(): HomePageData {
+    const noSpecs = !board.isLoading() && !board.model()?.items.size;
     return {
       bookmarks: session.settings.bookmarks ?? [],
       folders: session.settings.bookmarkFolders ?? [],
@@ -870,9 +872,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths: session.knownPaths,
       // No hint while the specs are read: the facts about them take its place.
-      hintText: board.isLoading() ? undefined : homeHintText(),
+      hintText: noSpecs ? 'Select a file below, or search.' : undefined,
       // The map waits for the times, so that its rows do not change places right after they show.
       map: board.homeMap(),
+      noSpecs,
     };
   }
 
@@ -1618,6 +1621,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   folderBrowser = createFolderBrowser(session, {
     adapter,
+    pane: folderPane,
+    updateHome: () => activeHomePage?.update(buildHomePageData()),
     rootEl,
     toolbarEl,
     addressEl: addressBar.el,
@@ -1838,14 +1843,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     trackEl: mainScrollbarEl,
     thumbEl: mainScrollbarThumbEl,
     topOffsetPx: () => {
-      const tbRect = toolbarEl.getBoundingClientRect();
+      const tbRect = folderPane.topRect();
       return Math.max(0, Math.round(tbRect.height > 0 ? tbRect.bottom : toolbarEl.offsetHeight || 0));
     },
     ...(isContainerScroller
       ? {
           trackRect: () => {
             const rect = container.getBoundingClientRect();
-            const tbRect = toolbarEl.getBoundingClientRect();
+            const tbRect = folderPane.topRect();
             if (rect.height <= 0 && container.clientHeight > 0) {
               const top = Math.max(0, Math.round(toolbarEl.offsetHeight || 0));
               return { top, height: Math.max(0, container.clientHeight - top) };
@@ -1991,6 +1996,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function setFilepath(path: string) {
+    folderBrowser?.follow();
     const { displayPath, fullPath } = formatNavbarPaths(session.activePath, workspaceRoot);
     addressBar.setPath(displayPath, fullPath);
     updateAddressBarBookmark();
@@ -2219,6 +2225,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tableColWidths: s.tableColWidths ?? session.settings.tableColWidths,
       drawerPinned: s.drawerPinned ?? session.settings.drawerPinned,
       drawerWidth: s.drawerWidth ?? session.settings.drawerWidth,
+      folderPanePinned: s.folderPanePinned ?? session.settings.folderPanePinned,
+      folderPaneHeight: s.folderPaneHeight ?? session.settings.folderPaneHeight,
       contentWidth: s.contentWidth ?? session.settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? session.settings.rightPanelCollapsed,
       rightPanelWidth: s.rightPanelWidth ?? session.settings.rightPanelWidth,
@@ -2283,6 +2291,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyDrawerLayout();
     applyContentWidthLayout();
     applyRightPanelLayout();
+    folderPane.apply();
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = session.settings.diffMode ?? 'sticky';
     applyRootTheme(rootEl, session.settings, ideTheme);
@@ -2559,7 +2568,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }, { passive: true });
 
   function currentJumpOffset(): number {
-    const toolbarH = toolbarEl.getBoundingClientRect().height;
+    const toolbarH = folderPane.topRect().height;
     const barH = breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
     return computeHeadingJumpOffsets(toolbarH, barH, !breadcrumbsEl.hidden).jumpOffset;
   }
@@ -3951,7 +3960,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateStickyHeaders() {
     stickyRafId = null;
-    const toolbarBottom = toolbarEl.getBoundingClientRect().bottom || 44;
+    const toolbarBottom = folderPane.topRect().bottom || 44;
     renderSpecPath();
     const barBox = breadcrumbsEl.getBoundingClientRect();
     const stickyBottom = breadcrumbsEl.hidden ? toolbarBottom : barBox.bottom || toolbarBottom;
@@ -3962,7 +3971,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     outlineDots.setEnabled(showDots);
     if (showDots) {
       const { activeThreshold } = computeHeadingJumpOffsets(
-        toolbarEl.getBoundingClientRect().height || toolbarBottom,
+        folderPane.topRect().height || toolbarBottom,
         barBox.height || STICKY_BREADCRUMB_HEIGHT,
         !breadcrumbsEl.hidden
       );
@@ -8442,6 +8451,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBoard: board.open,
           onOpenSearch: (query) => openSearchView(query ? { query } : undefined),
           onSearchFolder: searchInFolder,
+          columns: (shown) => folderBrowser?.home(shown) ?? null,
           onRenameBookmark: (id, name) => {
             updateBookmarkSettings((cur) => ({
               ...cur,
@@ -12839,6 +12849,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksOpen: next.bookmarksOpen ?? session.settings.bookmarksOpen,
       bookmarksHeight: next.bookmarksHeight ?? session.settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? session.settings.collapsedBookmarkFolders,
+      folderPanePinned: next.folderPanePinned ?? session.settings.folderPanePinned,
+      folderPaneHeight: next.folderPaneHeight ?? session.settings.folderPaneHeight,
       rightPanelCollapsed: next.rightPanelCollapsed ?? session.settings.rightPanelCollapsed,
       rightPanelWidth: next.rightPanelWidth ?? session.settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? session.settings.rightPanelTab,
@@ -12919,6 +12931,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (typeof session.settings.rightPanelWidth === 'number' && Number.isFinite(session.settings.rightPanelWidth)) rightPanelWidth = session.settings.rightPanelWidth;
     if (session.settings.rightPanelTab === 'outline' || session.settings.rightPanelTab === 'comments') rightPanelTab = session.settings.rightPanelTab;
     applyRightPanelLayout();
+    folderPane.apply();
   });
 
   changes = createChangesController(adapter, rootEl, {
@@ -13345,7 +13358,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     accessHistory = loadedHistory;
     workspaceRoot = root;
     applySettings({ ...loadedSettings, ideTheme: loadedSettings.ideTheme ?? ideTheme });
-    if (hostFileList && initial) {
+    // A pinned folder pane needs the file list at once.
+    if (hostFileList && initial && !folderPane.pinned()) {
       const scheduleTree = () => void refreshWorkspaceTree().catch(() => {});
       if (typeof requestIdleCallback === 'function') {
         requestIdleCallback(scheduleTree);

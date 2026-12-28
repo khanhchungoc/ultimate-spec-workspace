@@ -14,6 +14,7 @@ export interface RowState {
   headings: boolean;
   marker: { cls: string; html: string };
   copy: boolean;
+  drag?: boolean;
 }
 
 export function columnFileRowHtml(node: FileTreeNode, state: RowState): string {
@@ -31,7 +32,7 @@ export function columnFileRowHtml(node: FileTreeNode, state: RowState): string {
     state.marker.cls.trim(),
   ].join(' ');
   const data = isDir ? `data-toggle-dir="${path}" aria-expanded="${state.onPath}"` : `data-open-path="${path}"`;
-  const root = node.workspaceRoot ? ' data-workspace-root="1"' : '';
+  const root = node.workspaceRoot ? ' data-workspace-root="1"' : state.drag ? ' draggable="true"' : '';
   return (
     `<div class="${cls}" role="option" tabindex="${state.cursor ? 0 : -1}" aria-selected="${state.cursor}"${state.open ? ' aria-current="page"' : ''} ${data}${root} title="${name}" aria-label="${name}">` +
     `${icon}<span class="sb-tree-item-label" data-colb-name="${name}">${name}</span>${state.marker.html}` +

@@ -59,7 +59,7 @@ Type in the search box at the top and press **Enter**. The **search page** shows
 
 The search reads specs and data files. Turn on **All files** to include code too. To search inside one folder, right-click it and pick **Search in This Folder**.
 
-Click a folder in the path at the top to browse it in **columns**, down to the headings of a file, without leaving the spec you are reading.
+Click a folder in the path at the top to browse it in **columns**, down to the headings of a file, without leaving the spec you are reading. Drag a file or folder onto another folder to move it. Press the button beside the search box to keep the columns open above your spec. If your folder has no specs, Home shows the columns too.
 
 Click the **bookmark icon** in the search box to keep a spec, or a single section of it, close at hand. Group bookmarks into folders, such as one per release.
 

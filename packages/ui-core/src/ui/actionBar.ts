@@ -959,7 +959,7 @@ export function createActionBar(
     const breadcrumbs = (root.querySelector('.sb-spec-path') ??
       document.querySelector('.sb-spec-path')) as HTMLElement | null;
     let maxBottom = 0;
-    for (const el of [toolbar, breadcrumbs]) {
+    for (const el of [toolbar, breadcrumbs, root.querySelector<HTMLElement>('.sb-folder-pane')]) {
       if (!el || !isStickyBarVisible(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.height > 0 && r.bottom > 0) {

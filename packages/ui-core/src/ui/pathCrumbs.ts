@@ -5,12 +5,15 @@
  */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { pickCrumbTail } from './fileBrowserChrome.ts';
+import { DRAG_TYPE } from './fileManage.ts';
 import { iconSvg } from './icons.ts';
 import { placeBelow, watchPopup } from './popup.ts';
 
 const SEPARATOR = '<span class="sb-crumb-sep" aria-hidden="true">›</span>';
 const HINT = 'Search or paste a path';
 const HINT_SHORT = 'Search';
+/** A drag that rests on "…" this long opens the folders behind it. */
+const HOLD_MS = 600;
 
 /** The items of a path, or none for virtual pages and paths outside the workspace. */
 export function pathCrumbSegments(displayPath: string): string[] {
@@ -60,7 +63,7 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
       .slice(0, hidden)
       .map(
         (name, i) =>
-          `<button type="button" class="sb-menu-item sb-crumb-stair" role="menuitem" data-crumb="${i}" style="--sb-stair:${i}" title="${escapeHtml(name)}">` +
+          `<button type="button" class="sb-menu-item sb-crumb-stair" role="menuitem" data-drill-drop-dir="${escapeHtml(segments.slice(0, i + 1).join('/'))}" data-crumb="${i}" style="--sb-stair:${i}" title="${escapeHtml(name)}">` +
           `${iconSvg('folder', 14)}<span class="sb-truncate">${escapeHtml(name)}</span></button>`
       )
       .join('');
@@ -94,7 +97,7 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
       more +
       segments
         .slice(hidden, -1)
-        .map((name, i) => `<button type="button" class="sb-crumb" data-crumb="${hidden + i}" title="${escapeHtml(name)}">${escapeHtml(name)}</button>${SEPARATOR}`)
+        .map((name, i) => `<button type="button" class="sb-crumb" data-drill-drop-dir="${escapeHtml(segments.slice(0, hidden + i + 1).join('/'))}" data-crumb="${hidden + i}" title="${escapeHtml(name)}">${escapeHtml(name)}</button>${SEPARATOR}`)
         .join('') +
       // Focusable for the menu key: the name itself lets the pointer through to the input.
       `<span class="sb-crumb-file" tabindex="0">${escapeHtml(segments[segments.length - 1])}</span>`;
@@ -151,6 +154,30 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
     if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('sb-crumb-file')) field.querySelector('input')?.focus();
   });
 
+  let hold: ReturnType<typeof setTimeout> | null = null;
+  const stopHold = (): void => {
+    if (hold) clearTimeout(hold);
+    hold = null;
+  };
+  layer?.addEventListener('dragover', (e) => {
+    const more = (e.target as HTMLElement).closest<HTMLButtonElement>('.sb-crumb-more');
+    if (!more || !e.dataTransfer?.types.includes(DRAG_TYPE)) return stopHold();
+    if (menu || hold) return;
+    hold = setTimeout(() => {
+      hold = null;
+      openMenu(more);
+      // The drop, or else the first mouse move, comes after the drag.
+      const done = (): void => {
+        doc.removeEventListener('drop', done, true);
+        doc.removeEventListener('mousemove', done);
+        setTimeout(() => closeMenu());
+      };
+      doc.addEventListener('drop', done, true);
+      doc.addEventListener('mousemove', done);
+    }, HOLD_MS);
+  });
+  layer?.addEventListener('dragleave', stopHold);
+
   // A press on a folder must not focus the bar, which would switch to text.
   layer?.addEventListener('mousedown', (e) => e.preventDefault());
   layer?.addEventListener('click', (e) => {
@@ -184,6 +211,7 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
       }
     },
     destroy() {
+      stopHold();
       closeMenu();
       observer?.disconnect();
     },

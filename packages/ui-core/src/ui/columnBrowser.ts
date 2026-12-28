@@ -5,6 +5,7 @@
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { SearchHeading } from '../search.ts';
+import { attachColumnDrag, columnDropAt } from './columnDrag.ts';
 import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex } from './columnModel.ts';
 import { columnHtml, emptyHtml, errorHtml, columnFileRowHtml, headingRowHtml, hiddenToggleHtml, loadingHtml } from './columnRows.ts';
 import { handleCopyLinkClick } from './copyLinkButton.ts';
@@ -35,12 +36,23 @@ export interface ColumnBrowserHost {
   files?: ColumnFileActions;
   /** The close button and Escape. Without it there is no close button. */
   close?(): void;
+  /** False: Escape does not close. Default true. */
+  escapeCloses?(): boolean;
+  /** The element around the address bar: its folders take drops while a row is dragged. */
+  dropZone?(): HTMLElement | null;
+  dragEnded?(): void;
 }
 
 export interface ColumnBrowser {
   el: HTMLElement;
   /** Show the columns down to this folder, with the folder selected. */
   show(dir: string): void;
+  /** Show this file selected, with its headings if it is Markdown. Does not take the focus. */
+  showFile(path: string): void;
+  /** The open file has new text. */
+  reloadHeadings(path: string): void;
+  /** A name is typed or a drag runs: the place must not change. */
+  busy(): boolean;
   /** Draw again with the same place, selection, scroll and widths. `reread`: the files changed. */
   refresh(reread: boolean): void;
   focus(): void;
@@ -52,6 +64,7 @@ const WIDTH = 230;
 /** A new column fits its longest name, between these two. */
 const MIN_FIT = 140;
 const MAX_FIT = 300;
+const MARK_ROOM = 20;
 /** The user can go further by hand. */
 const MIN_WIDTH = 120;
 const MAX_WIDTH = 640;
@@ -68,7 +81,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   el.className = 'sb-colb';
   el.innerHTML =
     `<div class="sb-colb-panel"><div class="sb-colb-head"><span class="sb-colb-title sb-truncate"></span>` +
-    (host.close ? `<button type="button" class="sb-icon-btn is-sm sb-colb-close" aria-label="Close" title="Close (Esc)">${iconSvg('close', 14)}</button>` : '') +
+    (host.close ? `<button type="button" class="sb-icon-btn is-sm sb-colb-close" aria-label="Close" title="Close">${iconSvg('close', 14)}</button>` : '') +
     `</div><button type="button" class="sb-colb-back" hidden></button><div class="sb-colb-cols"></div></div>`;
   const cols = el.querySelector<HTMLElement>('.sb-colb-cols')!;
   const title = el.querySelector<HTMLElement>('.sb-colb-title')!;
@@ -160,6 +173,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
           headings: n.path === headingsOf,
           marker: host.rows.marker(n.path, n.kind === 'dir'),
           copy: true,
+          drag: Boolean(host.files),
         });
       const visible = list.filter((n) => !host.rows.isHidden(n));
       const hidden = list.filter((n) => host.rows.isHidden(n));
@@ -299,7 +313,9 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     const full = fresh.map(fullWidth);
     fresh.forEach((wrap, i) => {
       if (!full[i]) return;
-      const width = Math.max(MIN_FIT, Math.min(MAX_FIT, full[i]));
+      // A change mark that comes later must not cut the name.
+      const mark = wrap.dataset.colbKey === HEADINGS_KEY || wrap.querySelector('.sb-tree-item-label + :not(.sb-colb-actions)') ? 0 : MARK_ROOM;
+      const width = Math.max(MIN_FIT, Math.min(MAX_FIT, full[i] + mark));
       fitted.set(idOf(wrap), width);
       wrap.style.setProperty('--sb-colb-width', `${width}px`);
     });
@@ -353,7 +369,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
 
   /** The file opens behind the columns, and a Markdown file shows its headings in the last column. */
   function openHere(path: string): void {
-    if (isMarkdownFile(path)) showHeadings(path, false);
+    if (isMarkdownFile(path)) showHeadings(path, 'row');
     else select(path);
     void Promise.resolve(host.open(path, null)).then(() => {
       // Unsaved text of the file is known only now.
@@ -362,17 +378,18 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     });
   }
 
-  function showHeadings(path: string, focusFirst: boolean): void {
+  /** `focus`: the row of the file, or the first heading, or the focus stays where it is. */
+  function showHeadings(path: string, focus: 'row' | 'heading' | 'none'): void {
     cursor = path;
     dir = parentDir(path);
     headingsOf = path;
     headings = 'loading';
     render();
-    focusCursor();
+    if (focus !== 'none') focusCursor();
     reveal();
     void loadHeadings(path).then(() => {
       if (headingsOf !== path) return;
-      if (focusFirst) cols.querySelector<HTMLElement>('.sb-colb-heading')?.focus({ preventScroll: true });
+      if (focus === 'heading') cols.querySelector<HTMLElement>('.sb-colb-heading')?.focus({ preventScroll: true });
       reveal();
     });
   }
@@ -439,14 +456,6 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     const next = e.relatedTarget as Node | null;
     if (next && !el.contains(next)) hasFocus = false;
   });
-  // Nothing is moved or imported by dragging here.
-  for (const type of ['dragstart', 'dragenter', 'dragover', 'drop']) {
-    el.addEventListener(type, (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    });
-  }
-
   cols.addEventListener('pointerdown', (e) => {
     const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
     if (!handle || e.button !== 0) return;
@@ -496,7 +505,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   function goRight(row: HTMLElement): void {
     const { openPath, toggleDir } = row.dataset;
     if (toggleDir !== undefined) enter(toggleDir, true);
-    else if (openPath !== undefined && isMarkdownFile(openPath)) showHeadings(openPath, true);
+    else if (openPath !== undefined && isMarkdownFile(openPath)) showHeadings(openPath, 'heading');
   }
 
   function goLeft(row: HTMLElement): void {
@@ -509,7 +518,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   function handleKey(e: KeyboardEvent): boolean {
     const target = e.target as HTMLElement;
     if (e.key === 'Escape' && host.close) {
-      host.close();
+      // A pinned pane stays, and Escape must not clear its selection either.
+      if (host.escapeCloses?.() !== false) host.close();
       return true;
     }
     const row = target.closest?.<HTMLElement>('.sb-colb-row');
@@ -552,6 +562,10 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       };
     } else if (op.op === 'newFile' || op.op === 'paste' || op.op === 'duplicate') {
       nextPlace = { dir: parentDir(made), cursor: made, headingsOf: '' };
+    } else if (op.op === 'move' || op.op === 'copy') {
+      // The columns stay where they are when the target already has one.
+      const shown = columnDirs(before.dir).includes(op.targetDir);
+      nextPlace = { dir: shown ? movedPath(before.dir, op.paths[0], made) : op.targetDir, cursor: made, headingsOf: '' };
     }
     return result;
   }
@@ -566,9 +580,12 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
         reload: async () => {
           await host.files!.reload();
           invalidate();
-          if (nextPlace) ({ dir, cursor, headingsOf } = nextPlace);
+          const place = nextPlace;
           nextPlace = null;
-          render();
+          if (place) ({ dir, cursor, headingsOf } = place);
+          // A moved file that is open keeps its headings.
+          if (place && cursor === host.activePath() && isMarkdownFile(cursor)) showHeadings(cursor, 'none');
+          else render();
           // A delete takes the focused row and its dialog away.
           if (!doc.activeElement || doc.activeElement === doc.body) focusCursor();
         },
@@ -587,11 +604,37 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
           host.rows.toggleHidden(path);
           render();
         },
-        noDrag: true,
+        dropAt: columnDropAt,
+        hoverOpen: (folder) => {
+          dir = folder;
+          headingsOf = '';
+          render();
+          reveal();
+        },
+        onDrag: (dragging) => drag.change(dragging),
         dirAt: (target) => (target as HTMLElement | null)?.closest<HTMLElement>('[data-dir-children]')?.dataset.dirChildren ?? dir,
         menuBounds: () => ({ left: 0, top: 0, width: doc.defaultView!.innerWidth, height: doc.defaultView!.innerHeight }),
       })
     : null;
+
+  const drag = attachColumnDrag(el, cols, {
+    manage: () => manage,
+    zone: () => host.dropZone?.() ?? null,
+    ended() {
+      // The dragged row was selected for the drag only.
+      render();
+      host.dragEnded?.();
+    },
+  });
+  if (!manage) {
+    // A read only list takes no files, and the browser must not open a dropped one.
+    for (const type of ['dragover', 'drop']) el.addEventListener(type, (e) => e.preventDefault());
+  }
+
+  /** A row that lost the focus to a redraw gets it back, but not one that the user has left. */
+  function forgetFocus(): void {
+    if (!el.contains(doc.activeElement)) hasFocus = false;
+  }
 
   function invalidate(): void {
     for (const folder of read.keys()) stale.add(folder);
@@ -599,10 +642,16 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
 
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver === 'function') {
+    let width = 0;
     observer = new ResizeObserver(() => {
-      const next = el.clientWidth > 0 && el.clientWidth < NARROW;
+      const was = width;
+      width = el.clientWidth;
+      const next = width > 0 && width < NARROW;
+      // Back from hidden, or from the one-column view, the scroll place is lost.
+      const lost = width > 0 && (!was || (narrow && !next));
       if (next !== narrow) render();
       else if (!manage?.isEditing()) fitNames(cols);
+      if (lost) reveal();
     });
     observer.observe(el);
   }
@@ -618,7 +667,23 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       focusCursor();
       reveal();
     },
+    showFile(path) {
+      forgetFocus();
+      if (cursor === path && (headingsOf === path || !isMarkdownFile(path))) return;
+      narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
+      if (isMarkdownFile(path)) return showHeadings(path, 'none');
+      cursor = path;
+      dir = parentDir(path);
+      headingsOf = '';
+      render();
+      reveal();
+    },
+    reloadHeadings(path) {
+      if (headingsOf === path) void loadHeadings(path);
+    },
+    busy: () => drag.active() || Boolean(manage?.isEditing()),
     refresh(reread) {
+      forgetFocus();
       if (reread) {
         invalidate();
         if (headingsOf) void loadHeadings(headingsOf);
@@ -631,6 +696,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       if (typedTimer) clearTimeout(typedTimer);
       if (revealTimer) clearTimeout(revealTimer);
       observer?.disconnect();
+      drag.destroy();
       manage?.destroy();
       el.remove();
     },

@@ -39,6 +39,7 @@ const RUNTIME_VARS = new Set([
   '--sb-dots-right',
   '--sb-dots-top',
   '--sb-drawer-width',
+  '--sb-folder-pane-height',
   '--sb-indent',
   '--sb-level',
   '--sb-right-panel-width',
