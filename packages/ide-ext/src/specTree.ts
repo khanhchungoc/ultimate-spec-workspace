@@ -182,6 +182,8 @@ export interface WalkSpecTreeOptions {
   concurrency?: number;
   /** Yield to the event loop every N directories (default 25, 0 to disable). */
   yieldEvery?: number;
+  /** Fills `link` on symbolic link nodes. */
+  describeLink?: (target: string) => FileTreeNode['link'];
 }
 
 interface WalkContext {
@@ -289,6 +291,7 @@ export async function walkSpecTree(
     nodePath: string;
     hidden: boolean;
     symlink: boolean;
+    link: FileTreeNode['link'];
     nextVisited: Set<string>;
   }> = [];
   const dirs: FileTreeNode[] = [];
@@ -343,8 +346,10 @@ export async function walkSpecTree(
         }
       }
 
+      const link = isSymlink ? opts?.describeLink?.(fullPath) : undefined;
+
       if (isDir) {
-        const symlinkProp = isSymlink ? { symlink: true } : {};
+        const symlinkProp = isSymlink ? { symlink: true, ...(link ? { link } : {}) } : {};
         const shallowSkip = walkCtx.shallow && !walkCtx.walkTargets?.has(nodePath);
         if (depth <= 1 || lazy?.isLazyDir(rel) || shallowSkip) {
           dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true, ...(hidden ? { hidden: true } : {}), ...symlinkProp });
@@ -355,14 +360,14 @@ export async function walkSpecTree(
           continue;
         }
         const nextVisited = realDirKey ? new Set([...visited, realDirKey]) : visited;
-        pendingChildDirs.push({ name: entry.name, fullPath, nodePath, hidden, symlink: isSymlink, nextVisited });
+        pendingChildDirs.push({ name: entry.name, fullPath, nodePath, hidden, symlink: isSymlink, link, nextVisited });
       } else if (isFile) {
         files.push({
           name: entry.name,
           path: nodePath,
           kind: 'file',
           ...(hidden ? { hidden: true } : {}),
-          ...(isSymlink ? { symlink: true } : {}),
+          ...(isSymlink ? { symlink: true, ...(link ? { link } : {}) } : {}),
         });
       }
     }
@@ -391,7 +396,7 @@ export async function walkSpecTree(
           kind: 'dir' as const,
           children,
           ...(child.hidden ? { hidden: true } : {}),
-          ...(child.symlink ? { symlink: true } : {}),
+          ...(child.symlink ? { symlink: true, ...(child.link ? { link: child.link } : {}) } : {}),
         };
       })
     );

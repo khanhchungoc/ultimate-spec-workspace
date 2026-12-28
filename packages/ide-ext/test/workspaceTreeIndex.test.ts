@@ -21,7 +21,7 @@ test('savePersistedWorkspaceIndex and loadPersistedWorkspaceIndex round-trip sin
   const filePath = path.join(dir, 'nested', 'workspace-tree-cache.json');
 
   const data: PersistedWorkspaceIndex = {
-    version: 1,
+    version: 2,
     roots: [
       {
         rootPath: '/repo/a',
@@ -72,7 +72,7 @@ test('loadPersistedWorkspaceIndex returns null for corrupt JSON or wrong version
   assert.equal(await loadPersistedWorkspaceIndex(filePath, [{ rootPath: '/repo', prefix: '' }]), null);
 
   const oversized: PersistedWorkspaceIndex = {
-    version: 1,
+    version: 2,
     roots: [
       {
         rootPath: '/repo',

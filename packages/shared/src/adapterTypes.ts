@@ -16,6 +16,13 @@ export interface FileTreeNode {
   mtimeMs?: number;
   /** True when the entry is a symbolic link. */
   symlink?: boolean;
+  /** Where a symbolic link leads, when the host knows it. */
+  link?: {
+    /** Absolute real path, for display. */
+    real: string;
+    /** Workspace path of the target, in the form of `path` ('' for the root folder). Absent outside the workspace. */
+    inside?: string;
+  };
   /** True for a top-level folder of a multi-root workspace (never for an ordinary folder). */
   workspaceRoot?: boolean;
 }
