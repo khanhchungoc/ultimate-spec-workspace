@@ -46,7 +46,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Spec folders page, examples | `core/ui/specFoldersPage.ts`, `specScopeStep.ts` (the folder with all specs, the question after a drag from the VS Code sidebar), `specFolderTree.ts` (exceptions), `specTemplateSlots.ts` (one row for each example), `specExamplePicker.ts`; rules learned from examples: `core/specTemplates.ts`; `shared/specConfigYaml.ts` |
 | Framework detection (Spec Kit, BMAD, ...) | `core/specFrameworks.ts` (`FRAMEWORKS` table), `specBoard.ts` (`detectSpecs`), `specFile.ts`, `specBmad.ts`, `specSidecars.ts` |
 | Diagrams, wireframes | `core/diagrams/diagramRouter.ts`, `diagramInteraction.ts` (click, resize grip), `diagramEmbed.ts` (Edit, Fit, size and look of a diagram in the page), `ultimateDiagram/renderer.ts`, `core/markdown/asciiWireframe.ts` |
-| HTML preview | `core/diagrams/htmlPreview.ts`, `core/diagrams/pageAssets.ts` (local files of a page), `packages/web/public/preview-frame.html` |
+| HTML preview | `core/diagrams/htmlPreview.ts`, `core/diagrams/pageAssets.ts` (local files of a page), `core/diagrams/sandboxCompat.ts` (browser features that the frame blocks), `packages/web/public/preview-frame.html` |
 | File previews (PDF, Office, image, text) | `core/previews/previewRouter.ts`, `previewTypes.ts`; text and code: `core/ui/codeFileView.ts` |
 | Export and import HTML | `core/ui/htmlExchange.ts` (`createHtmlExchange`), `core/export/htmlExporter.ts`, `exportViewerScript.ts`, `htmlCommentImport.ts` |
 | Settings | `UserSettings` in `core/adapter.ts`; `app.ts`: `applySettings`, `setSettingsOpen`; `ext/extension.ts`: `readSettings`, `saveUserSettings` |
