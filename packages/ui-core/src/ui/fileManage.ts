@@ -81,8 +81,10 @@ export function markdownLinkFor(target: string, openFile: string): string {
  * Workspace-root-relative Markdown link for sidebar "Cite to AI", independent
  * of whichever file is currently open.
  */
-export function workspaceMarkdownLink(target: string): string {
-  return `[${baseName(target)}](${encodeURI(target)})`;
+export function workspaceMarkdownLink(target: string, heading?: { text: string; slug: string }): string {
+  if (!heading) return `[${baseName(target)}](${encodeURI(target)})`;
+  // Brackets in the heading would end the link text.
+  return `[${heading.text.replace(/[[\]]/g, '')}](${encodeURI(target)}#${encodeURI(heading.slug)})`;
 }
 
 /**
@@ -283,6 +285,12 @@ export interface FileManageContext {
   onSpecsMenu?: (state: SpecsMenuState, dirPath: string) => void;
   /** False: the split view is not available. */
   canSplit?: () => boolean;
+  /** No drag and drop: rows do not move and files from the computer are not taken. */
+  noDrag?: boolean;
+  /** The folder of the column under a right-click on empty space. */
+  dirAt?: (target: EventTarget | null) => string;
+  /** The area the menu must stay in. Default: the host element. */
+  menuBounds?: () => { left: number; top: number; width: number; height: number };
 }
 
 export interface FileManageController {
@@ -296,6 +304,8 @@ export interface FileManageController {
   selectRow(target: EventTarget | null): void;
   /** Run a context menu action (used by VS Code's native `webview/context` commands). */
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
+  /** Remove the menu and the listeners on the page, for a list that goes away. */
+  destroy(): void;
 }
 
 type Row = { el: HTMLElement; path: string; isDir: boolean };
@@ -450,6 +460,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   const { doc, treeEl, selection } = ctx;
   let anchor = '';
   let editing = false;
+  let emptyDir = '';
+  const gone = new AbortController();
+  const { signal } = gone;
   let dragPaths: string[] = [];
 
   // ---- busy bar: thin sliding bar at the top of the tree while any operation is pending ----
@@ -656,7 +669,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   const targetDirForPane = (row: Row | null, pane: HTMLElement | null = lastContextPane): string => {
     if (row) return targetDirOf(row);
     if (pane && pane === ctx.splitTreeEl) return ctx.getSplitDir?.() ?? '';
-    return '';
+    return ctx.dirAt ? emptyDir : '';
   };
 
   function findCreateTarget(dir: string, preferredRoot: HTMLElement | null): { container: HTMLElement; dirRow: HTMLElement | null } | null {
@@ -993,16 +1006,17 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     menuEl.hidden = false;
     // Placed inside the file browser so it stays in the drawer / sidebar.
     const box = ctx.hostEl.getBoundingClientRect();
+    const bounds = ctx.menuBounds?.() ?? box;
     const pos = placeMenu({
-      x: x - box.left,
-      y: y - box.top,
+      x: x - bounds.left,
+      y: y - bounds.top,
       w: menuEl.offsetWidth,
       h: menuEl.offsetHeight,
-      boxW: box.width,
-      boxH: box.height,
+      boxW: bounds.width,
+      boxH: bounds.height,
     });
-    menuEl.style.left = `${pos.left}px`;
-    menuEl.style.top = `${pos.top}px`;
+    menuEl.style.left = `${pos.left + bounds.left - box.left}px`;
+    menuEl.style.top = `${pos.top + bounds.top - box.top}px`;
     menuEl.style.maxHeight = pos.maxHeight === undefined ? '' : `${pos.maxHeight}px`;
     menuEl.style.overflowY = pos.maxHeight === undefined ? '' : 'auto';
     (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
@@ -1028,8 +1042,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   });
   doc.addEventListener('mousedown', (e) => {
     if (!menuEl.contains(e.target as Node)) closeMenu();
-  });
-  doc.defaultView?.addEventListener('blur', closeMenu);
+  }, { signal });
+  doc.defaultView?.addEventListener('blur', closeMenu, { signal });
   treeEl.addEventListener('scroll', closeMenu, { passive: true });
   specTreeEl?.addEventListener('scroll', closeMenu, { passive: true });
 
@@ -1173,6 +1187,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       e.stopPropagation();
       const specs = container === specTreeEl;
       const row = specs ? specRowOf(e.target) : menuRowOf(e.target);
+      if (!row) emptyDir = ctx.dirAt?.(e.target) ?? '';
       if (!row && specs) return;
       if (!row && (e.target as HTMLElement).closest?.('.sb-tree-item, .sb-fb-drill-crumb')) return; // headings, deleted rows, home/ellipsis crumbs
       let { clientX: x, clientY: y } = e;
@@ -1246,7 +1261,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       const target = e.target as Node | null;
       if (treeEl.contains?.(target) || ctx.hostEl.contains?.(target)) return;
       handleTreeKeyDown(e);
-    });
+    }, { signal });
   }
 
   // ---- paste ------------------------------------------------------------------
@@ -1279,7 +1294,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   // Outside text fields, Chromium only runs a paste command when `beforepaste` is cancelled.
   doc.addEventListener('beforepaste', (e) => {
     if (pasteDir() !== null) e.preventDefault();
-  });
+  }, { signal });
   // Capture: the page's own paste handler (into the open document) must not run as well.
   doc.addEventListener(
     'paste',
@@ -1297,7 +1312,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         void run({ op: 'paste', targetDir: dir });
       }
     },
-    true
+    { capture: true, signal }
   );
 
   // ---- drag and drop ------------------------------------------------------------
@@ -1562,61 +1577,65 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
   }
 
-  treeEl.addEventListener('dragstart', (e) => handleDragStart(e, treeEl));
-  treeEl.addEventListener('dragend', handleDragEnd);
-  treeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
-  treeEl.addEventListener('dragover', (e) => handleDragOver(e, false, treeEl));
-  treeEl.addEventListener('dragleave', (e) => {
-    const related = e.relatedTarget as Node | null;
-    if (!treeEl.contains(related) && !stickyEl?.contains(related)) {
-      clearDrop();
-      stopDragScroll();
+  if (!ctx.noDrag) bindDragAndDrop();
+
+  function bindDragAndDrop(): void {
+    treeEl.addEventListener('dragstart', (e) => handleDragStart(e, treeEl));
+    treeEl.addEventListener('dragend', handleDragEnd);
+    treeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
+    treeEl.addEventListener('dragover', (e) => handleDragOver(e, false, treeEl));
+    treeEl.addEventListener('dragleave', (e) => {
+      const related = e.relatedTarget as Node | null;
+      if (!treeEl.contains(related) && !stickyEl?.contains(related)) {
+        clearDrop();
+        stopDragScroll();
+      }
+    });
+    treeEl.addEventListener('drop', (e) => handleDrop(e, false, treeEl));
+
+    if (splitTreeEl) {
+      splitTreeEl.addEventListener('dragstart', (e) => handleDragStart(e, splitTreeEl));
+      splitTreeEl.addEventListener('dragend', handleDragEnd);
+      splitTreeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
+      splitTreeEl.addEventListener('dragover', (e) => handleDragOver(e, false, splitTreeEl));
+      splitTreeEl.addEventListener('dragleave', (e) => {
+        const related = e.relatedTarget as Node | null;
+        if (!splitTreeEl.contains(related)) {
+          clearDrop();
+          stopDragScroll();
+        }
+      });
+      splitTreeEl.addEventListener('drop', (e) => handleDrop(e, false, splitTreeEl));
     }
-  });
-  treeEl.addEventListener('drop', (e) => handleDrop(e, false, treeEl));
 
-  if (splitTreeEl) {
-    splitTreeEl.addEventListener('dragstart', (e) => handleDragStart(e, splitTreeEl));
-    splitTreeEl.addEventListener('dragend', handleDragEnd);
-    splitTreeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
-    splitTreeEl.addEventListener('dragover', (e) => handleDragOver(e, false, splitTreeEl));
-    splitTreeEl.addEventListener('dragleave', (e) => {
-      const related = e.relatedTarget as Node | null;
-      if (!splitTreeEl.contains(related)) {
-        clearDrop();
-        stopDragScroll();
-      }
-    });
-    splitTreeEl.addEventListener('drop', (e) => handleDrop(e, false, splitTreeEl));
-  }
+    if (stickyEl) {
+      stickyEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
+      stickyEl.addEventListener('dragover', (e) => handleDragOver(e, false, treeEl));
+      stickyEl.addEventListener('dragleave', (e) => {
+        const related = e.relatedTarget as Node | null;
+        if (!stickyEl.contains(related) && !treeEl.contains(related)) {
+          clearDrop();
+          stopDragScroll();
+        }
+      });
+      stickyEl.addEventListener('drop', (e) => handleDrop(e, false, treeEl));
+    }
 
-  if (stickyEl) {
-    stickyEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
-    stickyEl.addEventListener('dragover', (e) => handleDragOver(e, false, treeEl));
-    stickyEl.addEventListener('dragleave', (e) => {
-      const related = e.relatedTarget as Node | null;
-      if (!stickyEl.contains(related) && !treeEl.contains(related)) {
-        clearDrop();
-        stopDragScroll();
-      }
-    });
-    stickyEl.addEventListener('drop', (e) => handleDrop(e, false, treeEl));
-  }
-
-  if (ctx.hostEl && ctx.hostEl !== treeEl) {
-    ctx.hostEl.addEventListener('dragenter', (e) => handleDragEnter(e, true));
-    ctx.hostEl.addEventListener('dragover', (e) => {
-      scrollPastEdge(e);
-      handleDragOver(e, true);
-    });
-    ctx.hostEl.addEventListener('dragleave', (e) => {
-      const related = e.relatedTarget as Node | null;
-      if (!ctx.hostEl.contains(related)) {
-        clearDrop();
-        stopDragScroll();
-      }
-    });
-    ctx.hostEl.addEventListener('drop', (e) => handleDrop(e, true));
+    if (ctx.hostEl && ctx.hostEl !== treeEl) {
+      ctx.hostEl.addEventListener('dragenter', (e) => handleDragEnter(e, true));
+      ctx.hostEl.addEventListener('dragover', (e) => {
+        scrollPastEdge(e);
+        handleDragOver(e, true);
+      });
+      ctx.hostEl.addEventListener('dragleave', (e) => {
+        const related = e.relatedTarget as Node | null;
+        if (!ctx.hostEl.contains(related)) {
+          clearDrop();
+          stopDragScroll();
+        }
+      });
+      ctx.hostEl.addEventListener('drop', (e) => handleDrop(e, true));
+    }
   }
 
   return {
@@ -1625,5 +1644,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     selectRow,
     isEditing: () => editing,
     runMenuAction,
+    destroy() {
+      gone.abort();
+      menuEl.remove();
+      busyEl.remove();
+    },
   };
 }

@@ -287,6 +287,9 @@ import {
   type ViewState,
 } from './viewState.ts';
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
+import { appToolbarHtml } from './appToolbarHtml.ts';
+import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
+import { createHostFileList, type AppFileBrowser } from './hostFileList.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
 import { findSpecVisuals } from '../markdown/specVisuals.ts';
@@ -435,6 +438,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let workspaceName = '';
   let knownFolders: string[] = [];
   let workspaceTree: FileTreeNode[] = [];
+  /** Made with the address bar. Trees and change marks can arrive before that. */
+  let folderBrowser: FolderBrowser | null = null;
   const lazyDirCache = new Map<string, FileTreeNode[]>();
   let searchWithinPath = '';
   const headingCache = new LruCache<string, SearchHeading[]>(50);
@@ -573,35 +578,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   container.innerHTML = `
     <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}" data-font-size="medium">
-      <div class="sb-toolbar">
-        <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" ${dockedPanel ? 'aria-pressed="false" aria-label="Toggle side panel" title="Toggle side panel (Ctrl+B)"' : 'aria-label="Files" title="Files (Ctrl+B)"'}${hostFileList ? ' hidden' : ''}>${iconSvg(dockedPanel ? 'panel-left' : 'files', 16)}</button>
-        <div class="sb-nav-group" role="group" aria-label="File navigation history">
-          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
-          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
-        </div>
-        <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
-          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
-          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-redo-btn" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconSvg('redo', 16)}</button>
-        </div>
-        <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
-        <div class="sb-addr-slot" id="sb-addr-slot"></div>
-        <button class="sb-btn sb-btn-icon sb-open-tabs-trigger" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}<span class="sb-open-tabs-count" aria-hidden="true" hidden></span></button>
-        <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
-        <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
-        <span class="sb-spacer"></span>
-        <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
-        <div class="sb-toolbar-edit-cluster" id="sb-toolbar-edit-cluster">
-          <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled hidden>Discard</button>
-          <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span><span>Save</span></button>
-        </div>
-        <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
-        <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
-          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite to AI: collect notes to paste into the AI chat (Ctrl+Shift+Q)" hidden>${iconSvg('cite', 16)}<span>Cite to AI</span></button>
-        </div>
-        <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
-        <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="File info and comments panel" title="Show/hide file info and comments" hidden>${iconSvg('panel-right', 16)}</button>
-      </div>
+      ${appToolbarHtml(dockedPanel, hostFileList)}
       <div class="sb-toast-stack" id="sb-toast-stack">
         <span class="sb-file-activity sb-toast-pill" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
         ${
@@ -842,6 +819,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     verifiedLocalLinkExists.clear();
     markBrokenLinks();
     refreshBookmarksUi();
+    folderBrowser?.refresh(true);
     // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
     const gone =
       Boolean(session.activePath) &&
@@ -1301,16 +1279,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return dismiss;
   }
 
+  /** A file picked in the file list or in the columns. */
+  function openFromList(path: string, headingSlug: string | null, opts?: { compareHead?: boolean }) {
+    if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
+    // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
+    if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
+    else if (opts?.compareHead && isMarkdownFile(path)) void openFileWithCompareHead(path, headingSlug);
+    else void loadFile(path, headingSlug);
+  }
+
   /** Open the full-screen Search page limited to a folder. */
   function searchInFolder(relPath: string) {
     openSearchView({ query: '', withinPath: relPath });
   }
 
-  function revealFolderPath(relPath: string) {
+  /** `onlyIfVisible`: the sidebar follows, but stays closed when it is closed. */
+  function revealFolderPath(relPath: string, onlyIfVisible?: boolean) {
     if (adapter.capabilities.sidebarFileBrowser && adapter.revealFolder) {
-      void adapter.revealFolder(relPath);
+      void adapter.revealFolder(relPath, onlyIfVisible ? { onlyIfVisible } : undefined);
       return;
     }
+    const isShown = drawerEl.classList.contains('open') && (!dockedPanel || drawerPinned);
+    if (onlyIfVisible && !isShown) return;
     const doReveal = () => {
       fileBrowser.revealFolder(relPath);
     };
@@ -1439,7 +1429,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return {
       context: () => ({ knownPaths: session.knownPaths, folders: new Set(knownFolders), activePath: session.activePath, workspaceRoot }),
       openFile: (path, headingSlug) => void loadFile(path, headingSlug),
-      openFolder: revealFolderPath,
+      openFolder: (path) => folderBrowser?.open(path),
       scrollToHeading: scrollToHeadingSlug,
       fileExists: adapter.getFileInfo ? (path) => adapter.getFileInfo!(path).then(() => true, () => false) : undefined,
       folderExists: adapter.listDir ? (path) => adapter.listDir!(path).then((nodes) => nodes.length > 0, () => false) : undefined,
@@ -1607,7 +1597,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
     onOpenPath: paste.open,
     cleanQuery: paste.query,
-    onOpenFolder: revealFolderPath,
+    onOpenFolder: (path) => folderBrowser?.open(path),
+    onPathMenu: (path, _isDir, event, opener) => folderBrowser?.pathMenu(path, event, opener),
     onFullSearch: (query, withinPath) => {
       if (query.trim()) recordRecentSearchQuery(query);
       openSearchView({ query, withinPath });
@@ -1624,6 +1615,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         },
   });
   addrSlotEl.appendChild(addressBar.el);
+
+  folderBrowser = createFolderBrowser(session, {
+    adapter,
+    rootEl,
+    toolbarEl,
+    addressEl: addressBar.el,
+    tree: () => workspaceTree,
+    lazyDirs: lazyDirCache,
+    loadDir: loadSearchFolderChildren,
+    rows: () => fileBrowser.rows,
+    reload: () => fileBrowser.reload(),
+    openFile: openFromList,
+    scrollToHeading: scrollToHeadingSlug,
+    bookmark: addBookmarkFromTree,
+    searchInFolder,
+    say: flashStatus,
+    workspaceRoot: () => workspaceRoot,
+    canReveal: !dockedPanel,
+    followInSidebar: (dir) => revealFolderPath(dir, true),
+  });
 
   async function confirmDeleteBookmarkFolder(
     folder: BookmarkFolder,
@@ -1655,8 +1666,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return nodes;
   };
 
-  type AppFileBrowser = Omit<FileBrowserController, 'el' | 'headerActionsEl' | 'searchEl' | 'runMenuAction'>;
-
   // The file browser is the shared component (also the VS Code sidebar view).
   // When the host renders its own sidebar file list, skip mounting the hidden DOM tree,
   // outline/bookmarks panes, ResizeObserver, and heading cache; keep only lightweight
@@ -1664,95 +1673,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerSearchEl: HTMLInputElement | null = null;
   let fileBrowser: AppFileBrowser;
   if (hostFileList) {
-    const activity = createFileActivityTracker();
-    const activityTimers = new Map<string, ReturnType<typeof setTimeout>>();
-    let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleTreeRefresh = () => {
-      treeStale = true;
-      if (isPageHidden()) return;
-      if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
-      treeRefreshTimer = setTimeout(() => {
-        treeRefreshTimer = null;
-        if (isPageHidden()) return;
-        void refreshWorkspaceTree().catch(() => {});
-      }, 300);
-    };
-    const scheduleActivityClear = (path: string, delayMs: number) => {
-      clearTimeout(activityTimers.get(path));
-      activityTimers.set(
-        path,
-        setTimeout(() => {
-          activityTimers.delete(path);
-          updateFileActivityUi();
-        }, delayMs)
-      );
-    };
-    const noop = () => {};
-    // The host's sidebar has its own copy. This one is for the marks on the board.
-    let gitChanges = new Map<string, GitWorkingChange>();
-    let gitSetup: GitSetupState | null = null;
-    const applyGitChanges = (changes: readonly GitWorkingChange[]) => {
-      gitChanges = new Map(changes.map((c) => [c.path, c]));
-      updateFileActivityUi();
-    };
-    let gitAsked = false;
-    const askGit = () => {
-      if (gitAsked) return;
-      gitAsked = true;
-      adapter.git?.onStatusChanged?.(applyGitChanges);
-      void adapter.git?.getSetupState?.().then((state) => {
-        gitSetup = state;
-        updateFileActivityUi();
-      }).catch(noop);
-      void adapter.git?.getStatus?.().then(applyGitChanges).catch(noop);
-    };
-    fileBrowser = {
-      async reload() {
-        if (isPageHidden()) {
-          treeStale = true;
-          return;
-        }
-        await refreshWorkspaceTree().catch(() => {});
-      },
-      render: noop,
-      setActivePath(path) {
-        if (path) activity.markSeen(path);
-        updateFileActivityUi();
-      },
-      setBookmarksData: noop,
-      setBookmarksState: noop,
-      revealFolder: noop,
-      setExpandedDirs: () => false,
-      recordActivity(path, kind = 'changed', ageMs = 0) {
-        activity.record(path, session.activePath, kind, Date.now() - ageMs);
-        updateFileActivityUi();
-        if (kind === 'created' || kind === 'deleted') scheduleTreeRefresh();
-        if (ageMs < UPDATING_WINDOW_MS) {
-          scheduleActivityClear(path, UPDATING_WINDOW_MS + 50 - ageMs);
-        }
-      },
-      recordActivityBatch(events) {
-        const now = Date.now();
-        let treeMutated = false;
-        for (const ev of events) {
-          activity.record(ev.path, session.activePath, ev.kind, now);
-          scheduleActivityClear(ev.path, UPDATING_WINDOW_MS + 50);
-          if (ev.kind === 'created' || ev.kind === 'deleted') treeMutated = true;
-        }
-        if (treeMutated) scheduleTreeRefresh();
-        if (events.length > 0) updateFileActivityUi();
-      },
-      isUpdating: (path) => activity.isUpdating(path),
-      changeOf(path) {
-        askGit(); // Only the board and Home ask, so other pages do not run Git.
-        return fileChangeState(activity.stateOf(path), gitChanges.get(path), isInGitRepo(parentDir(path), gitSetup));
-      },
-      markSeen(path) {
-        activity.markSeen(path);
-        updateFileActivityUi();
-      },
-      setReviewState: noop,
-    };
+    fileBrowser = createHostFileList(session, {
+      adapter,
+      refreshTree: refreshWorkspaceTree,
+      isPageHidden: () => isPageHidden(),
+      markTreeStale: () => (treeStale = true),
+      updateUi: () => updateFileActivityUi(),
+    });
   } else {
     // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
     const mountedBrowser = createFileBrowser(document, {
@@ -1760,13 +1687,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       searchFolder: searchInFolder,
       listTree: refreshWorkspaceTree,
       listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
-      open: (path, headingSlug, opts) => {
-        if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
-        // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
-        if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
-        else if (opts?.compareHead && isMarkdownFile(path)) void openFileWithCompareHead(path, headingSlug);
-        else void loadFile(path, headingSlug);
-      },
+      open: openFromList,
       openInNewTab: adapter.openInNewTab
         ? (path, headingSlug) => void adapter.openInNewTab!(path, headingSlug, session.activePath)
         : undefined,
@@ -2065,6 +1986,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateFileActivityUi() {
     fileActivityEl.hidden = !session.activePath || !fileBrowser.isUpdating(session.activePath);
     board.updateChangeMarks();
+    folderBrowser?.refresh(false);
     if (board.model()) activeHomePage?.update(buildHomePageData());
   }
 

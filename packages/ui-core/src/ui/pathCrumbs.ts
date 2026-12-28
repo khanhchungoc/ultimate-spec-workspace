@@ -24,7 +24,10 @@ export interface PathCrumbs {
   destroy(): void;
 }
 
-export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: string) => void): PathCrumbs {
+/** A right-click, or the menu key, on a folder or on the file name. */
+export type PathMenuHandler = (relPath: string, isDir: boolean, event: MouseEvent, opener: HTMLElement) => void;
+
+export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: string) => void, onMenu?: PathMenuHandler): PathCrumbs {
   const doc = field.ownerDocument;
   const layer = field.querySelector<HTMLElement>('.sb-addr-crumbs');
   let segments: string[] = [];
@@ -93,7 +96,8 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
         .slice(hidden, -1)
         .map((name, i) => `<button type="button" class="sb-crumb" data-crumb="${hidden + i}" title="${escapeHtml(name)}">${escapeHtml(name)}</button>${SEPARATOR}`)
         .join('') +
-      `<span class="sb-crumb-file">${escapeHtml(segments[segments.length - 1])}</span>`;
+      // Focusable for the menu key: the name itself lets the pointer through to the input.
+      `<span class="sb-crumb-file" tabindex="0">${escapeHtml(segments[segments.length - 1])}</span>`;
   }
 
   function fitHint(): void {
@@ -119,6 +123,33 @@ export function createPathCrumbs(field: HTMLElement, onOpenFolder: (relPath: str
     row.classList.remove('is-measuring');
     fitHint();
   }
+
+  /** The path item of a right-click. The file name is found by position, as the input gets the event. */
+  function itemAt(e: MouseEvent): HTMLElement | null {
+    const target = e.target as HTMLElement;
+    const item = target.closest<HTMLElement>('.sb-crumb[data-crumb], .sb-crumb-file');
+    if (item) return item;
+    const input = field.querySelector('input');
+    const file = row?.querySelector<HTMLElement>('.sb-crumb-file');
+    if (!file || layer?.hidden || doc.activeElement === input) return null;
+    const box = file.getBoundingClientRect();
+    return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom ? file : null;
+  }
+
+  // A right press on the file name must not focus the input: the menu is of the path, not of the text.
+  field.addEventListener?.('mousedown', (e) => {
+    if (onMenu && e.button === 2 && itemAt(e)) e.preventDefault();
+  });
+  field.addEventListener?.('contextmenu', (e) => {
+    const item = onMenu ? itemAt(e) : null;
+    if (!item) return;
+    e.preventDefault();
+    const depth = item.dataset.crumb;
+    onMenu!(segments.slice(0, depth === undefined ? segments.length : Number(depth) + 1).join('/'), depth !== undefined, e, item);
+  });
+  row?.addEventListener?.('keydown', (e) => {
+    if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('sb-crumb-file')) field.querySelector('input')?.focus();
+  });
 
   // A press on a folder must not focus the bar, which would switch to text.
   layer?.addEventListener('mousedown', (e) => e.preventDefault());

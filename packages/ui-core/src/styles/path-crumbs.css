@@ -84,9 +84,9 @@
   flex-shrink: 0;
 }
 
-/* Always free at the end, so there is room to press for text mode, and for the buttons on hover. */
+/* Always free at the end: the room of the copy and bookmark buttons, and a little to press for text mode. */
 .sb-crumb-space {
-  flex: 1 0 clamp(72px, 25%, 120px);
+  flex: 1 0 72px;
   min-width: 0;
   overflow: hidden;
 }
@@ -122,4 +122,11 @@
 
 .sb-crumb-menu .sb-menu-item.sb-crumb-stair > svg {
   color: var(--sb-ft-folder);
+}
+
+/* The file name takes the focus for the menu key, and lets the pointer through to the input. */
+.sb-crumb-file:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
 }

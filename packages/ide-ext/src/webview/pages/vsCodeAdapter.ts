@@ -259,7 +259,7 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
       signal.addEventListener('abort', onAbort, { once: true });
       return result.finally(() => signal.removeEventListener('abort', onAbort));
     },
-    revealFolder: (relativePath) => call('revealFolder', { relativePath }),
+    revealFolder: (relativePath, options) => call('revealFolder', { relativePath, onlyIfVisible: options?.onlyIfVisible }),
     onSettingsChanged: settingsChanged.on,
     onAccessHistoryChanged: accessHistoryChanged.on,
     onSearchInFolder: (cb) => {

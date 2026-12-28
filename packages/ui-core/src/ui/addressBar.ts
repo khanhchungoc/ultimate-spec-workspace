@@ -28,7 +28,7 @@ import {
   type SuggestRow,
 } from './searchShared.ts';
 import { looksLikePath, parsePasted } from '../pastedPath.ts';
-import { createPathCrumbs } from './pathCrumbs.ts';
+import { createPathCrumbs, type PathMenuHandler } from './pathCrumbs.ts';
 
 export { looksLikePath, renderRecentSearchesHtml, renderWithinBannerHtml };
 export type { FolderBrowseOptions, SearchStatus, SuggestRow };
@@ -54,6 +54,7 @@ export interface AddressBarHost {
   cleanQuery?(query: string): string;
   /** A folder item of the path was pressed. */
   onOpenFolder?(relPath: string): void;
+  onPathMenu?: PathMenuHandler;
   onFullSearch?(query: string, withinPath?: string): void;
   onToggleBookmark(): void;
   onCopyPath?(path: string): void;
@@ -341,13 +342,18 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;
   const fieldEl = el.querySelector('.sb-addr-field') as HTMLElement;
   const inputEl = el.querySelector('.sb-addr-input') as HTMLInputElement;
+  /** The path at rest, read from its start: typing can leave the input scrolled sideways. */
+  function showPath(input: HTMLInputElement): void {
+    input.value = currentPath;
+    input.scrollLeft = 0;
+  }
   const shortcutEl = el.querySelector('.sb-addr-shortcut') as HTMLElement | null;
   const copyBtn = el.querySelector('.sb-addr-copy') as HTMLButtonElement | null;
   const clearBtn = el.querySelector('.sb-addr-clear') as HTMLButtonElement;
   const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
 
-  const crumbs = createPathCrumbs(fieldEl, (relPath) => host.onOpenFolder?.(relPath));
+  const crumbs = createPathCrumbs(fieldEl, (relPath) => host.onOpenFolder?.(relPath), host.onPathMenu);
   // The search icon and the gaps are the field itself: a press there also switches to text.
   fieldEl.addEventListener('mousedown', (e) => {
     if (e.target !== fieldEl) return;
@@ -617,7 +623,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     activeInput.removeAttribute('aria-activedescendant');
     dropdownEl.hidden = true;
     activate(inputEl, fieldEl);
-    inputEl.value = currentPath;
+    showPath(inputEl);
     syncClearBtn();
     syncCopyBtn();
     syncShortcut();
@@ -701,7 +707,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         return;
       }
       close();
-      if (input === inputEl) input.value = currentPath;
+      if (input === inputEl) showPath(input);
       input.blur();
       return;
     }
@@ -777,7 +783,9 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   });
   inputEl.addEventListener('blur', () => {
     selectOnMouseUp = false;
-    if (!isOpen) inputEl.value = currentPath;
+    if (!isOpen) showPath(inputEl);
+    // The selection keeps the input scrolled until the browser has finished the blur.
+    queueMicrotask(() => (inputEl.scrollLeft = 0));
   });
   inputEl.addEventListener('click', () => {
     if (!isOpen) onFocus(inputEl, fieldEl);
@@ -965,7 +973,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     if (target && !inside) {
       const wasBar = activeInput === inputEl;
       close();
-      if (wasBar) inputEl.value = currentPath;
+      if (wasBar) showPath(inputEl);
     }
   }
 
@@ -975,7 +983,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     e.stopPropagation?.();
     const prev = activeInput;
     close();
-    if (prev === inputEl) inputEl.value = currentPath;
+    if (prev === inputEl) showPath(inputEl);
     prev.blur();
   }
 
@@ -992,7 +1000,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     if (!isOpen) return;
     const wasBar = activeInput === inputEl;
     close();
-    if (wasBar) inputEl.value = currentPath;
+    if (wasBar) showPath(inputEl);
   }
 
   const win = doc.defaultView;
@@ -1018,9 +1026,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       currentFullPath = fullPath ?? path;
       inputEl.title = currentFullPath;
       crumbs.setPath(path);
-      if (!isOpen) {
-        inputEl.value = path;
-      }
+      if (!isOpen) showPath(inputEl);
       syncClearBtn();
       syncCopyBtn();
       syncShortcut();

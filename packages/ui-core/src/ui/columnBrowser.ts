@@ -1,0 +1,582 @@
+/**
+ * Folders as columns (Finder style). It knows nothing about where it is shown: the dropdown under
+ * the address bar uses it now, and a pinned pane or a page can mount the same element.
+ */
+import type { FileTreeNode } from '../adapter.ts';
+import { escapeHtml } from '../markdown/escapeHtml.ts';
+import type { SearchHeading } from '../search.ts';
+import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex } from './columnModel.ts';
+import { columnHtml, emptyHtml, errorHtml, columnFileRowHtml, headingRowHtml, hiddenToggleHtml, loadingHtml } from './columnRows.ts';
+import { handleCopyLinkClick } from './copyLinkButton.ts';
+import { wantsNewTab } from './contextMenu.ts';
+import type { FileRowRules } from './fileBrowser.ts';
+import { attachFileManagement, baseName, parentDir, type FileManageContext } from './fileManage.ts';
+import { iconSvg } from './icons.ts';
+import { jumpBehavior } from './motion.ts';
+
+/** The parts of file management that the owner of the columns decides. */
+export type ColumnFileActions = Pick<
+  FileManageContext,
+  'fileOp' | 'reload' | 'onBookmark' | 'onSearchFolder' | 'onRemoveWorkspaceFolder' | 'canReveal' | 'showNotice' | 'getWorkspaceRoot'
+>;
+
+export interface ColumnBrowserHost {
+  rootName(): string;
+  /** The folder's content when it is known, else undefined: then `loadFolder` reads it. */
+  folder(dir: string): FileTreeNode[] | undefined;
+  loadFolder(dir: string): Promise<FileTreeNode[]>;
+  rows: FileRowRules;
+  activePath(): string;
+  open(path: string, headingSlug: string | null): void;
+  openInNewTab?(path: string): void;
+  headings(path: string): Promise<SearchHeading[]>;
+  /** Undefined: the list is read only. */
+  files?: ColumnFileActions;
+  /** The close button and Escape. Without it there is no close button. */
+  close?(): void;
+}
+
+export interface ColumnBrowser {
+  el: HTMLElement;
+  /** Show the columns down to this folder, with the folder selected. */
+  show(dir: string): void;
+  /** Draw again with the same place, selection, scroll and widths. `reread`: the files changed. */
+  refresh(reread: boolean): void;
+  focus(): void;
+  destroy(): void;
+}
+
+const WIDTH = 230;
+const MIN_WIDTH = 120;
+const MAX_WIDTH = 640;
+const NARROW = 480;
+const LOAD_DELAY_MS = 200;
+/** Longer than a smooth scroll to the newest column. */
+const REVEAL_MS = 500;
+const HEADINGS_KEY = '#headings';
+
+type Listing = FileTreeNode[] | 'loading' | 'error';
+
+export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): ColumnBrowser {
+  const el = doc.createElement('div');
+  el.className = 'sb-colb';
+  el.innerHTML =
+    `<div class="sb-colb-panel"><div class="sb-colb-head"><span class="sb-colb-title sb-truncate"></span>` +
+    (host.close ? `<button type="button" class="sb-icon-btn is-sm sb-colb-close" aria-label="Close" title="Close (Esc)">${iconSvg('close', 14)}</button>` : '') +
+    `</div><button type="button" class="sb-colb-back" hidden></button><div class="sb-colb-cols"></div></div>`;
+  const cols = el.querySelector<HTMLElement>('.sb-colb-cols')!;
+  const title = el.querySelector<HTMLElement>('.sb-colb-title')!;
+  const back = el.querySelector<HTMLButtonElement>('.sb-colb-back')!;
+
+  let dir = '';
+  let cursor = '';
+  let headingsOf = '';
+  let headings: SearchHeading[] | 'loading' | 'error' = 'loading';
+  let narrow = false;
+  let hasFocus = false;
+  let revealUntil = 0;
+  let typed = '';
+  let typedTimer: ReturnType<typeof setTimeout> | null = null;
+  let previewTimer: ReturnType<typeof setTimeout> | null = null;
+  const widths = new Map<string, number>();
+  const read = new Map<string, FileTreeNode[] | 'error'>();
+  const stale = new Set<string>();
+  const loading = new Set<string>();
+  const shownHidden = new Set<string>();
+  const selection = new Set<string>();
+
+  // ---- data -------------------------------------------------------------------
+
+  function load(folder: string): void {
+    if (loading.has(folder)) return;
+    loading.add(folder);
+    void host
+      .loadFolder(folder)
+      .then((nodes) => read.set(folder, nodes), () => read.set(folder, 'error'))
+      .finally(() => {
+        loading.delete(folder);
+        stale.delete(folder);
+        render();
+      });
+  }
+
+  /** What is known about a folder. An old answer stays on screen while a new one is read. */
+  function peek(folder: string): Listing {
+    return host.folder(folder) ?? read.get(folder) ?? 'loading';
+  }
+
+  function listing(folder: string): Listing {
+    const known = host.folder(folder);
+    if (known) return known;
+    if (!read.has(folder) || stale.has(folder)) load(folder);
+    return read.get(folder) ?? 'loading';
+  }
+
+  function nodeAt(path: string): FileTreeNode | undefined {
+    const list = peek(parentDir(path));
+    return Array.isArray(list) ? list.find((n) => n.path === path) : undefined;
+  }
+
+  /** False only when the folder above is known and does not have it. */
+  const exists = (path: string): boolean => !Array.isArray(peek(parentDir(path))) || Boolean(nodeAt(path));
+
+  async function loadHeadings(path: string): Promise<void> {
+    const result = await host.headings(path).catch((): 'error' => 'error');
+    if (headingsOf !== path) return;
+    headings = result;
+    render();
+  }
+
+  // ---- drawing ----------------------------------------------------------------
+
+  const rowsIn = (column: Element): HTMLElement[] => Array.from(column.querySelectorAll<HTMLElement>('.sb-colb-row'));
+  const columns = (): HTMLElement[] => Array.from(cols.querySelectorAll<HTMLElement>('.sb-colb-col'));
+  const rowOfPath = (path: string): HTMLElement | undefined =>
+    rowsIn(cols).find((r) => (r.dataset.openPath ?? r.dataset.toggleDir) === path);
+
+  function fileColumn(folder: string): string {
+    const list = listing(folder);
+    const label = folder ? baseName(folder) : host.rootName();
+    let body = loadingHtml;
+    if (list === 'error') body = errorHtml(folder);
+    else if (Array.isArray(list)) {
+      const active = host.activePath();
+      const row = (n: FileTreeNode): string =>
+        columnFileRowHtml(n, {
+          cursor: n.path === cursor,
+          onPath: n.kind === 'dir' && (dir === n.path || dir.startsWith(`${n.path}/`)),
+          open: n.path === active,
+          headings: n.path === headingsOf,
+          marker: host.rows.marker(n.path, n.kind === 'dir'),
+          copy: true,
+        });
+      const visible = list.filter((n) => !host.rows.isHidden(n));
+      const hidden = list.filter((n) => host.rows.isHidden(n));
+      body = visible.map(row).join('');
+      if (hidden.length) body += hiddenToggleHtml(folder, shownHidden.has(folder)) + (shownHidden.has(folder) ? hidden.map(row).join('') : '');
+      if (!body) body = emptyHtml('This folder is empty');
+    }
+    return columnHtml(folder, folder, label, widths.get(folder) ?? WIDTH, body);
+  }
+
+  function headingColumn(): string {
+    let body = loadingHtml;
+    if (headings === 'error') body = emptyHtml('Could not read this file.');
+    else if (Array.isArray(headings)) {
+      const top = Math.min(...headings.map((h) => h.depth));
+      body = headings.map((h, i) => headingRowHtml(h, top, i === 0, true)).join('') || emptyHtml('No headings');
+    }
+    return columnHtml(HEADINGS_KEY, null, `Headings of ${baseName(headingsOf)}`, widths.get(HEADINGS_KEY) ?? WIDTH, body);
+  }
+
+  function renderBack(): void {
+    const shown = headingsOf ? dir : dir ? parentDir(dir) : null;
+    back.hidden = !narrow || shown === null;
+    if (back.hidden) return;
+    back.innerHTML = `${iconSvg('arrow-left', 14)}<span class="sb-truncate">${escapeHtml(shown ? baseName(shown) : host.rootName())}</span>`;
+    back.setAttribute('aria-label', `Back to ${shown ? baseName(shown) : host.rootName()}`);
+  }
+
+  function render(): void {
+    if (manage?.isEditing()) return;
+    dir = nearestExisting(dir, exists);
+    if (cursor && !exists(cursor)) cursor = dir;
+    if (headingsOf && headingsOf !== cursor) headingsOf = '';
+
+    const focused = doc.activeElement as HTMLElement | null;
+    const lost = hasFocus && (!focused || focused === doc.body);
+    const refocus = lost || Boolean(focused && cols.contains(focused));
+    const slug = focused?.dataset?.colbSlug;
+    const scrollLeft = cols.scrollLeft;
+    const scrolls = new Map(columns().map((c) => [c.parentElement!.dataset.colbKey, c.scrollTop]));
+
+    narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
+    el.classList.toggle('is-narrow', narrow);
+    const dirs = columnDirs(dir);
+    const shown = narrow ? (headingsOf ? [] : dirs.slice(-1)) : dirs;
+    cols.innerHTML = shown.map(fileColumn).join('') + (headingsOf ? headingColumn() : '');
+    title.textContent = dir ? baseName(dir) : host.rootName();
+    title.title = dir || host.rootName();
+    renderBack();
+    selection.clear();
+    if (cursor) selection.add(cursor);
+    ensureTabStop();
+    fitNames(cols);
+    for (const c of columns()) c.scrollTop = scrolls.get(c.parentElement!.dataset.colbKey) ?? 0;
+    cols.scrollLeft = scrollLeft;
+    if (refocus) (slug ? cols.querySelector<HTMLElement>(`[data-colb-slug="${CSS.escape(slug)}"]`) : null)?.focus({ preventScroll: true }) ?? focusCursor();
+    // Drawing again stopped the scroll to a new column.
+    if (Date.now() < revealUntil) reveal();
+  }
+
+  /** Each column needs one row that Tab can reach, also when the selection is elsewhere. */
+  function ensureTabStop(): void {
+    if (cols.querySelector('.sb-colb-row[tabindex="0"]:not(.sb-colb-heading)')) return;
+    const last = columns().filter((c) => c.dataset.dirChildren !== undefined).pop();
+    const first = last?.querySelector<HTMLElement>('.sb-colb-row');
+    if (first) first.tabIndex = 0;
+  }
+
+  function focusCursor(): void {
+    const row = (cursor ? rowOfPath(cursor) : undefined) ?? cols.querySelector<HTMLElement>('.sb-colb-row[tabindex="0"]') ?? columns().pop();
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  /** The newest column is the one to see. Call it last: any other scroll of the columns stops it. */
+  function reveal(): void {
+    for (const c of columns()) {
+      const row = c.querySelector('.is-selected, .is-on-path')?.getBoundingClientRect();
+      const box = c.getBoundingClientRect();
+      if (row && (row.top < box.top || row.bottom > box.bottom)) c.scrollTop += row.top - box.top - (box.height - row.height) / 2;
+    }
+    revealUntil = Date.now() + REVEAL_MS;
+    cols.scrollTo?.({ left: cols.scrollWidth, behavior: jumpBehavior(cols) });
+  }
+
+  // ---- names ------------------------------------------------------------------
+
+  const canvas = doc.createElement('canvas');
+  function measurer(label: HTMLElement): (text: string) => number {
+    const context = canvas.getContext?.('2d');
+    if (!context) return () => 0;
+    const style = doc.defaultView!.getComputedStyle(label);
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return (text) => context.measureText(text).width;
+  }
+
+  function fitNames(scope: Element): void {
+    const labels = Array.from(scope.querySelectorAll<HTMLElement>('[data-colb-name]'));
+    // Read all widths before the first write.
+    const room = labels.map((l) => l.clientWidth);
+    labels.forEach((label, i) => {
+      const name = label.dataset.colbName!;
+      const text = cutMiddle(name, room[i], measurer(label));
+      if (label.textContent !== text) label.textContent = text;
+    });
+  }
+
+  function setWidth(wrap: HTMLElement, width: number): void {
+    const next = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
+    widths.set(wrap.dataset.colbKey!, next);
+    wrap.style.setProperty('--sb-colb-width', `${next}px`);
+    fitNames(wrap);
+  }
+
+  function fitColumn(wrap: HTMLElement): void {
+    const rows = Array.from(wrap.querySelectorAll<HTMLElement>('[data-colb-name]'));
+    if (!rows.length) return;
+    // What a row needs besides its name, plus the name in full.
+    const need = rows.map((label) => wrap.offsetWidth - label.clientWidth + measurer(label)(label.dataset.colbName!));
+    setWidth(wrap, Math.ceil(Math.max(...need)) + 2);
+    // Keep the edge in reach.
+    wrap.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  // ---- moving around ------------------------------------------------------------
+
+  function enter(folder: string, focusChild = false): void {
+    dir = folder;
+    cursor = folder;
+    headingsOf = '';
+    render();
+    const list = peek(folder);
+    if ((focusChild || narrow) && Array.isArray(list)) {
+      const first = list.find((n) => !host.rows.isHidden(n));
+      // In the one-column view a folder must not open by being selected.
+      if (first) select(first.path);
+    }
+    focusCursor();
+    reveal();
+  }
+
+  /** Selects a row. A folder shows its content in the next column, except in the one-column view. */
+  function select(path: string, preview = true): void {
+    if (previewTimer) clearTimeout(previewTimer);
+    const node = nodeAt(path);
+    const folder = node?.kind === 'dir';
+    cursor = path;
+    headingsOf = '';
+    const next = folder && preview && !narrow ? path : parentDir(path);
+    const wait = folder && preview && !narrow && !Array.isArray(peek(path));
+    dir = wait ? parentDir(path) : next;
+    render();
+    focusCursor();
+    if (!wait) return;
+    previewTimer = setTimeout(() => {
+      if (cursor !== path) return;
+      dir = path;
+      render();
+      reveal();
+    }, LOAD_DELAY_MS);
+  }
+
+  function showHeadings(path: string): void {
+    cursor = path;
+    dir = parentDir(path);
+    headingsOf = path;
+    headings = 'loading';
+    render();
+    focusCursor();
+    reveal();
+    void loadHeadings(path).then(() => {
+      if (headingsOf !== path) return;
+      cols.querySelector<HTMLElement>('.sb-colb-heading')?.focus({ preventScroll: true });
+      reveal();
+    });
+  }
+
+  function goBack(): void {
+    if (headingsOf) {
+      headingsOf = '';
+      render();
+    } else if (dir) {
+      cursor = dir;
+      dir = parentDir(dir);
+      render();
+    }
+    focusCursor();
+  }
+
+  function activate(row: HTMLElement, newTab: boolean): void {
+    const { openPath, toggleDir, colbSlug, colbHidden } = row.dataset;
+    if (colbHidden !== undefined) {
+      if (!shownHidden.delete(colbHidden)) shownHidden.add(colbHidden);
+      render();
+    } else if (colbSlug !== undefined) host.open(headingsOf, colbSlug);
+    else if (toggleDir !== undefined) enter(toggleDir);
+    else if (openPath !== undefined) {
+      if (newTab && host.openInNewTab) host.openInNewTab(openPath);
+      else host.open(openPath, null);
+    }
+  }
+
+  // ---- events -------------------------------------------------------------------
+
+  cols.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    if (handleCopyLinkClick(e, doc, host.files?.fileOp)) return;
+    if (target.closest('input')) return;
+    const headingsButton = target.closest<HTMLElement>('[data-colb-headings]');
+    const retry = target.closest<HTMLElement>('[data-colb-retry]');
+    if (retry) {
+      read.delete(retry.dataset.colbRetry!);
+      render();
+      return;
+    }
+    if (headingsButton) return showHeadings(headingsButton.dataset.colbHeadings!);
+    const row = target.closest<HTMLElement>('.sb-colb-row');
+    if (row) activate(row, wantsNewTab(e));
+  });
+  cols.addEventListener('auxclick', (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-row[data-open-path]');
+    if (e.button !== 1 || !row) return;
+    e.preventDefault();
+    activate(row, true);
+  });
+  cols.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+  back.addEventListener('click', goBack);
+  el.querySelector('.sb-colb-close')?.addEventListener('click', () => host.close?.());
+  el.addEventListener('focusin', () => (hasFocus = true));
+  el.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && !el.contains(next)) hasFocus = false;
+  });
+  // Nothing is moved or imported by dragging here.
+  for (const type of ['dragstart', 'dragenter', 'dragover', 'drop']) {
+    el.addEventListener(type, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+
+  cols.addEventListener('pointerdown', (e) => {
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
+    if (!handle || e.button !== 0) return;
+    e.preventDefault();
+    const wrap = handle.parentElement!;
+    const start = e.clientX - wrap.getBoundingClientRect().width;
+    const move = (ev: PointerEvent): void => setWidth(wrap, ev.clientX - start);
+    const stop = (): void => {
+      doc.removeEventListener('pointermove', move);
+      doc.removeEventListener('pointerup', stop);
+      doc.removeEventListener('pointercancel', stop);
+    };
+    doc.addEventListener('pointermove', move);
+    doc.addEventListener('pointerup', stop);
+    doc.addEventListener('pointercancel', stop);
+  });
+  cols.addEventListener('dblclick', (e) => {
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('.sb-colb-resize');
+    if (handle) fitColumn(handle.parentElement!);
+  });
+
+  function moveInColumn(row: HTMLElement, key: string): void {
+    const column = row.closest('.sb-colb-col')!;
+    const rows = rowsIn(column);
+    const at = rows.indexOf(row);
+    let next = -1;
+    if (key === 'ArrowDown') next = Math.min(rows.length - 1, at + 1);
+    else if (key === 'ArrowUp') next = Math.max(0, at - 1);
+    else if (key === 'Home') next = 0;
+    else if (key === 'End') next = rows.length - 1;
+    else {
+      typed += key;
+      if (typedTimer) clearTimeout(typedTimer);
+      typedTimer = setTimeout(() => (typed = ''), 700);
+      next = typeAheadIndex(rows.map((r) => r.querySelector<HTMLElement>('[data-colb-name]')?.dataset.colbName ?? ''), typed, at);
+    }
+    const target = rows[next];
+    if (!target || target === row) return;
+    const path = target.dataset.openPath ?? target.dataset.toggleDir;
+    if (path !== undefined) return select(path);
+    row.tabIndex = -1;
+    target.tabIndex = 0;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function goRight(row: HTMLElement): void {
+    const { openPath, toggleDir } = row.dataset;
+    if (toggleDir !== undefined) enter(toggleDir, true);
+    else if (openPath !== undefined && row.querySelector('[data-colb-headings]')) showHeadings(openPath);
+  }
+
+  function goLeft(row: HTMLElement): void {
+    if (narrow || row.classList.contains('sb-colb-heading')) return goBack();
+    const column = row.closest<HTMLElement>('[data-dir-children]')?.dataset.dirChildren;
+    if (column) select(column);
+  }
+
+  /** True when the key was for the columns. */
+  function handleKey(e: KeyboardEvent): boolean {
+    const target = e.target as HTMLElement;
+    if (e.key === 'Escape' && host.close) {
+      host.close();
+      return true;
+    }
+    const row = target.closest?.<HTMLElement>('.sb-colb-row');
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (!row) return false;
+    if (e.key === 'ArrowRight') goRight(row);
+    else if (e.key === 'ArrowLeft') goLeft(row);
+    else if (e.key === 'Enter' || e.key === ' ') activate(row, false);
+    else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || (e.key.length === 1 && !e.shiftKey) || /^[A-Z]$/.test(e.key)) {
+      moveInColumn(row, e.key);
+    } else return row.classList.contains('sb-colb-heading') && ['F2', 'Delete'].includes(e.key);
+    return true;
+  }
+
+  // Added before file management, which would use Escape to clear the selection.
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || e.isComposing || manage?.isEditing() || !handleKey(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  cols.addEventListener('keydown', onKey);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !cols.contains(e.target as Node) && !(e.target as Element).closest('[role="menu"]')) onKey(e);
+  });
+
+  /** Where to go after the reload that follows a rename, a new file or a paste. */
+  let nextPlace: { dir: string; cursor: string; headingsOf: string } | null = null;
+
+  /** Drawing can happen before the new file list is there, so the place waits for the reload. */
+  async function fileOp(op: Parameters<ColumnFileActions['fileOp']>[0]) {
+    const before = { dir, cursor, headingsOf };
+    const result = await host.files!.fileOp(op);
+    const made = result.paths?.[0];
+    if (!made) return result;
+    if (op.op === 'rename') {
+      nextPlace = {
+        dir: movedPath(before.dir, op.path, made),
+        cursor: movedPath(before.cursor, op.path, made),
+        headingsOf: movedPath(before.headingsOf, op.path, made),
+      };
+    } else if (op.op === 'newFile' || op.op === 'paste' || op.op === 'duplicate') {
+      nextPlace = { dir: parentDir(made), cursor: made, headingsOf: '' };
+    }
+    return result;
+  }
+
+  const manage = host.files
+    ? attachFileManagement({
+        ...host.files,
+        doc,
+        hostEl: el,
+        treeEl: cols,
+        fileOp,
+        reload: async () => {
+          await host.files!.reload();
+          invalidate();
+          if (nextPlace) ({ dir, cursor, headingsOf } = nextPlace);
+          nextPlace = null;
+          render();
+          // A delete takes the focused row and its dialog away.
+          if (!doc.activeElement || doc.activeElement === doc.body) focusCursor();
+        },
+        selection,
+        activePath: host.activePath,
+        render,
+        isExpanded: (folder) => columnDirs(dir).includes(folder),
+        expandDir: (folder) => enter(folder),
+        open: (path) => host.open(path, null),
+        openInNewTab: host.openInNewTab,
+        isPathHidden: (path) => {
+          const node = nodeAt(path);
+          return Boolean(node && host.rows.isHidden(node));
+        },
+        onToggleHide: (path) => {
+          host.rows.toggleHidden(path);
+          render();
+        },
+        noDrag: true,
+        dirAt: (target) => (target as HTMLElement | null)?.closest<HTMLElement>('[data-dir-children]')?.dataset.dirChildren ?? dir,
+        menuBounds: () => ({ left: 0, top: 0, width: doc.defaultView!.innerWidth, height: doc.defaultView!.innerHeight }),
+      })
+    : null;
+
+  function invalidate(): void {
+    for (const folder of read.keys()) stale.add(folder);
+  }
+
+  let observer: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(() => {
+      const next = el.clientWidth > 0 && el.clientWidth < NARROW;
+      if (next !== narrow) render();
+      else if (!manage?.isEditing()) fitNames(cols);
+    });
+    observer.observe(el);
+  }
+
+  return {
+    el,
+    show(folder) {
+      narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
+      dir = folder;
+      cursor = folder;
+      headingsOf = '';
+      render();
+      focusCursor();
+      reveal();
+    },
+    refresh(reread) {
+      if (reread) {
+        invalidate();
+        if (headingsOf) void loadHeadings(headingsOf);
+      }
+      render();
+    },
+    focus: focusCursor,
+    destroy() {
+      if (previewTimer) clearTimeout(previewTimer);
+      if (typedTimer) clearTimeout(typedTimer);
+      observer?.disconnect();
+      manage?.destroy();
+      el.remove();
+    },
+  };
+}

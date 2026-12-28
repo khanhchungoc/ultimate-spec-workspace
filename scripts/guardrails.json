@@ -55,7 +55,7 @@
     "packages/ui-core/src/ui/crossBlockSelection.ts#extractBoundaryEdit": 175,
     "packages/ui-core/src/ui/fileBrowser.ts#createFileBrowser": 650,
     "packages/ui-core/src/ui/fileBrowser.ts#render": 225,
-    "packages/ui-core/src/ui/fileManage.ts#attachFileManagement": 225,
+    "packages/ui-core/src/ui/fileManage.ts#attachFileManagement": 200,
     "packages/ui-core/src/ui/tableEditor.ts#mountTableEditor": 300,
     "packages/ui-core/src/ui/tableEditor.ts#onEditorKeyDown": 225,
     "packages/web/src/webAdapter.ts#runOp": 175
