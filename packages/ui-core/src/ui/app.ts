@@ -63,6 +63,7 @@ import {
   type SuggestItem,
 } from '../search.ts';
 import { createAddressBar, formatNavbarPaths } from './addressBar.ts';
+import { createPasteOpener, type PasteHost } from '../pastedPath.ts';
 import { mountSearchPage, type SearchPageController, type SearchPageState } from './searchPage.ts';
 import { findDirNode } from './treeScroll.ts';
 import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
@@ -1434,28 +1435,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function openTypedPath(typedPath: string) {
-    let raw = typedPath.trim();
-    if (!raw) return;
-    const mdMatch = raw.match(/^!?\[[^\]]*\]\(([^)]+)\)$/);
-    if (mdMatch) raw = mdMatch[1].trim();
-    if (raw.startsWith('<') && raw.endsWith('>')) raw = raw.slice(1, -1).trim();
-    const titleMatch = raw.match(/^(.*?)\s+(?:"[^"]*"|'[^']*')$/);
-    if (titleMatch) raw = titleMatch[1].trim();
-    const hashIdx = raw.indexOf('#');
-    const pathPart = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
-    const headingSlug = hashIdx >= 0 ? raw.slice(hashIdx + 1).trim() || null : null;
-    const clean = normalizePath(pathPart).replace(/^\.\//, '').replace(/^\//, '');
-    if (!clean) {
-      if (headingSlug) scrollToHeadingSlug(headingSlug);
-      return;
-    }
-    if (clean === session.activePath) {
-      if (headingSlug) scrollToHeadingSlug(headingSlug);
-      return;
-    }
-    void loadFile(clean, headingSlug);
+  function pasteHost(): PasteHost {
+    return {
+      context: () => ({ knownPaths: session.knownPaths, folders: new Set(knownFolders), activePath: session.activePath, workspaceRoot }),
+      openFile: (path, headingSlug) => void loadFile(path, headingSlug),
+      openFolder: revealFolderPath,
+      scrollToHeading: scrollToHeadingSlug,
+      fileExists: adapter.getFileInfo ? (path) => adapter.getFileInfo!(path).then(() => true, () => false) : undefined,
+      folderExists: adapter.listDir ? (path) => adapter.listDir!(path).then((nodes) => nodes.length > 0, () => false) : undefined,
+      say: flashStatus,
+    };
   }
+  const paste = createPasteOpener(pasteHost());
 
   /**
    * A search result on the board. Items above a story open
@@ -1614,7 +1605,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       : undefined,
     onSelect: (item) => void handleAddressBarSelect(item),
     onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
-    onOpenPath: (typedPath) => openTypedPath(typedPath),
+    onOpenPath: paste.open,
+    cleanQuery: paste.query,
+    onOpenFolder: revealFolderPath,
     onFullSearch: (query, withinPath) => {
       if (query.trim()) recordRecentSearchQuery(query);
       openSearchView({ query, withinPath });

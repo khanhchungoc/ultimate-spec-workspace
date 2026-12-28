@@ -38,6 +38,7 @@ import './styles/snip-capture.css';
 import './styles/changes-list.css';
 import './styles/diff-overview.css';
 import './styles/html-preview.css';
+import './styles/path-crumbs.css';
 import './styles/bookmarks-nav.css';
 import './styles/story-map.css';
 import './styles/page.css';

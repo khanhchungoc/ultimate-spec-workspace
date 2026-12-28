@@ -27,8 +27,10 @@ import {
   type SearchStatus,
   type SuggestRow,
 } from './searchShared.ts';
+import { looksLikePath, parsePasted } from '../pastedPath.ts';
+import { createPathCrumbs } from './pathCrumbs.ts';
 
-export { renderRecentSearchesHtml, renderWithinBannerHtml };
+export { looksLikePath, renderRecentSearchesHtml, renderWithinBannerHtml };
 export type { FolderBrowseOptions, SearchStatus, SuggestRow };
 
 export interface AddressBarHost {
@@ -46,7 +48,12 @@ export interface AddressBarHost {
   onSearchWithinChange?(path: string): void;
   onSelect(item: SuggestItem): void;
   onSelectInNewTab?(item: SuggestItem): void;
-  onOpenPath(path: string): void;
+  /** Open typed or pasted text that reads as a path. False: nothing to open, so search for it. */
+  onOpenPath(path: string): boolean | void;
+  /** What to suggest for while the text is a pasted link or breadcrumb. */
+  cleanQuery?(query: string): string;
+  /** A folder item of the path was pressed. */
+  onOpenFolder?(relPath: string): void;
   onFullSearch?(query: string, withinPath?: string): void;
   onToggleBookmark(): void;
   onCopyPath?(path: string): void;
@@ -297,14 +304,6 @@ export function renderSearchFooterHtml(scope: SearchScope, within: string, opts:
   return `<div class="sb-addr-footer">${renderScopeSwitchHtml(scope)}${chip}${viewAll}</div>`;
 }
 
-/** Heuristic: does the typed string look like a direct workspace path? */
-export function looksLikePath(query: string): boolean {
-  const q = query.trim();
-  if (!q || /\s/.test(q) && !q.includes('/') && !q.includes('\\')) return false;
-  if (q.includes('/') || q.includes('\\')) return true;
-  return /^[^/\\]+\.[a-z0-9]{1,8}$/i.test(q);
-}
-
 function mergeGroups(syncGroups: SuggestGroup[], asyncGroups: SuggestGroup[]): SuggestGroup[] {
   if (asyncGroups.length === 0) return syncGroups;
   const asyncKinds = new Set(asyncGroups.map((g) => g.kind));
@@ -328,6 +327,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `${homeHtml}` +
     `<div class="sb-addr-field">` +
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
+    `<div class="sb-addr-crumbs" hidden><div class="sb-crumb-row"></div><span class="sb-crumb-space" aria-hidden="true"><span class="sb-crumb-hint"></span></span><span class="sb-crumb-probe" aria-hidden="true">Search or paste a path</span></div>` +
     `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
     `<span class="sb-addr-hint-slot">` +
     `<kbd class="sb-addr-shortcut" aria-hidden="true">Ctrl+L</kbd>` +
@@ -346,6 +346,14 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   const clearBtn = el.querySelector('.sb-addr-clear') as HTMLButtonElement;
   const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
+
+  const crumbs = createPathCrumbs(fieldEl, (relPath) => host.onOpenFolder?.(relPath));
+  // The search icon and the gaps are the field itself: a press there also switches to text.
+  fieldEl.addEventListener('mousedown', (e) => {
+    if (e.target !== fieldEl) return;
+    e.preventDefault();
+    inputEl.focus();
+  });
 
   let currentPath = '';
   let currentFullPath = '';
@@ -542,13 +550,14 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     clearPendingSearch();
     expandedGroups.clear();
     clearExpandedFolders();
-    syncGroups = host.getSuggestions(query);
+    const wanted = host.cleanQuery?.(query) ?? query;
+    syncGroups = host.getSuggestions(wanted);
     asyncGroups = [];
     activeIndex = -1;
     status = 'idle';
     renderDropdown();
 
-    const trimmed = query.trim();
+    const trimmed = wanted.trim();
     if (host.searchText && trimmed.length >= 2) {
       const seq = ++searchSeq;
       status = 'searching';
@@ -737,8 +746,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       }
       const currentWithin = host.getSearchWithin?.() || undefined;
       close();
-      if (looksLikePath(q)) {
-        host.onOpenPath(q);
+      if (parsePasted(q) && host.onOpenPath(q) !== false) {
+        // Opened as a path, a link or a breadcrumb.
       } else if (host.onFullSearch) {
         recordRecentQuery(q);
         host.onFullSearch(q, currentWithin);
@@ -1008,6 +1017,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       currentPath = path;
       currentFullPath = fullPath ?? path;
       inputEl.title = currentFullPath;
+      crumbs.setPath(path);
       if (!isOpen) {
         inputEl.value = path;
       }
@@ -1042,6 +1052,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         copyResetTimer = null;
       }
       fieldResizeObserver?.disconnect();
+      crumbs.destroy();
       dropdownEl.removeEventListener?.('wheel', onDropdownWheel);
       doc.removeEventListener('pointerdown', onDocPointerDown, true);
       doc.removeEventListener('keydown', onDocKeydown);
