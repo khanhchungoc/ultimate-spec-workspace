@@ -636,7 +636,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     input.setSelectionRange(0, !isDir && dot > 0 ? dot : input.value.length);
   }
 
-  function startRename(row: Row) {
+  function startRename(target: Row) {
+    // The list may have been drawn again while the menu was open.
+    const row = target.el.isConnected === false ? findRowByPath(target.path) : target;
+    if (!row) return;
     const isCrumb = row.el.classList.contains('sb-fb-drill-crumb');
     const label = row.el.querySelector('.sb-tree-item-label') as HTMLElement | null;
     if (!label && !isCrumb) return;

@@ -27,6 +27,7 @@ const RUNTIME_VARS = new Set([
   '--gh-indent',
   '--sheet-delay',
   '--sb-breadcrumb-height',
+  '--sb-colb-width',
   '--sb-bp-w1',
   '--sb-bp-w2',
   '--sb-bp-w3',

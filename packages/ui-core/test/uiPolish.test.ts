@@ -13,6 +13,7 @@ import {
 import { computeSpecDiff } from '../src/diff/diffEngine.ts';
 import { iconSvg } from '../src/ui/icons.ts';
 import { readAppCss } from './helpers/appCss.ts';
+import { appToolbarHtml } from '../src/ui/appToolbarHtml.ts';
 
 test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as styled alerts', () => {
   const impHtml = renderBlockHtml({
@@ -384,10 +385,11 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
 test('navbar hides undo/redo buttons and moves History + Settings submenu under 3-dots menu', () => {
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
   const css = readAppCss();
+  const toolbar = appToolbarHtml(false, false);
 
-  assert.match(appTs, /<div class="sb-history-group" id="sb-history-group"[^>]*hidden>/);
+  assert.match(toolbar, /<div class="sb-history-group" id="sb-history-group"[^>]*hidden>/);
   assert.match(appTs, /historyGroupEl\.hidden\s*=\s*true/);
-  assert.match(appTs, /id="sb-settings-btn"[^>]*>\$\{iconSvg\('more',\s*16\)\}/);
+  assert.ok(toolbar.match(/id="sb-settings-btn"[^>]*>([\s\S]*?)<\/button>/)?.[1] === iconSvg('more', 16));
   assert.match(appTs, /id="sb-settings-pop"[\s\S]*id="sb-access-history-btn"[\s\S]*id="sb-settings-submenu-btn"[\s\S]*id="sb-settings-submenu"/);
   assert.match(css, /\.sb-settings-submenu/);
 });
@@ -544,7 +546,7 @@ test('navbar uses Cite to AI label, address bar reveals copy button on hover, an
   const reviewModeTs = readFileSync(new URL('../src/ui/reviewMode.ts', import.meta.url), 'utf8');
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
 
-  assert.match(appTs, /id="sb-review-btn"[\s\S]*?<span>Cite to AI<\/span>/);
+  assert.match(appToolbarHtml(false, false), /id="sb-review-btn"[\s\S]*?<span>Cite to AI<\/span>/);
   assert.match(reviewModeTs, /on \? 'Exit citing' : 'Cite to AI'/);
   assert.match(navCss, /\.sb-addr-hint-slot\s*\{[\s\S]*?display:\s*inline-grid;/);
   assert.match(navCss, /\.sb-addr-field:hover\s+\.sb-addr-copy:not\(\[hidden\]\)/);

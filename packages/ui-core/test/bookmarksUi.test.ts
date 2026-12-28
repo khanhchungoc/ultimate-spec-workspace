@@ -1360,7 +1360,7 @@ test('formatNavbarPaths shows relative path for workspace and Windows paths and 
   bar.destroy();
 
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
-  assert.match(navCss, /\.sb-addr-bar:not\(\.is-open\)\s+\.sb-addr-copy:not\(\[hidden\]\),[\s\S]*?display:\s*none;/);
+  assert.match(navCss, /\.sb-addr-bar:not\(\.is-open\)\s+\.sb-addr-copy:not\(\[hidden\]\),[^{}]*\{[^}]*visibility:\s*hidden;/);
 });
 
 

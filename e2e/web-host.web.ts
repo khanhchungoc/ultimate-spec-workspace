@@ -57,6 +57,8 @@ async function openFolder(page: Page, extra: Record<string, string> = {}): Promi
         const parts = name.split('/');
         let parent = dir;
         for (const part of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(part, { create: true });
+        // A name that ends with "/" is an empty folder.
+        if (name.endsWith('/')) continue;
         const writable = await (await parent.getFileHandle(parts[parts.length - 1], { create: true })).createWritable();
         await writable.write(text);
         await writable.close();
@@ -73,8 +75,10 @@ function readFile(page: Page, name: string): Promise<string | null> {
   return page.evaluate(
     async ({ folder, name }) => {
       try {
-        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
-        return await (await (await dir.getFileHandle(name)).getFile()).text();
+        const parts = name.split('/');
+        let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+        return await (await (await dir.getFileHandle(parts[parts.length - 1])).getFile()).text();
       } catch (err) {
         if ((err as DOMException).name === 'NotFoundError') return null;
         // A save was replacing the file at this moment: callers poll, so they read it again.
@@ -522,4 +526,92 @@ test('@web the address bar opens a folder from "…", and a pasted Markdown link
   await expect(page.locator('#app .sb-doc h1')).toContainText('Rules');
   await expect(bar.locator('.sb-crumb-file')).toHaveText('rules.md');
   expect(errors).toEqual([]);
+});
+
+const GUIDE = '# Guide\n\nFirst paragraph.\n\n## Setup\n\nInstall it.\n\n## Usage\n\nRun it.\n';
+
+/** Opens docs/guide.md, then the columns from the "docs" item of its path. */
+async function openColumns(page: Page) {
+  await openFolder(page, { 'docs/guide.md': GUIDE, 'docs/other.md': '# Other\n\n## Details\n\nText.\n', 'docs/empty/': '' });
+  await openFile(page, 'docs/guide.md');
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Guide');
+  await page.locator('#app .sb-addr-field .sb-crumb', { hasText: 'docs' }).click();
+  const columns = page.locator('#app .sb-colb');
+  await expect(columns).toBeVisible();
+  return columns;
+}
+
+test('@web folder columns: a file opens behind them, a new file and a rename keep the place', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && !msg.text().startsWith('Blocked autofocusing')) errors.push(msg.text());
+  });
+  const columns = await openColumns(page);
+  const row = (path: string) => columns.locator(`.sb-colb-row[data-open-path="${path}"], .sb-colb-row[data-toggle-dir="${path}"]`);
+  const title = page.locator('#app .sb-doc h1');
+
+  await row('docs/other.md').click();
+  await expect(title).toContainText('Other');
+  await expect(columns.locator('.sb-colb-heading')).toHaveText(['Other', 'Details']);
+
+  await row('docs/empty').click();
+  const empty = columns.locator('.sb-colb-col[data-dir-children="docs/empty"]');
+  await expect(empty).toContainText('This folder is empty');
+  await empty.click({ button: 'right', position: { x: 20, y: 150 } });
+  await expect(page.getByRole('menuitem', { name: /New Folder/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Paste/ })).toBeVisible();
+  await page.getByRole('menuitem', { name: /New File/ }).click();
+  const input = columns.locator('.sb-fb-name-input');
+  await input.fill('note.md');
+  await input.press('Enter');
+  await expect(row('docs/empty/note.md')).toBeVisible();
+  await expect.poll(() => readFile(page, 'docs/empty/note.md')).not.toBeNull();
+
+  await row('docs/empty').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  await input.fill('filled');
+  await input.press('Enter');
+  await expect(row('docs/filled/note.md')).toBeVisible();
+  await expect(row('docs/filled')).toHaveAttribute('aria-expanded', 'true');
+  await expect(columns.locator('.sb-colb-title')).toHaveText('filled');
+
+  await row('docs/guide.md').click();
+  await expect(title).toContainText('Guide');
+  await columns.locator('.sb-colb-heading', { hasText: 'Usage' }).click();
+  await expect(columns).toHaveCount(0);
+  await expect(page.locator('#app .sb-doc h2', { hasText: 'Usage' })).toBeInViewport();
+  expect(errors).toEqual([]);
+});
+
+test('@web folder columns ask before they leave unsaved edits, and Cancel keeps the open file', async ({ page }) => {
+  const columns = await openColumns(page);
+  // The columns lie over the top of the page: edit first, then open them again.
+  await page.keyboard.press('Escape');
+  await expect(columns).toHaveCount(0);
+  const paragraph = page.locator('#app .sb-block[data-block-type="paragraph"]').first();
+  await paragraph.click();
+  await expect(paragraph).toHaveClass(/sb-editing/);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' UNSAVED');
+  await page.locator('#app .sb-addr-field .sb-crumb', { hasText: 'docs' }).click();
+  const guide = columns.locator('.sb-colb-row[data-open-path="docs/guide.md"]');
+  const other = columns.locator('.sb-colb-row[data-open-path="docs/other.md"]');
+  const dialog = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+
+  await other.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(columns).toBeVisible();
+  await expect(guide).toHaveAttribute('aria-current', 'page');
+  await expect(other).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#app .sb-doc')).toContainText('First paragraph. UNSAVED');
+
+  await other.click();
+  await dialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.locator('#app .sb-doc h1')).toContainText('Other');
+  await expect(other).toHaveAttribute('aria-current', 'page');
+  await expect(columns).toBeVisible();
+  expect(await readFile(page, 'docs/guide.md')).toBe(GUIDE);
 });

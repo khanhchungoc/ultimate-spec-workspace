@@ -40,7 +40,7 @@
 
 .sb-colb-title {
   flex: 1;
-  line-height: 24px;
+  line-height: var(--leading-relaxed);
 }
 
 .sb-colb-back {
