@@ -1,45 +1,59 @@
-/** The workspace file `.spec-explorer.yaml`: its folder setup and its pinned specs. */
+/** The file `.spec-explorer.yaml`: its folder setup and its pinned specs. One at the top of each workspace folder. */
 import { hasLocalSpecChoices, parseSpecConfigYaml } from '../../../shared/src/specConfigYaml.ts';
-import { SPEC_CONFIG_FILE, type SpecFolderSetup } from '../../../shared/src/specs.ts';
-import { parsePinnedSpecs, setPinnedSpecs } from '../../../shared/src/specPins.ts';
+import { SPEC_CONFIG_FILE, specConfigPath, type SpecFolderSetup } from '../../../shared/src/specs.ts';
+import { parsePinnedSpecs, pinOwner, setPinnedSpecs } from '../../../shared/src/specPins.ts';
 import type { StorageAdapter } from '../adapter.ts';
 import type { AppSession } from './appSession.ts';
 
 export interface SpecConfigFile {
   /** The text, or '' if there is no file. It throws if the file is there but cannot be read. */
-  read(): Promise<string>;
+  read(folder?: string): Promise<string>;
   /** Reads the file again, changes the text and saves it. Calls run one after another. */
-  update(fix: (text: string) => string): Promise<string>;
+  update(fix: (text: string) => string, folder?: string): Promise<string>;
 }
 
 /**
- * The file at the top of the workspace only. Without a document path, a host also looks next to the open file,
+ * The file at the top of a workspace folder only. Without a document path, a host also looks next to the open file,
  * so a nested `.spec-explorer.yaml` would stand in for a missing one. As its own document it stays at the top.
  */
-const readRootFile = (adapter: StorageAdapter): Promise<string> => adapter.readTextFile!(SPEC_CONFIG_FILE, SPEC_CONFIG_FILE);
+const readTopFile = (adapter: StorageAdapter, folder = ''): Promise<string> =>
+  adapter.readTextFile!(SPEC_CONFIG_FILE, specConfigPath(folder));
+
+/** True if the file list has the file. With several folders, the top nodes of the list are the folders. */
+async function isListed(adapter: StorageAdapter, folder: string): Promise<boolean> {
+  let nodes = await adapter.listTree();
+  if (folder) {
+    const root = nodes.find((node) => node.workspaceRoot && node.path === folder);
+    // A folder that is not read cannot tell that a file is missing.
+    const children = root?.lazy && !root.children?.length ? await adapter.listDir?.(folder) : root?.children;
+    if (!children) throw new Error(`Cannot list ${folder}`);
+    nodes = children;
+  }
+  return nodes.some((node) => node.path === specConfigPath(folder));
+}
 
 export function createSpecConfigFile(adapter: StorageAdapter): SpecConfigFile {
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function read(): Promise<string> {
+  async function read(folder = ''): Promise<string> {
     if (!adapter.readTextFile) throw new Error('This host cannot read the file');
     try {
-      return await readRootFile(adapter);
+      return await readTopFile(adapter, folder);
     } catch (error) {
       // Only a file that is not in the folder is missing. All other failures must not lead to a new file over it.
       if (!/File not found/.test(String(error))) throw error;
-      if ((await adapter.listTree()).some((node) => node.path === SPEC_CONFIG_FILE)) throw error;
+      if (await isListed(adapter, folder)) throw error;
       return '';
     }
   }
 
   return {
     read,
-    update(fix) {
+    update(fix, folder = '') {
       const run = queue.then(async () => {
-        const before = await read();
+        const before = await read(folder);
         const after = fix(before);
-        if (after !== before) await adapter.saveFile(SPEC_CONFIG_FILE, after);
+        if (after !== before) await adapter.saveFile(specConfigPath(folder), after);
         return after;
       });
       queue = run.catch(() => undefined);
@@ -49,9 +63,9 @@ export function createSpecConfigFile(adapter: StorageAdapter): SpecConfigFile {
 }
 
 export interface SpecPins {
-  /** The same set until the pins change. */
+  /** The same set until the pins change. With several workspace folders, each key has its folder prefix. */
   current(): ReadonlySet<string>;
-  /** Reads the pins of the file again. */
+  /** Reads the pins of the files again. */
   refresh(): Promise<void>;
   /** False if this workspace cannot save pins. */
   canEdit(): boolean;
@@ -69,7 +83,7 @@ export function createSpecPins(
   let edits = 0;
   let saving = 0;
   /** A new file is not in the file list yet. */
-  let saved = false;
+  const saved = new Set<string>();
 
   const set = (next: Iterable<string>): boolean => {
     const keys = new Set(next);
@@ -81,23 +95,34 @@ export function createSpecPins(
     const others = [...keys].filter((other) => other !== key);
     return on ? [...others, key] : others;
   };
+  const isOf = (folder: string) => (key: string) => pinOwner(key, session.rootFolders) === folder;
+  /** A file has its keys without the folder prefix, as when its folder is open alone. */
+  const keysOf = (folder: string, text: string): string[] =>
+    parsePinnedSpecs(text).map((key) => (folder ? `${folder}/${key}` : key));
+  const readPins = async (folder: string): Promise<string[]> => {
+    const path = specConfigPath(folder);
+    if (!adapter.readTextFile) return [];
+    if (!saved.has(path) && !session.knownPaths.has(path) && !session.knownLazyDirs.includes(folder)) return [];
+    try {
+      return keysOf(folder, await file.read(folder));
+    } catch {
+      return [...pins].filter(isOf(folder)); // Unreadable for now: the pins on screen stay.
+    }
+  };
 
   return {
     current: () => pins,
-    canEdit: () => !adapter.capabilities.readOnly && !session.multiRoot && Boolean(adapter.readTextFile),
+    canEdit: () => !adapter.capabilities.readOnly && Boolean(adapter.readTextFile),
     async refresh() {
       const before = edits;
-      let found: string[] = [];
-      if (adapter.readTextFile && (saved || session.knownPaths.has(SPEC_CONFIG_FILE))) {
-        try {
-          found = parsePinnedSpecs(await file.read());
-        } catch {
-          return; // Unreadable for now: the pins on screen stay.
-        }
-      }
+      const folders = session.rootFolders.length ? session.rootFolders : [''];
+      const found = (await Promise.all(folders.map(readPins))).flat();
       if (before === edits && saving === 0) set(found);
     },
     async toggle(key) {
+      const folder = pinOwner(key, session.rootFolders);
+      if (folder === null) return;
+      const inFile = folder ? key.slice(folder.length + 1) : key;
       const on = !pins.has(key);
       edits++;
       saving++;
@@ -105,9 +130,10 @@ export function createSpecPins(
       deps.changed();
       try {
         // Applies to the list in the file now, so the pins of others stay.
-        const text = await file.update((old) => setPinnedSpecs(old, withPin(parsePinnedSpecs(old), key, on)));
-        saved = true;
-        if (saving === 1 && set(parsePinnedSpecs(text))) deps.changed();
+        const text = await file.update((old) => setPinnedSpecs(old, withPin(parsePinnedSpecs(old), inFile, on)), folder);
+        saved.add(specConfigPath(folder));
+        const isHere = isOf(folder);
+        if (saving === 1 && set([...[...pins].filter((other) => !isHere(other)), ...keysOf(folder, text)])) deps.changed();
       } catch {
         set(withPin(pins, key, !on));
         deps.changed();
@@ -132,7 +158,7 @@ export function createTeamSetupSync(
     const existing = session.settings.specFolders;
     if (hasLocalSpecChoices(existing)) return;
     try {
-      const parsed = parseSpecConfigYaml(await readRootFile(adapter));
+      const parsed = parseSpecConfigYaml(await readTopFile(adapter));
       if (parsed) apply({ ...existing, ...parsed });
     } catch {
       // Ignore unreadable config files.

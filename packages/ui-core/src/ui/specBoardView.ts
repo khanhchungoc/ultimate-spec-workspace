@@ -1,4 +1,4 @@
-import { SPEC_CONFIG_FILE, SPEC_FOLDERS_VIEW_PATH, type SpecFolderSetup, type SpecLevelsMode } from '../../../shared/src/specs.ts';
+import { SPEC_FOLDERS_VIEW_PATH, isSpecConfigPath, type SpecFolderSetup, type SpecLevelsMode } from '../../../shared/src/specs.ts';
 import type { StorageAdapter, UserSettings } from '../adapter.ts';
 import { findSpecVisuals, visualsMarkdown, wireframesMarkdown, type SpecVisual } from '../markdown/specVisuals.ts';
 import { mergeStatuses, statusRows, type SpecItem } from '../specBoard.ts';
@@ -496,7 +496,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   function setBoardModel(items: readonly SpecItem[]) {
-    boardModel = buildSpecModel(items, session.settings.specStatuses, pins.current());
+    boardModel = { ...buildSpecModel(items, session.settings.specStatuses, pins.current()), pinFolders: session.rootFolders };
     updateHome();
     deps.onModelChange?.();
   }
@@ -635,8 +635,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** New and deleted files also change the file list, which refreshes the specs by itself. */
   function noteSpecChanges(paths: readonly string[]) {
     const changed = paths.filter(isSpecInput);
-    // The team file holds the pins.
-    if (!specSource || (changed.length === 0 && !paths.includes(SPEC_CONFIG_FILE))) return;
+    // The team files hold the pins.
+    if (!specSource || (changed.length === 0 && !paths.some((path) => isSpecConfigPath(path, session.rootFolders)))) return;
     // The board reads the real path of a file, also when the change came through a link.
     specSource.drop([...changed, ...changed.flatMap((path) => realSpecPath(path, session.knownLinks) ?? [])]);
     if (boardTimer) clearTimeout(boardTimer);
