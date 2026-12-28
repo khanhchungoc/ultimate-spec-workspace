@@ -39,19 +39,89 @@ test('a page opens on Board, and on Spec if the board is empty or the item is a 
   assert.equal(hasTabs(model, get('s.md')), false);
 });
 
+type FakeEl = {
+  className: string;
+  innerHTML: string;
+  hidden: boolean;
+  parentElement: FakeEl | HTMLElement | null;
+  childrenList: FakeEl[];
+  attrs: Record<string, string>;
+  setAttribute(name: string, val: string): void;
+  appendChild(child: FakeEl): void;
+  addEventListener(): void;
+  querySelector(selector: string): FakeEl | null;
+  remove(): void;
+};
+
 const previousDocument = globalThis.document;
-globalThis.document = { createElement: () => ({ className: '', innerHTML: '', addEventListener() {}, querySelector: () => null }) } as unknown as Document;
+globalThis.document = {
+  createElement: () => {
+    const el: FakeEl = {
+      className: '',
+      innerHTML: '',
+      hidden: false,
+      parentElement: null,
+      childrenList: [],
+      attrs: {},
+      setAttribute(name: string, val: string) {
+        el.attrs[name] = val;
+      },
+      appendChild(child: FakeEl) {
+        child.parentElement = el;
+        el.childrenList.push(child);
+      },
+      addEventListener() {},
+      querySelector: (selector: string) =>
+        el.childrenList.find((child) => child.className !== '' && selector.includes(child.className)) ?? null,
+      remove() {
+        if (el.parentElement && 'childrenList' in el.parentElement) {
+          const list = (el.parentElement as unknown as { childrenList: FakeEl[] }).childrenList;
+          const idx = list.indexOf(el);
+          if (idx !== -1) list.splice(idx, 1);
+        }
+        el.parentElement = null;
+      },
+    };
+    return el;
+  },
+} as unknown as Document;
 after(() => void (globalThis.document = previousDocument));
 
 /** A page controller on fakes: the tabs it draws, and the files of each item. */
 function openPage(files = 0) {
   const session = createAppSession();
   const drawn: string[] = [];
+  const scrolledTo: string[] = [];
   const classes = new Set<string>();
   const navHistory = createNavigationHistory();
-  const page = createSpecPage(session, {
+  const counts = { doc: 0, tab: 0, appends: 0 };
+  const pendingPaints: Array<{ run: () => void; cancelled: boolean }> = [];
+  const host = {
+    appendChild: (el: { parentElement?: unknown }) => {
+      el.parentElement = host;
+      counts.appends += 1;
+    },
+  } as unknown as HTMLElement;
+  const docChildren: FakeEl[] = [];
+  const docEl = {
+    scrollTop: 0,
+    childrenList: docChildren,
+    appendChild(el: FakeEl) {
+      el.parentElement = docEl as unknown as HTMLElement;
+      docChildren.push(el);
+    },
+    replaceChildren(...els: FakeEl[]) {
+      for (const prev of docChildren) prev.parentElement = null;
+      docChildren.length = 0;
+      for (const el of els) docEl.appendChild(el);
+    },
+    querySelector: (selector: string) =>
+      docChildren.find((el) => selector.includes(el.className) && el.className !== '') ?? null,
+  };
+  let page: ReturnType<typeof createSpecPage>;
+  page = createSpecPage(session, {
     rootEl: { classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c), toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)) } } as unknown as HTMLElement,
-    docEl: {} as HTMLElement,
+    docEl: docEl as unknown as HTMLElement,
     navHistory,
     board: {
       model: () => model,
@@ -60,20 +130,46 @@ function openPage(files = 0) {
       pageOf: (scope: string) => (scope === 'e.md' ? { path: 'e.md', heading: null } : null),
       scope: () => 'e.md',
     } as unknown as SpecBoard,
-    renderDocument: () => undefined,
+    renderDocument: () => {
+      counts.doc += 1;
+      page.clear();
+      page.render(host, session.activePath);
+    },
+    renderTab: () => {
+      counts.tab += 1;
+      page.render(host, session.activePath);
+    },
     loadFile: async () => undefined,
-    scrollToHeading: () => undefined,
+    scrollToHeading: (slug: string) => void scrolledTo.push(slug),
     commitEditor: () => undefined,
     updateNavUi: () => undefined,
+    schedulePaint: (run) => {
+      const entry = { run, cancelled: false };
+      pendingPaints.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    },
   });
-  const host = { appendChild: () => undefined } as unknown as HTMLElement;
   const show = (path: string, view?: Parameters<typeof page.open>[2], heading: string | null = null, spot = false) => {
     page.open(path, heading, view, spot);
     session.activePath = path;
     page.clear();
     return page.render(host, path);
   };
-  return { page, session, drawn, classes, show, host };
+  const showDeferred = (path: string, view?: Parameters<typeof page.open>[2], heading: string | null = null, spot = false) => {
+    page.open(path, heading, view, spot);
+    session.activePath = path;
+    page.clear();
+    assert.equal(page.shouldDefer(path), true);
+    page.mountDeferred(false);
+  };
+  const hasLoading = () => docChildren.some((el) => el.className === 'sb-spec-doc-loading');
+  const flushNextPaint = () => {
+    const next = pendingPaints.shift();
+    if (next && !next.cancelled) next.run();
+  };
+  return { page, session, drawn, scrolledTo, classes, navHistory, counts, show, showDeferred, hasLoading, flushNextPaint, pendingPaints, docChildren, host };
 }
 
 test('Details is closed on each spec page, a click is not saved, and other files keep the saved choice', () => {
@@ -109,14 +205,152 @@ test('the tab of an open: default, a place in the text, and a tab the item does 
 });
 
 test('a story with files can show Files, and a jump to a place in the text leaves it', () => {
-  const { page, drawn, show } = openPage(2);
+  const { page, drawn, classes, counts, show } = openPage(2);
   assert.equal(show('s.md'), true, 'it opens on Spec');
   page.select('files');
-  assert.equal(show('s.md', 'files'), false);
   assert.equal(page.tab(), 'files');
+  assert.equal(page.hidesFile(), true);
+  assert.ok(classes.has('sb-spec-board-tab'));
+  assert.equal(drawn.at(-1), 's.md files');
   page.reveal();
   assert.equal(page.tab(), 'spec');
-  assert.equal(drawn.at(-1), 's.md files');
+  assert.equal(page.hidesFile(), false);
+  assert.equal(classes.has('sb-spec-board-tab'), false);
+  assert.equal(drawn.at(-1), 's.md spec');
+  assert.equal(counts.doc, 0);
+  assert.equal(counts.tab, 2);
+});
+
+test('select, reveal, and switchItem use renderTab without renderDocument or re-attaching pageEl', () => {
+  const { page, drawn, scrolledTo, classes, navHistory, counts, show } = openPage(2);
+  navHistory.push('e.md', null, 'auto');
+  assert.equal(show('e.md'), false);
+  assert.equal(page.tab(), 'board');
+  assert.equal(navHistory.current()?.view, 'board');
+  assert.equal(counts.appends, 1);
+
+  page.select('list');
+  page.select('files');
+  page.select('spec');
+  assert.equal(page.tab(), 'spec');
+  assert.equal(page.hidesFile(), false);
+  assert.equal(classes.has('sb-spec-board-tab'), false);
+  assert.equal(navHistory.current()?.view, 'spec');
+  assert.equal(counts.tab, 3);
+  assert.equal(counts.doc, 0);
+  assert.equal(counts.appends, 1, 'pageEl stays attached in host across tab switches');
+
+  page.select('board');
+  assert.equal(page.hidesFile(), true);
+  assert.ok(classes.has('sb-spec-board-tab'));
+  page.reveal();
+  assert.equal(page.tab(), 'spec');
+  assert.equal(page.hidesFile(), false);
+  assert.equal(classes.has('sb-spec-board-tab'), false);
+  page.reveal();
+  assert.equal(counts.tab, 5, 'reveal on spec tab is a no-op');
+
+  assert.equal(page.switchItem('e.md', 'one', 'spec', true), true);
+  assert.equal(navHistory.current()?.headingSlug, 'one');
+  assert.equal(navHistory.current()?.view, 'spec');
+  assert.deepEqual(scrolledTo, ['one']);
+  assert.equal(drawn.at(-1), 'e.md#one spec');
+  assert.equal(counts.tab, 6);
+  assert.equal(counts.doc, 0);
+  assert.equal(counts.appends, 1);
+});
+
+test('deferred body on Board/List/Files builds with loading indicator on first Spec switch and reuses afterwards', () => {
+  const { page, session, scrolledTo, classes, counts, showDeferred, hasLoading, flushNextPaint, docChildren } = openPage(2);
+  showDeferred('e.md', 'board', 'overview');
+  assert.equal(page.isDeferred(), true);
+  assert.equal(page.hidesFile(), true);
+  assert.equal(hasLoading(), false);
+
+  // Switching between Board, List, and Files keeps the body deferred.
+  page.select('list');
+  page.select('files');
+  assert.equal(page.isDeferred(), true);
+  assert.equal(counts.doc, 0);
+  assert.equal(hasLoading(), false);
+
+  // First switch to Spec shows the loading indicator and yields before building.
+  page.select('spec');
+  assert.equal(page.tab(), 'spec');
+  assert.equal(page.hidesFile(), false);
+  assert.equal(classes.has('sb-spec-board-tab'), false);
+  assert.equal(hasLoading(), true);
+  const loading = docChildren.find((el) => el.className === 'sb-spec-doc-loading');
+  assert.equal(loading?.attrs.role, 'status');
+  assert.match(loading?.innerHTML ?? '', /sb-search-spinner/);
+  assert.equal(counts.doc, 0, 'body build waits for paint');
+
+  // Completing the scheduled callback clears the loading indicator, builds once, and scrolls to heading.
+  flushNextPaint();
+  assert.equal(hasLoading(), false);
+  assert.equal(page.isDeferred(), false);
+  assert.equal(counts.doc, 1);
+  assert.deepEqual(scrolledTo, ['overview']);
+
+  // Repeat Spec -> Board -> Spec switches do not show loading or rebuild the document.
+  page.select('board');
+  page.select('spec');
+  assert.equal(hasLoading(), false);
+  assert.equal(counts.doc, 1);
+  assert.equal(session.activePath, 'e.md');
+});
+
+test('switching back to Board or opening another file cancels a pending deferred build', () => {
+  const { page, counts, showDeferred, hasLoading, flushNextPaint, pendingPaints, show } = openPage(2);
+  showDeferred('e.md', 'board');
+  page.select('spec');
+  assert.equal(hasLoading(), true);
+  assert.equal(pendingPaints.length, 1);
+
+  // User switches back to Board before paint fires.
+  page.select('board');
+  assert.equal(hasLoading(), false);
+  assert.equal(pendingPaints[0].cancelled, true);
+  assert.equal(page.isDeferred(), true);
+  flushNextPaint();
+  assert.equal(counts.doc, 0);
+
+  // User switches to Spec, then navigates to another file before paint fires.
+  page.select('spec');
+  assert.equal(hasLoading(), true);
+  show('s.md');
+  assert.equal(hasLoading(), false);
+  assert.equal(page.isDeferred(), false);
+  flushNextPaint();
+  assert.equal(counts.doc, 0);
+});
+
+test('reveal() builds a deferred spec synchronously right away', () => {
+  const { page, counts, showDeferred, hasLoading, classes } = openPage(2);
+  showDeferred('e.md', 'board');
+  assert.equal(page.isDeferred(), true);
+
+  page.reveal();
+  assert.equal(page.tab(), 'spec');
+  assert.equal(page.hidesFile(), false);
+  assert.equal(classes.has('sb-spec-board-tab'), false);
+  assert.equal(page.isDeferred(), false);
+  assert.equal(hasLoading(), false);
+  assert.equal(counts.doc, 1);
+});
+
+test('switchItem to spec while deferred shows loading and scrolls after paint', () => {
+  const { page, counts, scrolledTo, showDeferred, hasLoading, flushNextPaint } = openPage(2);
+  showDeferred('e.md', 'board');
+  assert.equal(page.switchItem('e.md', 'one', 'spec', true), true);
+  assert.equal(hasLoading(), true);
+  assert.equal(counts.doc, 0);
+
+  flushNextPaint();
+  assert.equal(hasLoading(), false);
+  assert.equal(page.isDeferred(), false);
+  assert.equal(counts.doc, 1);
+  assert.deepEqual(scrolledTo, ['one']);
 });
 
 test('the load of the board of a spec file becomes the load of that file', () => {

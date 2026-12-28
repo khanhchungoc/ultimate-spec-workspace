@@ -1038,9 +1038,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isPageHidden: () => isPageHidden(),
   });
   const specPage = createSpecPage(session, {
-    rootEl, docEl, navHistory, board, renderDocument: () => renderDocument(), updateNavUi: () => updateNavUi(),
-    loadFile: (path, headingSlug, options) => loadFile(path, headingSlug, options),
-    scrollToHeading: (slug) => scrollToHeadingSlug(slug), commitEditor: () => closeOrCommitActiveEditor(),
+    rootEl, docEl, navHistory, board, renderDocument: () => renderDocument(), renderTab: () => renderSpecPageTab(),
+    updateNavUi: () => updateNavUi(), loadFile: (path, headingSlug, options) => loadFile(path, headingSlug, options),
+    scrollToHeading: (slug) => scrollToHeadingSlug(slug), commitEditor: () => closeOrCommitActiveEditor(), isCodeView: () => Boolean(activeCodeView),
   });
 
   function updateAddressBarBookmark() {
@@ -8364,13 +8364,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.style.minHeight = '';
       lastRenderedPath = '';
       conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
+      clearRightPanel();
       if (activeHomePage) {
         activeHomePage.update(buildHomePageData());
       } else {
@@ -8421,13 +8415,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (sameFile) destroyAllDiagrams();
       else releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
+      clearRightPanel();
       conflictHostEl.innerHTML = `
         <div class="sb-conflict-banner">
           <span>Merge conflict markers detected. Resolve conflicts before editing.</span>
@@ -8455,13 +8443,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (sameFile) destroyAllDiagrams();
       else releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
+      clearRightPanel();
 
       const formatLineCount = (text: string) => {
         const lineCount = text.length === 0 ? 1 : text.split('\n').length;
@@ -8538,9 +8520,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    if (activeRawMdView) {
-      destroyRawMdView();
-    }
+    if (activeRawMdView) destroyRawMdView();
+    if (renderDeferredSpecDoc(sameFile)) return;
 
     const docText = session.compareSession?.targetText ?? session.currentText;
     const blocks = getParsedBlocks(docText);
@@ -9547,36 +9528,60 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null
   ) {
     hostEl.innerHTML = '';
-    if (session.activePath === HISTORY_VIEW_PATH) {
-      renderAccessHistoryView();
-      return;
-    }
-    if (session.activePath === SEARCH_VIEW_PATH) {
-      renderSearchView();
-      return;
-    }
-    if (board.handles(session.activePath)) {
-      board.render();
-      return;
-    }
-
-    if (activeHistoryPage) {
-      activeHistoryPage.destroy();
-      activeHistoryPage = null;
-    }
-    destroySearchPage();
-
-    if (!session.activePath) {
-      hostEl.hidden = true;
-      return;
-    }
-    hostEl.hidden = false;
+    hostEl.hidden = !session.activePath;
+    if (!session.activePath) return;
     const model = board.model();
     // The page of a spec has its own header. Board and List show in place of the file.
     if (model && isMarkdownFile(session.activePath) && specFilePath(model, session.activePath).length > 0) {
       if (!specPage.render(hostEl, session.activePath)) return;
     }
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
+  }
+
+  function clearRightPanel() {
+    hasRightPanelContent = false;
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
+    openCommentsCount = 0;
+    commentsController.clearHighlights();
+    rightPanelEl.innerHTML = '';
+    applyRightPanelLayout();
+  }
+
+  function renderDeferredSpecDoc(sameFile: boolean): boolean {
+    if (!isMarkdownFile(session.activePath) || !specPage.shouldDefer(session.activePath)) return false;
+    if (sameFile) destroyAllDiagrams(); else releaseCurrentDiagramsForNavigation();
+    docEl.style.minHeight = '';
+    clearRightPanel();
+    session.renderedBlocks = [];
+    outlineDots.setHeadings([]);
+    lastJiraFrontmatter = null;
+    specPage.mountDeferred(sameFile);
+    lastRenderedPath = session.activePath;
+    requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); mainScrollbar.sync(); });
+    return true;
+  }
+
+  function renderSpecPageTab() {
+    if (suppressRender) return;
+    const topEl = docEl.querySelector<HTMLElement>(':scope > .sb-doc-top-accordions');
+    const model = board.model();
+    if (activeCodeView || session.isRawDocMode || lastRenderedPath !== session.activePath || !topEl || !model || !isMarkdownFile(session.activePath) || specFilePath(model, session.activePath).length === 0) {
+      return renderDocument();
+    }
+    scheduleViewStateSave();
+    closeActiveMoveMenu();
+    closeActiveTableViewMenu?.();
+    discardInsertDraft();
+    clearArmedDelete();
+    review.clearHover();
+    queueMicrotask(review.paintMarks);
+    const showsFile = specPage.render(topEl, session.activePath);
+    const detailsEl = topEl.querySelector('.sb-doc-details-wrap');
+    if (showsFile && !detailsEl && !specPage.isDeferred()) topEl.appendChild(createDetailsAccordion(lastJiraFrontmatter ?? { block: null, blockIdx: -1 }));
+    else if (!showsFile) detailsEl?.remove();
+    mainScrollbar.sync();
+    requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); diffOverview.refresh(); mainScrollbar.sync(); });
   }
 
   async function loadReviewedCopy(relPath: string): Promise<string | null> {

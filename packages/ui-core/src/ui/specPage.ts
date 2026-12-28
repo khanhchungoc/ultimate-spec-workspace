@@ -12,6 +12,25 @@ import type { SpecBoard, SpecPageTarget } from './specBoardView.ts';
 
 /** Set on the root while the file is hidden behind another tab. */
 const HIDDEN_CLASS = 'sb-spec-board-tab';
+const LOADING_CLASS = 'sb-spec-doc-loading';
+
+function defaultSchedulePaint(run: () => void): () => void {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const raf = requestAnimationFrame(() => {
+    if (!cancelled) {
+      timer = setTimeout(() => {
+        timer = null;
+        if (!cancelled) run();
+      }, 0);
+    }
+  });
+  return () => {
+    cancelled = true;
+    cancelAnimationFrame(raf);
+    if (timer !== null) clearTimeout(timer);
+  };
+}
 
 export interface SpecPageDeps {
   rootEl: HTMLElement;
@@ -19,10 +38,13 @@ export interface SpecPageDeps {
   navHistory: NavigationHistory;
   readonly board: SpecBoard;
   renderDocument(): void;
+  renderTab(): void;
   loadFile(path: string, headingSlug: string | null, options: { view: SpecTab | 'auto'; recordHistory: boolean }): Promise<void>;
   scrollToHeading(slug: string): void;
   commitEditor(): void;
   updateNavUi(): void;
+  isCodeView?: () => boolean;
+  schedulePaint?: (run: () => void) => () => void;
 }
 
 /** The item that a page of this file is about: the one at `heading`, else the file's own item. */
@@ -47,7 +69,8 @@ export function defaultTab(model: SpecModel, item: SpecItem): SpecTab {
 }
 
 export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
-  const { rootEl, docEl, navHistory, renderDocument } = deps;
+  const { rootEl, docEl, navHistory, renderDocument, renderTab } = deps;
+  const schedulePaint = deps.schedulePaint ?? defaultSchedulePaint;
   let path = '';
   let heading: string | null = null;
   /** 'auto' until the specs are read. */
@@ -58,11 +81,69 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   let detailsOpen = false;
   let wasReview = false;
   let pageEl: HTMLElement | null = null;
+  /** File path whose Markdown body was skipped while hidden behind Board/List/Files. */
+  let deferredPath = '';
+  let buildSeq = 0;
+  let cancelBuild: (() => void) | null = null;
+  let loadingEl: HTMLElement | null = null;
 
   const hidden = () => shown && wanted !== 'spec' && wanted !== 'auto';
+  const isDeferred = () => deferredPath !== '' && deferredPath === session.activePath;
+
+  function clearLoading(): void {
+    loadingEl?.remove?.();
+    loadingEl = null;
+    docEl.querySelector?.(`.${LOADING_CLASS}`)?.remove();
+  }
+
+  function cancelPendingBuild(): void {
+    buildSeq += 1;
+    cancelBuild?.();
+    cancelBuild = null;
+    clearLoading();
+  }
+
+  /** True if `filePath` opens on a non-Spec tab so its Markdown body can wait until Spec is selected. */
+  function shouldDefer(filePath: string): boolean {
+    if (session.compareSession || session.isRawDocMode) return false;
+    if (session.reviewMode && !wasReview) return false;
+    const model = deps.board.model();
+    if (!model || specFilePath(model, filePath).length === 0) return false;
+    const item = pageItem(model, filePath, filePath === path ? heading : null);
+    if (!item) return false;
+    const tab = wanted === 'auto' ? defaultTab(model, item) : wanted;
+    const offered = tab === 'spec' || (tab === 'files' ? deps.board.fileCount(item.key) > 0 : hasTabs(model, item));
+    return offered && tab !== 'spec';
+  }
+
+  function scheduleDeferredBuild(targetHeading: string | null): void {
+    cancelPendingBuild();
+    const seq = buildSeq;
+    const targetPath = path;
+    const el = document.createElement('div');
+    el.className = LOADING_CLASS;
+    el.setAttribute?.('role', 'status');
+    el.setAttribute?.('aria-live', 'polite');
+    el.innerHTML = '<span class="sb-search-spinner" aria-hidden="true"></span><span>Loading spec…</span>';
+    loadingEl = el;
+    docEl.appendChild(el);
+    cancelBuild = schedulePaint(() => {
+      cancelBuild = null;
+      if (seq !== buildSeq || session.activePath !== targetPath || path !== targetPath || hidden() || session.isRawDocMode || deps.isCodeView?.()) {
+        clearLoading();
+        return;
+      }
+      deferredPath = '';
+      clearLoading();
+      renderDocument();
+      if (targetHeading && !hidden()) deps.scrollToHeading(targetHeading);
+    });
+  }
 
   /** Call before the document is drawn: not every view draws the header again. */
   function clear(): void {
+    deferredPath = '';
+    cancelPendingBuild();
     rootEl.classList.remove(HIDDEN_CLASS);
     // Raw mode has no header. The file stays in front after it.
     if (session.isRawDocMode && shown) wanted = 'spec';
@@ -71,9 +152,13 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
 
   /** A file is opened. `spot` is true if the user asked for a place in the text. */
   function open(next: string, headingSlug: string | null, view: SpecTab | 'auto' | undefined, spot: boolean): void {
+    if (next !== path) {
+      detailsOpen = false;
+      deferredPath = '';
+    }
+    cancelPendingBuild();
     // A reload of the open file keeps the page as it is.
     if (next === path && !view && !spot) return;
-    if (next !== path) detailsOpen = false;
     rootEl.classList.remove(HIDDEN_CLASS);
     shown = false;
     path = next;
@@ -91,7 +176,13 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
       // A file that only holds items: the path above it, and its name.
       shown = false;
       rootEl.classList.remove(HIDDEN_CLASS);
-      host.appendChild(fileHead(model, filePath));
+      pageEl?.remove?.();
+      if (!host.querySelector?.('.sb-spec-hdr')) {
+        const details = host.querySelector?.('.sb-doc-details-wrap') ?? null;
+        const head = fileHead(model, filePath);
+        if (details && host.insertBefore) host.insertBefore(head, details);
+        else host.appendChild(head);
+      }
       return true;
     }
     path = filePath;
@@ -101,8 +192,13 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     shown = true;
     const entry = navHistory.current();
     if (entry?.path === filePath) entry.view = wanted;
+    host.querySelector?.('.sb-spec-hdr')?.remove();
     pageEl ??= document.createElement('div');
-    host.appendChild(pageEl);
+    if (pageEl.parentElement !== host) {
+      const details = host.querySelector?.('.sb-doc-details-wrap') ?? null;
+      if (details && host.insertBefore) host.insertBefore(pageEl, details);
+      else host.appendChild(pageEl);
+    }
     rootEl.classList.toggle(HIDDEN_CLASS, hidden());
     deps.board.renderItemPage(pageEl, item.key, wanted, hasTabs(model, item));
     return wanted === 'spec';
@@ -124,16 +220,26 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     if (!shown || wanted === tab) return;
     deps.commitEditor();
     wanted = tab;
-    renderDocument();
-    if (tab === 'spec' && heading) deps.scrollToHeading(heading);
+    if (tab !== 'spec') cancelPendingBuild();
+    const wasDeferred = isDeferred();
+    renderTab();
+    if (wasDeferred && isDeferred() && !hidden()) scheduleDeferredBuild(heading);
+    else if (tab === 'spec' && heading) deps.scrollToHeading(heading);
     pageEl?.querySelector<HTMLElement>(`[role="tab"][data-bp-tab="${tab}"]`)?.focus({ preventScroll: true });
   }
 
-  /** Call before a jump to a place in the text. */
+  /** Call before a jump to a place in the text. Builds synchronously if the body is still deferred. */
   function reveal(): void {
-    if (!hidden()) return;
+    const deferred = isDeferred();
+    if (!hidden() && !deferred) return;
     wanted = 'spec';
-    renderDocument();
+    if (deferred) {
+      deferredPath = '';
+      cancelPendingBuild();
+      renderDocument();
+      return;
+    }
+    renderTab();
   }
 
   /** Another item of the open file: draws its page without reading the file again. False for any other load. */
@@ -143,8 +249,11 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     wanted = view;
     if (record) navHistory.push(next, headingSlug, view);
     deps.commitEditor();
-    renderDocument();
-    if (wanted === 'spec' && headingSlug) deps.scrollToHeading(headingSlug);
+    if (view !== 'spec') cancelPendingBuild();
+    const wasDeferred = isDeferred();
+    renderTab();
+    if (wasDeferred && isDeferred() && !hidden()) scheduleDeferredBuild(headingSlug);
+    else if (wanted === 'spec' && headingSlug) deps.scrollToHeading(headingSlug);
     else docEl.scrollTop = 0;
     deps.updateNavUi();
     return true;
@@ -173,6 +282,18 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     return target ? { path: target.path, headingSlug: target.heading, view: view ?? ('auto' as const) } : { path: next, headingSlug, view };
   }
 
+  /** Mounts/reuses `.sb-doc-top-accordions` for a deferred spec page without building the document body. */
+  function mountDeferred(sameFile: boolean): void {
+    const existingTop = sameFile ? docEl.querySelector<HTMLElement>(':scope > .sb-doc-top-accordions') : null;
+    const topEl = existingTop ?? document.createElement('div');
+    if (!existingTop) topEl.className = 'sb-doc-top-accordions';
+    topEl.hidden = false;
+    topEl.querySelector?.('.sb-doc-details-wrap')?.remove();
+    docEl.replaceChildren?.(topEl);
+    render(topEl, session.activePath);
+    deferredPath = session.activePath;
+  }
+
   return {
     redirect,
     clear,
@@ -181,6 +302,12 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
     select,
     reveal,
     switchItem,
+    shouldDefer,
+    mountDeferred,
+    markDeferred: (filePath: string) => {
+      deferredPath = filePath;
+    },
+    isDeferred,
     /** Undefined if the open file is not a spec page: the saved choice applies there. */
     detailsCollapsed: (): boolean | undefined => (shown ? !detailsOpen : undefined),
     /** False if the open file is not a spec page. */
