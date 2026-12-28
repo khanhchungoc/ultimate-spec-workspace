@@ -183,25 +183,39 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   return { items, statuses, all, nodes, shortIds, linkIds, duplicates, unmarked };
 }
 
+/** Breadcrumb label for a spec node: spec ID, or file name if no ID exists, or group/folder title. */
+export function specCrumbLabel(node: Pick<SpecNode, 'item' | 'title'>): string {
+  const { item, title } = node;
+  if (!item) return title;
+  const id = item.id.trim();
+  if (id) return id;
+  if (item.path) return item.path.split('/').pop()!;
+  return title;
+}
+
 /**
  * The path above an open file: the items above it, then the file. Empty if the file has no specs.
  * A file that only holds items inside it has the items above all of them, and its own name last.
  * `scope` is the board to open, or null for an entry without a board. `level` is null for an entry that is not an item.
  */
-export function specFilePath(model: SpecModel, path: string): { scope: string | null; title: string; level: SpecLevel | null }[] {
+export function specFilePath(
+  model: SpecModel,
+  path: string
+): { scope: string | null; title: string; crumb: string; level: SpecLevel | null }[] {
   const inside = [...model.items.values()].filter((item) => item.path === path);
   if (inside.length === 0) return [];
   const own = inside.find((item) => item.heading === null);
   const [first, ...others] = own ? [own] : inside;
   const rest = others.map((item) => new Set(ancestorsOf(model, item.key).map((node) => node.key)));
   const above = ancestorsOf(model, first.key).filter((node) => node.item?.path !== path && rest.every((keys) => keys.has(node.key)));
+  const fileName = path.split('/').pop()!;
   return [
-    { scope: ALL_SPECS, title: model.all.title, level: null },
-    ...above.map((node) => ({ scope: node.key, title: node.title, level: node.item?.level ?? null })),
+    { scope: ALL_SPECS, title: model.all.title, crumb: model.all.title, level: null },
+    ...above.map((node) => ({ scope: node.key, title: node.title, crumb: specCrumbLabel(node), level: node.item?.level ?? null })),
     // The last entry is the open page. Only an item above a story also has a board.
     own
-      ? { scope: own.level === 'story' ? null : own.key, title: own.title, level: own.level }
-      : { scope: null, title: path.split('/').pop()!, level: null },
+      ? { scope: own.level === 'story' ? null : own.key, title: own.title, crumb: specCrumbLabel({ item: own, title: own.title }), level: own.level }
+      : { scope: null, title: fileName, crumb: fileName, level: null },
   ];
 }
 

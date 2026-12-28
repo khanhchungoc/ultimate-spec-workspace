@@ -494,21 +494,11 @@ test.describe('@web spec board', () => {
     // The styles of the start page do not reach the app: paragraphs have the text color.
     const colorOf = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
     expect(await colorOf('#app .sb-doc p')).toBe(await colorOf('#app .sb-doc'));
-
-    // A closed Details section stays closed after the file opens again.
-    const details = page.locator('.sb-doc-details-panel');
-    await expect(details).toHaveAttribute('open', '');
-    await details.locator('summary').click();
-    await page.keyboard.press('Alt+ArrowLeft');
-    await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
-    await openFull(page);
-    await expect(details).toHaveCount(1);
-    await expect(details).not.toHaveAttribute('open', '');
   });
 
   test('new tabs, the right-click menu, and the path above an open spec', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await openFolder(page, SPECS);
+    await openFolder(page, { ...SPECS, 'README.md': '---\nowner: Ann\n---\n# Read me\n' });
     await allSpecs(page).click();
     await page.getByRole('button', { name: 'List', exact: true }).click();
     // A name of an epic opens its board, as it does in the other views.
@@ -552,31 +542,19 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
     await page.getByRole('button', { name: 'List', exact: true }).click();
 
-    // The path bar has its own room, and leads to the boards above the story.
+    // The path at the top of the page leads to the boards above the story.
     await name.click();
     await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
-    const path = page.getByRole('navigation', { name: 'Spec path' });
-    await expect(path.locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'Epic: Room booking', 'Story: See free rooms 1']);
-    // Each icon is centered on its label.
-    const offsets = await path.locator('.sb-breadcrumb-level svg').evaluateAll((icons) =>
-      icons.map((icon) => {
-        const middle = (el: Element) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
-        return Math.abs(middle(icon) - middle(icon.closest('.sb-breadcrumb-item')!.querySelector('.sb-breadcrumb-label')!));
-      })
-    );
-    expect(offsets).toHaveLength(2);
-    expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
-    const bar = (await path.boundingBox())!;
-    expect((await page.locator('#sb-doc').boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-    // The side panel starts beside the bar, at the toolbar, and ends at the bottom of the window.
+    const path = page.locator('#sb-doc').getByRole('navigation', { name: 'Path' });
+    await expect(path.getByRole('listitem')).toHaveText(['All specs', 'EP-1', 'US-1']);
+    // The side panel starts at the toolbar and ends at the bottom of the window.
     const panel = (await page.locator('#sb-right-panel').boundingBox())!;
     const toolbar = (await page.locator('.sb-toolbar').boundingBox())!;
     expect(Math.abs(panel.y - (toolbar.y + toolbar.height))).toBeLessThanOrEqual(1);
     expect(Math.abs(panel.y + panel.height - page.viewportSize()!.height)).toBeLessThanOrEqual(1);
-    expect(bar.x + bar.width).toBeLessThanOrEqual(panel.x + 1);
     const board = context.waitForEvent('page');
-    await path.getByRole('button', { name: 'Room booking' }).click({ button: 'middle' });
+    await path.getByRole('button', { name: 'EP-1' }).click({ button: 'middle' });
     await expect((await board).locator('.sb-bp h1')).toContainText('Room booking');
     await (await board).close();
     // The path does not depend on the sidebar. Only a file that is not a spec has none.
@@ -584,10 +562,19 @@ test.describe('@web spec board', () => {
     await expect(path).toBeVisible();
     await page.locator('#app .sb-tree [data-open-path="README.md"]').click();
     await expect(page.locator('#sb-doc')).toContainText('Read me');
-    await expect(path).toBeHidden();
+    await expect(path).toHaveCount(0);
+    // A file that is not a spec has the Details section. Closed, it stays closed after the file opens again.
+    const details = page.locator('.sb-doc-details-panel');
+    await expect(details).toHaveAttribute('open', '');
+    await details.locator('summary').click();
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(path).toBeVisible();
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect(details).toHaveCount(1);
+    await expect(details).not.toHaveAttribute('open', '');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
-    await path.getByRole('button', { name: 'Room booking' }).click();
+    await path.getByRole('button', { name: 'EP-1' }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
@@ -607,18 +594,16 @@ test.describe('@web spec board', () => {
 
     await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
     await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
-    const button = about.getByRole('button', { name: 'Read full spec' });
+    const button = about.getByRole('button', { name: 'View full spec' });
     // The button keeps the same distance to the right edge of the box as to its bottom.
     const [boxAbout, boxButton] = [(await about.boundingBox())!, (await button.boundingBox())!];
     expect(boxAbout.x + boxAbout.width - boxButton.x - boxButton.width).toBeGreaterThanOrEqual(8);
     const sheet = page.getByRole('dialog');
-    // The ID and the title of the board do the same.
-    for (const part of ['.sb-bp-title .sb-bp-id', '.sb-bp-title']) {
-      await page.locator(part).click();
-      await expect(sheet).toContainText('Text of the story.');
-      await page.keyboard.press('Escape');
-      await expect(page.locator('.sb-bp-title')).toBeFocused();
-    }
+    // The title of the board does the same.
+    await page.locator('.sb-bp-title').click();
+    await expect(sheet).toContainText('Text of the story.');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sb-bp-title')).toBeFocused();
     await button.click();
     await expect(sheet).toContainText('Text of the story.');
     await expect(sheet).not.toContainText('Order food.');
@@ -645,6 +630,60 @@ test.describe('@web spec board', () => {
     await allSpecs(page).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(about).toHaveCount(0);
+  });
+
+  test('the header of a spec: names of linked specs, visuals, files and Edit; the sheet only reads', async ({ page }) => {
+    const folder = 'epics/room-booking';
+    await openFolder(page, {
+      'README.md': '# Read me\n',
+      [`${folder}/room-booking.epic.md`]: '---\nid: EP-1\ntitle: Room booking\n---\n# Room booking\n',
+      [`${folder}/s1/s1.us.md`]: '---\nid: US-1\ntitle: Pick a date\nepic-id: EP-1\nstatus: Done\n---\n# Pick a date\n',
+      [`${folder}/s2/s2.us.md`]: '---\nid: US-2\ntitle: See free rooms\nepic-id: EP-1\nstatus: Draft\nafter: ../s1/s1.us.md\nnotes: ../../../README.md\n---\n# See free rooms\n\n```mermaid\nflowchart LR\n  A --> B\n```\n',
+      [`${folder}/s2/api.md`]: '# Rooms API\n',
+    });
+    await allSpecs(page).click();
+    await openEpic(page, 'Room booking');
+    await page.locator('.sb-bp-card .sb-bp-cover', { hasText: 'See free rooms' }).click();
+    // The sheet shows every field, also the parent, and cannot change anything.
+    const sheet = page.getByRole('dialog');
+    const preview = sheet.locator('.sb-spec-hdr');
+    await expect(preview.locator('[data-spec-key="epic-id"] dd')).toHaveText('EP-1');
+    await expect(preview.locator('[data-spec-key="after"] dd')).toHaveText('US-1 Pick a date');
+    await expect(preview.locator('[data-spec-key="notes"] dd')).toHaveText('../../../README.md');
+    await expect(preview.getByRole('button')).toHaveCount(0);
+
+    await openFull(page);
+    const header = page.locator('#sb-doc .sb-spec-hdr');
+    const after = header.locator('[data-spec-key="after"] a');
+    await expect(after).toHaveText('US-1 Pick a date');
+    await expect(after).toHaveAttribute('title', '../s1/s1.us.md');
+    // The breadcrumb shows the parent.
+    await expect(header.getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', 'EP-1', 'US-2']);
+    await expect(header.locator('[data-spec-key="epic-id"]')).toHaveCount(0);
+
+    await header.getByRole('button', { name: /^Visuals/ }).click();
+    await expect(sheet).toHaveAccessibleName('Visuals in See free rooms');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    const files = header.getByRole('button', { name: /^1 file/ });
+    await expect(files).toHaveAttribute('aria-expanded', 'false');
+    await files.click();
+    await header.locator('.sb-bp-file').click();
+    await expect(sheet).toContainText('Rooms API');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await files.click();
+    await expect(header.locator('.sb-bp-file')).toHaveCount(0);
+
+    await header.hover();
+    await header.getByRole('button', { name: 'Edit', exact: true }).click();
+    // Edit has every field, with the written value.
+    await expect(header.locator('tr[data-fm-key="epic-id"]')).toBeVisible();
+    await expect(header.locator('tr[data-fm-key="after"]')).toContainText('../s1/s1.us.md');
+    await expect(after).toBeHidden();
+    await header.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(header.locator('tr[data-fm-key="epic-id"]')).toBeHidden();
+    await expect(after).toBeVisible();
   });
 
   test('a click on a spec goes into its folder in the file list', async ({ page }) => {
@@ -952,7 +991,7 @@ test.describe('@web spec board', () => {
     const label = await page.evaluate(() => document.activeElement!.getAttribute('aria-label')!);
     await expect(map.getByRole('group', { name: 'Stories of Room booking' }).locator('.sb-home-sheet').first()).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.locator('#sb-doc h1').first()).toContainText('Story');
+    await expect(page.locator('#sb-doc')).toContainText('Body of story');
     expect(label).toMatch(/Done/);
 
     await page.keyboard.press('Alt+ArrowLeft');
@@ -1123,7 +1162,7 @@ test.describe('@web spec board', () => {
     await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('The last story.');
     // Several stories share the file, so its name is last.
-    await expect(page.getByRole('navigation', { name: 'Spec path' }).locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'backlog.md']);
+    await expect(page.locator('#sb-doc').getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', 'backlog.md']);
     const heading = page.locator('#sb-doc h3', { hasText: 'See free rooms' });
     await expect(heading).toBeInViewport();
     await expect(page.locator('#sb-doc h3', { hasText: 'Pick a date' })).not.toBeInViewport();

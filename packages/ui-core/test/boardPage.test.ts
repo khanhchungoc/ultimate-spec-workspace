@@ -314,8 +314,8 @@ test('nothing on the page opens the full page: titles, IDs and links show the sh
   const list = render({ ...d, view: 'list' });
   assert.match(list, /class="sb-bp-ref" data-bp-peek="b\.md"/);
   assert.match(list, /class="sb-bp-name" data-bp-peek="a\.md"/);
-  // The ID of a parent is part of the title button, and also works on its card.
-  assert.match(list, /class="sb-bp-title" data-bp-peek="loans\/epic\.md"[^>]*><span class="sb-bp-id">EP-1<\/span> Book loans</);
+  // The title of a parent shows its spec, and so does its ID on its card. The header has the ID in the breadcrumb.
+  assert.match(list, /class="sb-bp-title" data-bp-peek="loans\/epic\.md"[^>]*>Book loans</);
   assert.match(render({ ...d, scope: ALL_SPECS }), /class="sb-bp-id" data-bp-peek="loans\/epic\.md"/);
   for (const html of [list, render(d), render({ ...d, scope: ALL_SPECS })]) assert.equal(html.includes('data-bp-open'), false);
   const deleted = render({ ...d, changes: new Map([['b.md', { kind: 'deleted' as const, updating: false }]]) });
@@ -509,14 +509,15 @@ test('one search finds epics, features and stories, also with words from both', 
   assert.equal(count(render(d), 'type="search"'), 1);
 });
 
-test('the header has the ID before the title, and the files are in the box', () => {
+test('the header has the ID in the breadcrumb, and the files are in the box', () => {
   const d = { ...data([epic, item('a.md', { parent: epic.key })], epic.key), files: new Map([[epic.key, { folder: 'loans', files: ['loans/api.md'] }]]) };
   const about = { summary: 'Rooms', facts: [] };
   const box = render({ ...d, about }, { expanded: [`files ${epic.key}`] }).split('sb-bp-about')[1].split('</header>')[0];
   assert.ok(box.includes('aria-expanded="true"') && box.includes('data-bp-file="loans/api.md"'));
   assert.equal(count(render({ ...d, about }), 'sb-bp-files-toggle'), 1);
   assert.equal(count(render(d), 'sb-bp-files-toggle'), 1, 'without a box, the button stays in the header');
-  assert.match(render(d), /<h1.*?class="sb-bp-id">EP-1<\/span>.*?Book loans.*?<\/h1>/s);
+  assert.match(render(d), /class="sb-bp-crumb is-current"[^>]*>EP-1</);
+  assert.doesNotMatch(render(d).split('<h1')[1].split('</h1>')[0], /EP-1</);
 });
 
 test('a card, a row and the title copy the path of their file, and a folder copies its own path', () => {

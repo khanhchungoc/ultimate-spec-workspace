@@ -26,7 +26,6 @@
   --sb-ide-code-bg: var(--vscode-textPreformat-background);
   --sb-ide-code-fg: var(--vscode-textPreformat-foreground);
   --sb-ide-quote-border: var(--vscode-textBlockQuote-border);
-  --sb-ide-breadcrumb-bg: var(--vscode-breadcrumb-background);
   --sb-ide-hover: var(--vscode-list-hoverBackground);
   --sb-ide-action-hover: var(--vscode-toolbar-hoverBackground);
 
@@ -109,7 +108,6 @@
   --sb-ide-code-bg: initial;
   --sb-ide-code-fg: initial;
   --sb-ide-quote-border: initial;
-  --sb-ide-breadcrumb-bg: initial;
   --sb-ide-hover: initial;
   --sb-ide-action-hover: initial;
   --sb-ide-accent: initial;
