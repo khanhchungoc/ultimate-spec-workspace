@@ -142,6 +142,9 @@ class FakeNode {
   getAttribute(name: string) {
     return this.attrs[name] ?? null;
   }
+  removeAttribute(name: string) {
+    delete this.attrs[name];
+  }
   addEventListener(type: string, fn: (e: unknown) => void) {
     (this.listeners[type] ??= []).push(fn);
   }
@@ -376,5 +379,42 @@ test('a folder that was dragged in can become the folder with all specs, and the
   offer.children.find((el) => el.textContent === 'Epic')!.fire('click');
   await settle(220);
   assert.equal(host.querySelector('.sb-sfp-mode-examples')!.checked, true);
+  ctrl.destroy();
+});
+
+test('Allow keeps the choices on the page, and the preview is made again', async () => {
+  const doc = new FakeDoc();
+  const host = doc.createElement('div');
+  let allowed = false;
+  let drafts = 0;
+  let last: LevelChoices = {};
+  const ctrl = createSpecFoldersPage(host as unknown as HTMLElement, {
+    rows: () => [row('out/epics'), row('notes')],
+    mode: 'change',
+    dir: 'out',
+    linkNote: () => ({ link: 'out', real: '/shared', allowed }),
+    allowLink: async () => void (allowed = true),
+    preview: async (draft) => {
+      drafts++;
+      last = draft.choices;
+      return allowed ? [{ key: '1', title: 'Shared epic', level: 'epic', path: 'out/epics/a.md' } as SpecItem] : [];
+    },
+    onSave: () => {},
+    onCancel: () => {},
+  });
+  await settle(220);
+  const epics = host.querySelectorAll('.sb-sfp-select').at(-1)!;
+  epics.value = 'ignore';
+  epics.fire('change');
+  const note = host.querySelector('.sb-sfp-link')!;
+  note.children[1].fire('click');
+  await settle(220);
+  const before = drafts;
+  assert.equal(ctrl.filesChanged(), true, 'the page is not made again');
+  await settle(220);
+  assert.equal(drafts, before + 1);
+  assert.equal(host.querySelector('.sb-sfp-preview-status')!.textContent, '1 spec');
+  assert.equal(last['out/epics'], 'ignore', 'the draft stays');
+  assert.match(note.children[0].textContent, /Allowed on this computer/);
   ctrl.destroy();
 });

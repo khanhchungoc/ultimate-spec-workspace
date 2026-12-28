@@ -652,6 +652,44 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card`, { hasText: 'US-3' }).locator('.sb-bp-visuals .sb-tree-change')).toHaveAttribute('title', 'Updated');
   });
 
+  test('@viewer a picked folder outside the workspace shows its specs after Allow, until Remove access', async ({ page }) => {
+    // Adds a linked folder to the demo host, and reads it only while it is allowed, as the extension does.
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const setup = `
+        for (const n of [1, 2]) files.set('shared/us-' + n + '.us.md', { modifiedAt: '2026-12-01T00:00:00Z', content: '---\\nid: US-' + n + '\\nstatus: Draft\\n---\\n# Shared story ' + n });
+        let allowed = false;
+        const changed = [];
+        const list = adapter.listTree.bind(adapter);
+        adapter.listTree = async () => (await list()).map((node) => node.path === 'shared' ? { ...node, symlink: true, link: { real: '/elsewhere/specs', allowed } } : node);
+        adapter.readMarkdownFiles = async (paths) => paths.map((path) => ({ path, text: path.startsWith('shared/') && !allowed ? null : files.get(path)?.content ?? '' }));
+        const onTreeChanged = adapter.onTreeChanged.bind(adapter);
+        adapter.onTreeChanged = (cb) => { changed.push(cb); return onTreeChanged(cb); };
+        const allow = (next) => async () => { allowed = next; changed.forEach((cb) => cb()); };
+        adapter.allowSpecLinks = allow(true);
+        adapter.disallowSpecLinks = allow(false);
+        adapter.onOpenSpecFolders = (cb) => { window.__openSpecFolders = cb; };
+        mountSpecBrowser(editorHost, adapter);`;
+      const body = (await response.text()).replace('mountSpecBrowser(editorHost, adapter);', () => setup);
+      await route.fulfill({ response, body });
+    });
+    await page.goto('/');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-doc h1`).first()).toBeVisible();
+    await page.evaluate(`window.__openSpecFolders('shared', 'setup')`);
+
+    const note = page.locator(`${HOST_SELECTOR} .sb-sfp-link`);
+    const preview = page.locator(`${HOST_SELECTOR} .sb-sfp-preview-status`);
+    await expect(note).toContainText('outside your project: /elsewhere/specs');
+    await expect(preview).toHaveText('0 specs');
+    await note.getByRole('button', { name: 'Allow' }).click();
+    await expect(note).toContainText('Allowed on this computer');
+    await expect(preview).toHaveText('2 specs');
+    await expect(note.getByRole('button', { name: 'Remove access' })).toBeFocused();
+    await note.getByRole('button', { name: 'Remove access' }).click();
+    await expect(preview).toHaveText('0 specs');
+    await expect(note.getByRole('button', { name: 'Allow' })).toBeVisible();
+  });
+
   test('@viewer the columns say who last updated a file that Git has', async ({ page }) => {
     await page.route('**/demoMain.ts*', async (route) => {
       const response = await route.fetch();

@@ -14,6 +14,7 @@ function button(attribute: string, value: string, items: { hidden: boolean }[] =
     hasAttribute: (name: string) => name in attrs,
     getAttribute: (name: string) => attrs[name] ?? null,
     setAttribute: (name: string, next: string) => void (attrs[name] = next),
+    removeAttribute: (name: string) => void delete attrs[name],
     closest: (): unknown => ({ querySelectorAll: () => items }),
   };
   return found;
@@ -28,7 +29,8 @@ function page() {
     parentElement: null as unknown,
     setAttribute: () => undefined,
     addEventListener: (_type: string, fn: (event: unknown) => void) => void (onClick = fn),
-    querySelector: () => null,
+    error: { textContent: '', hidden: true },
+    querySelector: (selector: string): unknown => (selector === '.sb-bp-outside-error' ? section.error : null),
     querySelectorAll: () => [],
     contains: () => false,
     remove: () => void (notice = null),
@@ -48,11 +50,11 @@ function page() {
   return { docEl: docEl as unknown as HTMLElement, section, press, shown: () => notice !== null };
 }
 
-function setUp() {
+function setUp(allow?: (links: string[]) => Promise<void>) {
   const dom = page();
   const copied: unknown[][] = [];
   let opened = 0;
-  const notice = createOutsideNotice({ copyPath: (...args: unknown[]) => void copied.push(args), openFolders: () => void opened++ });
+  const notice = createOutsideNotice({ copyPath: (...args: unknown[]) => void copied.push(args), openFolders: () => void opened++, allow });
   const render = (links: OutsideLink[], multiRoot = false) => {
     notice.render(dom.docEl, links, multiRoot);
     return dom.section.innerHTML;
@@ -122,4 +124,26 @@ test('Copy path gives the folder of the group, with no label, and the link opens
   assert.deepEqual(copied, [['/repo/p']]);
   press(button('data-sb-folders', ''));
   assert.equal(opened(), 1);
+});
+
+test('Allow shows only where the host can, and allows the links of that row', async () => {
+  assert.doesNotMatch(setUp().render([out('a', '/s/a')]), /data-sb-allow|<strong>Allow/);
+
+  const allowed: string[][] = [];
+  const { render, press } = setUp(async (links) => void allowed.push(links));
+  const html = render([out('a', '/repo/p/a', { top: '/repo' }), out('b', '/repo/p/b', { top: '/repo' }), out('z', '/s/z')]);
+  assert.equal(count(html, 'data-sb-allow='), 2);
+  const allow = press(button('data-sb-allow', '0'));
+  press(allow);
+  assert.deepEqual(allowed, [['a', 'b']], 'a second press does nothing while it runs');
+  assert.equal(allow.attrs['aria-disabled'], 'true');
+});
+
+test('a refused Allow shows its reason in place, and can be pressed again', async () => {
+  const { render, press, section } = setUp(async () => Promise.reject(new Error('Too wide')));
+  render([out('a', '/s/a')]);
+  const allow = press(button('data-sb-allow', '0'));
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(section.error, { textContent: 'Too wide', hidden: false });
+  assert.equal(allow.attrs['aria-disabled'], undefined);
 });

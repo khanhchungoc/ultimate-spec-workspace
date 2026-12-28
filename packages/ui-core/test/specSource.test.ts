@@ -168,3 +168,15 @@ test('4 times the files take not much more than 4 times as long', () => {
   const large = best(manyFiles(1000));
   assert.ok(large < small * 8, `${small.toFixed(1)} ms grew to ${large.toFixed(1)} ms`);
 });
+
+test('preview and parsed with other paths leave the last load as it is', async () => {
+  const { reads, source } = sourceOf({ ...epicAndStory(), 'c/us-9.us.md': '---\nid: US-9\n---\n# Nine' });
+  const paths = Object.keys(epicAndStory());
+  const items = await source.load(paths);
+  const other = await source.preview({}, ['c/us-9.us.md']);
+  assert.deepEqual(other.map(({ path }) => path), ['c/us-9.us.md']);
+  assert.deepEqual((await source.parsed(['c/us-9.us.md'])).map(({ path }) => path), ['c/us-9.us.md']);
+  assert.deepEqual(source.files().map(({ path }) => path), paths);
+  assert.equal(await source.load(paths), items);
+  assert.deepEqual(reads, [paths, ['c/us-9.us.md']]);
+});

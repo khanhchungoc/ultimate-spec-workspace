@@ -52,7 +52,8 @@ function allowedKey(path: string, links: SpecLinks): string | null {
   const found = linkOf(path, links);
   if (!found?.[1].allowed) return null;
   const [at, { real }] = found;
-  return ['', ...segments(real), path.slice(at.length + 1)].filter((part, i) => i === 0 || part).join('\0');
+  // The part after the link is split too, so that a link to a folder deeper down gives the same key.
+  return ['', ...segments(`${real}/${path.slice(at.length + 1)}`)].join('\0');
 }
 
 /** The outside link that `path` is, or is inside. */

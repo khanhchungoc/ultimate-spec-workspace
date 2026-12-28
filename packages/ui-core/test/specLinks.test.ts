@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SpecFolderSetup } from '../../shared/src/specs.ts';
-import { detectSpecs } from '../src/specBoard.ts';
+import { detectSpecs, underRoots } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
-import { addLinkRows, collectSpecLinks, groupOutsideLinks, resolveSpecLinks, type OutsideLink, type SpecLink } from '../src/specLinks.ts';
+import { addLinkRows, collectSpecLinks, groupOutsideLinks, resolveSpecLinks, type OutsideLink, type SpecLink, outsideLinkAt, specAlias } from '../src/specLinks.ts';
 
 const linksOf = (links: Record<string, SpecLink>) => new Map(Object.entries(links));
 /** `apps/link` leads to `specs`, `specs/loop` back to the root, `out` leaves the workspace. */
@@ -122,4 +122,47 @@ test('a story that names its epic by ID keeps it when the specs folder also has 
 
   const unresolved = detectSpecs(paths.map((path) => ({ path, text: read(path) })));
   assert.equal(unresolved.filter((item) => item.level === 'epic').length, 2, 'without the choice there are two epics');
+});
+
+test('files of an allowed link are kept, one for each real file', () => {
+  const links = linksOf({
+    one: { real: '/shared/specs', allowed: true },
+    two: { real: '/shared/specs', allowed: true },
+    'deep': { real: '/shared/specs/sub', allowed: true },
+    no: { real: '/other' },
+  });
+  const found = resolveSpecLinks(['one/a.md', 'two/a.md', 'two/b.md', 'deep/c.md', 'one/sub/c.md', 'no/x.md', 'in.md'], links, {});
+  assert.deepEqual(found.paths, ['one/a.md', 'two/b.md', 'deep/c.md', 'in.md']);
+  assert.deepEqual(found.outside.map(({ link }) => link), ['no']);
+  assert.deepEqual(kept(['one/a.md', 'two/a.md'], { roots: ['two'] }, links), ['two/a.md']);
+});
+
+test('outsideLinkAt finds the link that a folder is or is inside', () => {
+  assert.equal(outsideLinkAt('out/a/b', LINKS)?.link, 'out');
+  assert.equal(outsideLinkAt('out', LINKS)?.link, 'out');
+  assert.equal(outsideLinkAt('apps/link', LINKS), null);
+  assert.equal(outsideLinkAt('', LINKS), null);
+});
+
+test('specAlias gives the chosen path of a file, from any of its paths', () => {
+  const alias = specAlias(['apps/link/a.md', 'specs/b.md'], LINKS);
+  assert.equal(alias('specs/a.md'), 'apps/link/a.md');
+  assert.equal(alias('apps/link/b.md'), 'specs/b.md');
+  assert.equal(alias('other.md'), 'other.md');
+  const allowed = linksOf({ one: { real: '/s', allowed: true }, two: { real: '/s', allowed: true } });
+  assert.equal(specAlias(['two/a.md'], allowed)('one/a.md'), 'two/a.md');
+});
+
+test('a picked link folder, and a folder that holds one, give the specs of the link', async () => {
+  const links = linksOf({ 'docs/link': { real: '/ws/specs', inside: 'specs' } });
+  const all = ['docs/link/us-1.us.md', 'specs/us-1.us.md'];
+  const source = createSpecSource(async (paths) => paths.map((path) => ({ path, text: '---\nid: US-1\n---\n# One' })));
+  const saved = resolveSpecLinks(all, links, {}).paths;
+  assert.deepEqual(saved, ['specs/us-1.us.md']);
+  await source.load(saved);
+  for (const root of ['docs/link', 'docs']) {
+    const picked = resolveSpecLinks(all, links, { roots: [root] }).paths;
+    const items = await source.preview({}, picked);
+    assert.deepEqual(underRoots(items, [root]).map(({ path }) => path), ['docs/link/us-1.us.md'], root);
+  }
 });
