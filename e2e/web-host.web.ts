@@ -35,6 +35,8 @@ test.describe('@web web host', () => {
   });
 
   test('the open tabs list works with the keyboard only', async ({ page }) => {
+    // The page starts on Home: that is one open tab.
+    await expect(page.locator('#app #sb-open-tabs-btn')).toHaveText('1');
     for (const name of ['index.md', 'rules.md', 'page.html']) {
       await openFile(page, name);
       await expect(page).toHaveURL(new RegExp(name));

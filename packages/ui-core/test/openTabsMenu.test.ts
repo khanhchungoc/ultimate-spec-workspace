@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { formatOpenTabCountBadge, renderOpenTabRowHtml, splitTabPath } from '../src/ui/openTabsMenu.ts';
+import type { OpenTabItem, StorageAdapter } from '../src/adapter.ts';
+import { attachAdapterTabsMenu, formatOpenTabCountBadge, renderOpenTabRowHtml, splitTabPath } from '../src/ui/openTabsMenu.ts';
+import { StubEl } from './stubDom.ts';
 
 test('splitTabPath splits nested, backslash, and root paths', () => {
   assert.deepEqual(splitTabPath('docs/auth/login.md'), { base: 'login.md', dir: 'docs/auth' });
@@ -9,9 +11,9 @@ test('splitTabPath splits nested, backslash, and root paths', () => {
   assert.deepEqual(splitTabPath('README.md'), { base: 'README.md', dir: '' });
 });
 
-test('formatOpenTabCountBadge shows count only when 2 or more tabs are open', () => {
-  assert.deepEqual(formatOpenTabCountBadge(0), { text: '', label: 'Open tabs' });
-  assert.deepEqual(formatOpenTabCountBadge(1), { text: '', label: 'Open tabs' });
+test('formatOpenTabCountBadge shows the count, and names it from 2 tabs', () => {
+  assert.deepEqual(formatOpenTabCountBadge(0), { text: '0', label: 'Open tabs' });
+  assert.deepEqual(formatOpenTabCountBadge(1), { text: '1', label: 'Open tabs' });
   assert.deepEqual(formatOpenTabCountBadge(2), { text: '2', label: 'Open tabs (2)' });
   assert.deepEqual(formatOpenTabCountBadge(7), { text: '7', label: 'Open tabs (7)' });
 });
@@ -64,4 +66,49 @@ test('settings and tab dropdowns share unified styling and tab dropdown prioriti
   assert.match(historyCss, /\.sb-nav-menu-label\s*\{[\s\S]*?flex:\s*0\s+0\s+auto;[\s\S]*?max-width:\s*min\(56ch,/);
   assert.match(historyCss, /\.sb-nav-menu-folder\s*\{[\s\S]*?flex:\s*1\s+1\s+0;/);
   assert.match(historyCss, /\.sb-open-tab-dirty\s*\{[\s\S]*?width:\s*8px;[\s\S]*?height:\s*8px;[\s\S]*?background:\s*var\(--sb-alert-warning\);/);
+});
+
+/** The menu of a host with the given tabs, opened by a click. */
+async function openMenu(host: Partial<StorageAdapter>) {
+  const made: StubEl[] = [];
+  const doc = {
+    createElement: () => made[made.push(new StubEl(doc)) - 1],
+    activeElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const btn = new StubEl(doc);
+  attachAdapterTabsMenu(btn as unknown as HTMLButtonElement, { switchToTab: async () => {}, ...host } as StorageAdapter);
+  btn.fire('click', { stopPropagation() {}, detail: 1 });
+  await new Promise((r) => setImmediate(r));
+  const menu = made[0];
+  const list = menu.querySelector('.sb-open-tabs-list');
+  const click = (cls: string) => {
+    const target = { closest: (sel: string) => (sel === cls ? target : null) };
+    menu.fire('click', { target });
+  };
+  return { btn, menu, list, click };
+}
+
+const oneTab: OpenTabItem = { id: 'a', path: 'a.md', title: 'a.md', active: true };
+
+test('the button shows "1" for one tab, and "New tab" asks the host for Home', async () => {
+  const opened: string[] = [];
+  const m = await openMenu({ getOpenTabs: async () => [oneTab], openInNewTab: async (path) => void opened.push(path) });
+  assert.equal(m.btn.querySelector('.sb-open-tabs-count').textContent, '1');
+  assert.match(m.list.innerHTML, /sb-open-tab-new/);
+  m.click('.sb-open-tab-new');
+  assert.deepEqual(opened, ['']);
+  assert.equal(m.btn.getAttribute('aria-expanded'), 'false');
+});
+
+test('"New tab" stays on an empty or failed list, and is absent without openInNewTab', async () => {
+  const openInNewTab = async () => {};
+  for (const getOpenTabs of [async () => [], () => Promise.reject(new Error('no'))]) {
+    const m = await openMenu({ getOpenTabs, openInNewTab });
+    assert.match(m.list.innerHTML, /sb-open-tab-new/);
+    assert.equal(m.list.getAttribute('role'), 'menu');
+  }
+  const none = await openMenu({ getOpenTabs: async () => [oneTab] });
+  assert.doesNotMatch(none.list.innerHTML, /sb-open-tab-new/);
 });

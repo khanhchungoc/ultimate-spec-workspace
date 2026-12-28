@@ -47,16 +47,13 @@
 
 .sb-tree-copy-btn {
   height: 18px;
-  color: var(--sb-fg);
+  /* The row's own text colour: it stays readable on every row highlight. */
+  color: inherit;
 }
 
 .sb-tree-copy-btn:hover {
-  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
-  color: var(--sb-accent);
-}
-
-.sb-tree-copy-btn.is-copied {
-  color: var(--sb-accent);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: inherit;
 }
 
 .sb-tree-change,

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppSession } from '../src/ui/appSession.ts';
+import { appToolbarHtml } from '../src/ui/appToolbarHtml.ts';
 import { createFolderPane } from '../src/ui/folderPane.ts';
 
 type Handler = (e: unknown) => void;
@@ -111,4 +112,11 @@ test('a drag, an arrow key and a double-click save the height, and the pin is sa
   assert.equal(m.session.settings.folderPanePinned, false);
   assert.equal(m.button.attrs.get('aria-pressed'), 'false');
   assert.equal(m.saves(), 5);
+});
+
+test('the pin button is hidden for now, so a saved pin shows no pane', () => {
+  assert.match(appToolbarHtml(false, false), /id="sb-folder-pane-btn" type="button" hidden /);
+  const m = mount({ folderPanePinned: true });
+  m.button.hidden = true;
+  assert.equal(m.pane.pinned(), false);
 });

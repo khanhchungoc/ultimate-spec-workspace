@@ -88,7 +88,8 @@ export function createFolderPane(
   return {
     el,
     button,
-    pinned: () => session.settings.folderPanePinned === true,
+    // A hidden button turns pinning off, so no one is left with a pane they cannot close.
+    pinned: () => !button.hidden && session.settings.folderPanePinned === true,
     setPinned(pinned) {
       session.settings = { ...session.settings, folderPanePinned: pinned };
       button.setAttribute('aria-pressed', String(pinned));

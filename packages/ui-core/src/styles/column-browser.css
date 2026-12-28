@@ -313,6 +313,11 @@
   bottom: 10px;
 }
 
+/* The bar along the bottom lies over the columns: the last row can be scrolled above it. */
+.sb-colb-view.has-x .sb-colb-col {
+  padding-bottom: calc(10px + var(--space-4));
+}
+
 .sb-colb.is-narrow .sb-colb-bar-y {
   right: 0;
 }

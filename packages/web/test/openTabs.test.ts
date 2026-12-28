@@ -181,3 +181,11 @@ test('closing another browser tab is not faked; malformed messages are ignored',
   assert.equal(tabs.getTabs().length, 1);
   tabs.destroy();
 });
+
+test('a page that starts on Home lists it until a path is recorded', () => {
+  const tabs = createWebOpenTabs({ onNavigate: () => undefined, createChannel: () => null, startsOnHome: true });
+  assert.deepEqual(tabs.getTabs(), [{ id: 'path:', path: '', title: 'Home', active: true, canClose: false }]);
+  tabs.setActivePath('a.md');
+  assert.deepEqual(tabs.getTabs().map((t) => t.path), ['a.md']);
+  tabs.destroy();
+});
