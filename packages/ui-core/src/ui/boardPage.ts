@@ -508,7 +508,7 @@ const hasTools = ({ model, scope, view }: BoardPageData): boolean => view !== 's
 function tabsHtml({ model, page, scope, view, changes }: BoardPageData): string {
   if (page ? !page.tabs : !model || scopeNode(model, scope).children.length === 0) return '';
   const path = model?.items.get(scope)?.path;
-  return specTabsHtml(view, Boolean(page), (path && changes?.get(path)) || null);
+  return specTabsHtml(view, (page && model?.items.get(scope)?.level) || null, (path && changes?.get(path)) || null);
 }
 
 function countText(data: BoardPageData, state: BoardPageState): string {
@@ -528,7 +528,7 @@ const SEARCH_LABEL = 'Search epics and stories by ID or title';
 function toolsHtml(data: BoardPageData, state: BoardPageState): string {
   return (
     `<div class="sb-bp-tools">` +
-    `<label class="sb-bp-find">${iconSvg('search', 14)}${hidden(SEARCH_LABEL)}<input type="search" data-bp-input="query" placeholder="${SEARCH_LABEL}" value="${escapeHtml(state.query)}" autocomplete="off"></label>` +
+    `<label class="sb-bp-find">${iconSvg('search', 14)}${hidden(SEARCH_LABEL)}<input type="search" data-bp-input="query" placeholder="Search by ID or title" value="${escapeHtml(state.query)}" autocomplete="off"></label>` +
     `<button type="button" class="sb-btn sb-btn-icon" data-bp-options aria-haspopup="menu" aria-expanded="false" title="Board options" aria-label="Board options">${iconSvg('more', 16)}</button>` +
     `<p class="sb-sr-only sb-bp-live" aria-live="polite">${countText(data, state)}</p>` +
     `</div>`
@@ -546,13 +546,18 @@ export function boardOptions(data: BoardPageData, setSort: (sort: SpecSort) => v
   ];
 }
 
+/** The tabs, with the tools of Board and List at the right end. */
+function tabRowHtml(data: BoardPageData, state: BoardPageState): string {
+  const row = tabsHtml(data) + (hasTools(data) ? toolsHtml(data, state) : '');
+  return row && `<div class="sb-bp-tabrow">${row}</div>`;
+}
+
 /** Pure HTML so tests need no browser. */
 export function renderBoardPageHtml(data: BoardPageData, state: BoardPageState): string {
   const head = data.model && data.model.items.size > 0 ? headHtml(data.model, scopeNode(data.model, data.scope), data, state) : '';
   return (
     `<div class="sb-bp"><header class="sb-bp-head">${head}</header>` +
-    tabsHtml(data) +
-    (hasTools(data) ? toolsHtml(data, state) : '') +
+    tabRowHtml(data, state) +
     `<div class="sb-bp-results">${resultsHtml(data, state)}</div></div>`
   );
 }

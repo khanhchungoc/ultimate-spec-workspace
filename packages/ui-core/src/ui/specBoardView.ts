@@ -19,7 +19,7 @@ import { isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg } from './icons.ts';
 import type { createLinkActionController } from './linkPreview.ts';
-import { createOutsideNotice } from './outsideLinksNotice.ts';
+import { createOutsideNotice, renderFolderBar } from './outsideLinksNotice.ts';
 import { showSpecColumns } from './specColumns.ts';
 import { labelSpecRefs } from './specHeaderExtras.ts';
 import { createSpecFoldersPage, type SpecFoldersPageController } from './specFoldersPage.ts';
@@ -224,7 +224,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     },
     openFolders: () => openFoldersView('', 'change'),
   });
-  const showOutsideNotice = (focused?: Element | null) => outsideNotice.render(docEl, boardOutside, session.multiRoot, focused);
+  const showOutsideNotice = (focused?: Element | null, host = docEl) => outsideNotice.render(host, boardOutside, session.multiRoot, focused);
 
   const handlesPath = (path: string): boolean => path === BOARD_VIEW_PATH || path === SPEC_FOLDERS_VIEW_PATH;
 
@@ -396,6 +396,14 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
         scroller
       );
     }
+    // The page of a spec has the same lines above its header as the board. A story has no board, so it has none.
+    const above = itemPage?.tabs ? container.parentElement : null;
+    if (above) showSpecsNotices(container.ownerDocument.activeElement, above);
+  }
+
+  function showSpecsNotices(focused: Element | null | undefined, host: HTMLElement = docEl) {
+    renderFolderBar(host, session.settings.specFolders?.roots?.[0], () => pickSpecFolder(''));
+    showOutsideNotice(focused, host);
   }
 
   function renderBoardView() {
@@ -404,8 +412,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     const focused = docEl.ownerDocument?.activeElement;
     clearPage();
     mountPage(docEl, session.settings.specView ?? 'board');
-    renderBoardFolder();
-    showOutsideNotice(focused);
+    showSpecsNotices(focused);
     scheduleStickyUpdate();
   }
 
@@ -700,23 +707,6 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     });
     deps.fileBrowser.setSpecState?.(session.settings);
     void refreshSpecs();
-  }
-
-  /** Above the board: which folder it shows, and the way back to all specs. */
-  function renderBoardFolder() {
-    docEl.querySelector('.sb-bp-folder')?.remove();
-    const root = session.settings.specFolders?.roots?.[0];
-    if (!root) return;
-    const bar = document.createElement('div');
-    bar.className = 'sb-bp-folder';
-    bar.innerHTML = `${iconSvg('folder', 14)}<span></span><button type="button" class="sb-btn sb-btn-compact">Show all specs</button>`;
-    const label = bar.querySelector('span');
-    if (label) label.textContent = `Folder: ${root}`;
-    bar.querySelector('button')?.addEventListener('click', () => {
-      pickSpecFolder('');
-      if (session.activePath === BOARD_VIEW_PATH) renderBoardFolder();
-    });
-    docEl.prepend?.(bar);
   }
 
   /** Fades the deleted cards out, then draws the board without them. */

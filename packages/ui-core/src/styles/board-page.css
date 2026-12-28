@@ -39,7 +39,9 @@
 .sb-bp-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-left: calc(-1 * var(--space-6)); }
 
 /* Tabs */
-.sb-bp-tabs { display: flex; gap: var(--space-4); margin-bottom: var(--space-12); border-bottom: 1px solid var(--sb-border); }
+/* The tools of Board and List are at the right end of the row. The line below is drawn by its two parts. */
+.sb-bp-tabrow { display: flex; flex-wrap: wrap; margin-bottom: var(--space-12); }
+.sb-bp-tabs { display: flex; flex: 1 0 auto; gap: var(--space-4); border-bottom: 1px solid var(--sb-border); }
 .sb-bp .sb-bp-tab { display: inline-flex; align-items: center; gap: var(--space-6); min-height: 32px; padding: 0 var(--space-10); border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: var(--text-md); color: var(--sb-muted); white-space: nowrap; }
 .sb-bp .sb-bp-tab:hover { color: var(--sb-fg); }
 .sb-bp .sb-bp-tab[aria-selected="true"] { border-bottom-color: var(--sb-accent); color: var(--sb-fg); font-weight: var(--weight-semibold); }
@@ -50,8 +52,8 @@
 .sb-spec-board-tab :is(.sb-right-panel, #sb-right-panel-btn, #sb-dots, .sb-jump-pill, .sb-diff-overview) { display: none !important; }
 
 /* Search and options */
-.sb-bp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin-bottom: var(--space-16); }
-.sb-bp-find { position: relative; display: flex; align-items: center; flex: 0 1 320px; margin-left: auto; color: var(--sb-muted); }
+.sb-bp-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-8); padding: var(--space-4) 0 var(--space-4) var(--space-12); border-bottom: 1px solid var(--sb-border); }
+.sb-bp-find { position: relative; display: flex; align-items: center; width: 280px; color: var(--sb-muted); }
 .sb-bp-find svg { position: absolute; left: var(--space-10); pointer-events: none; }
 .sb-bp input { box-sizing: border-box; min-height: 32px; font: inherit; font-size: var(--text-md); color: var(--sb-input-fg); background: var(--sb-input-bg); border: 1px solid var(--sb-input-border); border-radius: var(--radius-md); padding: 0 var(--space-8); }
 .sb-bp .sb-bp-find input { width: 100%; padding-left: var(--space-32); }
@@ -192,12 +194,16 @@
 }
 
 @container (max-width: 720px) {
-  .sb-bp-find { order: 1; flex-basis: 100%; }
-  .sb-bp-tools > .sb-btn { margin-left: auto; }
   .sb-bp-wide,
   .sb-bp-edge { display: none; }
   .sb-bp-list th:nth-child(2) { width: 28%; }
   .sb-bp-list { --sb-bp-step: 8px; }
+}
+
+/* Too narrow for one row: the tools take a second line, below the line of the tabs. */
+@container (max-width: 640px) {
+  .sb-bp-tools { flex: 1 0 100%; padding: var(--space-8) 0 0; border-bottom: 0; }
+  .sb-bp-find { flex: 1 1 0; }
 }
 
 @media (pointer: coarse) {
