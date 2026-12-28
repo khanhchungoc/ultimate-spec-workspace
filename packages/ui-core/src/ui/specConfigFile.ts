@@ -12,13 +12,19 @@ export interface SpecConfigFile {
   update(fix: (text: string) => string): Promise<string>;
 }
 
+/**
+ * The file at the top of the workspace only. Without a document path, a host also looks next to the open file,
+ * so a nested `.spec-explorer.yaml` would stand in for a missing one. As its own document it stays at the top.
+ */
+const readRootFile = (adapter: StorageAdapter): Promise<string> => adapter.readTextFile!(SPEC_CONFIG_FILE, SPEC_CONFIG_FILE);
+
 export function createSpecConfigFile(adapter: StorageAdapter): SpecConfigFile {
   let queue: Promise<unknown> = Promise.resolve();
 
   async function read(): Promise<string> {
     if (!adapter.readTextFile) throw new Error('This host cannot read the file');
     try {
-      return await adapter.readTextFile(SPEC_CONFIG_FILE);
+      return await readRootFile(adapter);
     } catch (error) {
       // Only a file that is not in the folder is missing. All other failures must not lead to a new file over it.
       if (!/File not found/.test(String(error))) throw error;
@@ -126,7 +132,7 @@ export function createTeamSetupSync(
     const existing = session.settings.specFolders;
     if (hasLocalSpecChoices(existing)) return;
     try {
-      const parsed = parseSpecConfigYaml(await adapter.readTextFile(SPEC_CONFIG_FILE));
+      const parsed = parseSpecConfigYaml(await readRootFile(adapter));
       if (parsed) apply({ ...existing, ...parsed });
     } catch {
       // Ignore unreadable config files.

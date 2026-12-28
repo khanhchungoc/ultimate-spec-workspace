@@ -98,7 +98,7 @@
 .sb-bp .sb-pin { opacity: 0; }
 .sb-bp :is(.sb-bp-card, .sb-bp-list tr):hover .sb-pin,
 .sb-bp .sb-pin:is(:focus-visible, [aria-pressed="true"]) { opacity: 1; }
-.sb-pin > .sb-icon { width: 14px; height: 14px; }
+.sb-pin > .sb-icon { width: 16px; height: 16px; }
 .sb-pin[aria-pressed="true"] { color: var(--sb-accent); }
 .sb-pin[aria-pressed="true"] > .sb-icon { fill: currentColor; }
 /* On a card it is at the end of the title, with its own room. The copy button moves to its left. */

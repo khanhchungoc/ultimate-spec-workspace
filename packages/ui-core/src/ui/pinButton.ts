@@ -8,5 +8,5 @@ import { iconSvg } from './icons.ts';
 export function pinButtonHtml(model: SpecModel, item: SpecItem, attributes: string): string {
   const on = model.pinned.has(item.key);
   const text = escapeHtml(on ? `Unpin ${item.title}` : `Pin ${item.title} to the top`);
-  return `<button type="button" class="sb-pin sb-icon-btn is-lg" ${attributes} aria-pressed="${on}" title="${text}" aria-label="${text}">${iconSvg('pin', 14)}</button>`;
+  return `<button type="button" class="sb-pin sb-icon-btn is-lg" ${attributes} aria-pressed="${on}" title="${text}" aria-label="${text}">${iconSvg('pin', 16)}</button>`;
 }

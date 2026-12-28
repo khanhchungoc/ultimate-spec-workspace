@@ -110,3 +110,28 @@ test('Home has room for the folder columns only when the specs were read and the
   assert.equal(has({ noSpecs: false, map: null }), false);
   assert.equal(has({ noSpecs: true, map: map([item('a', 'story', null, 'Done')]) }), false);
 });
+
+const epics = Array.from({ length: 10 }, (_, i) => item(`E${i}`, 'epic'));
+const pinMap = (pins: string[], more: object = {}) => ({
+  ...map(epics), specs: buildSpecModel(epics, {}, new Set(pins)), togglePin: () => undefined, ...more,
+});
+const buttons = (html: string) => [...html.matchAll(/data-home-action="toggle-pin" data-key="(\w+)" aria-pressed="(\w+)"/g)].map(([, key, on]) => `${key} ${on}`);
+
+test('Home: a pinned row beyond the 8 row limit comes first, and the title says why', () => {
+  const plain = storyMapHtml(pinMap([], { times: new Map([['E0.md', 1]]) }));
+  assert.doesNotMatch(plain, /data-scope="E9"/);
+  assert.match(plain, />Latest change first</);
+  const html = storyMapHtml(pinMap(['E9'], { times: new Map([['E0.md', 1]]) }));
+  assert.match(html, /data-scope="E9"/);
+  assert.match(html, />Pinned first, then latest change</);
+  assert.deepEqual(buttons(html).slice(0, 2), ['E9 true', 'E0 false']);
+  assert.equal(buttons(html).length, 8);
+});
+
+test('Home: no pin button without the right to pin, on a deleted epic, or on a group row', () => {
+  assert.deepEqual(buttons(storyMapHtml(pinMap(['E0'], { togglePin: undefined }))), []);
+  const gone = new Map([['E0.md', { kind: 'deleted' as const, updating: false }]]);
+  assert.equal(buttons(storyMapHtml(pinMap(['E0'], { changes: gone }))).some((b) => b.startsWith('E0 ')), false);
+  const loose = [item('E', 'epic'), item('s', 'story')];
+  assert.equal(buttons(storyMapHtml({ ...map(loose), togglePin: () => undefined })).length, 1);
+});
