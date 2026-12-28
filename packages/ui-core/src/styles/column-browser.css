@@ -126,7 +126,7 @@
 }
 
 .sb-colb .sb-colb-row {
-  /* The colour of the row's state. */
+  /* The colour of the row's state, shared with the button over it. */
   --sb-colb-tint: transparent;
   align-items: center;
   gap: var(--space-6);
@@ -134,10 +134,6 @@
   padding-inline: var(--space-6);
   white-space: nowrap;
   user-select: none;
-}
-
-.sb-colb .sb-colb-row.has-end {
-  padding-inline-end: 0;
 }
 
 .sb-colb .sb-colb-row > .sb-tree-item-label {
@@ -177,43 +173,19 @@
   background: var(--sb-accent);
 }
 
-.sb-colb-chev {
-  flex: none;
-  align-self: stretch;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  margin-block: -2px;
-  color: var(--sb-muted);
-}
-
-.sb-colb-headings {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  cursor: pointer;
-}
-
-.sb-colb-headings:hover,
-.sb-colb-headings[aria-expanded="true"] {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
-/* Hidden, it keeps its room: a name is the same at rest and on hover. */
+/* Over the end of the name: names have the full width, and are not cut again on hover. */
 .sb-colb-actions {
-  flex: none;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-4);
   display: flex;
   align-items: center;
-  margin-inline-start: calc(-1 * var(--space-4));
+  background: linear-gradient(var(--sb-colb-tint), var(--sb-colb-tint)), var(--sb-pop-bg);
   opacity: 0;
   pointer-events: none;
 }
 
-.sb-colb-row:is(:hover, :focus-within) > .sb-colb-actions,
+.sb-colb-row:hover > .sb-colb-actions,
 .sb-colb-actions:has(.is-copied) {
   opacity: 1;
   pointer-events: auto;

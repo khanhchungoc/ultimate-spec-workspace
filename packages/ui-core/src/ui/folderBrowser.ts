@@ -21,7 +21,7 @@ export interface FolderBrowserDeps {
   loadDir(dir: string): Promise<FileTreeNode[]>;
   rows(): FileRowRules;
   reload(): Promise<void>;
-  openFile(path: string, headingSlug: string | null): void;
+  openFile(path: string, headingSlug: string | null): void | Promise<void>;
   scrollToHeading(slug: string): void;
   bookmark(path: string, kind: 'file' | 'dir'): void;
   searchInFolder(dir: string): void;
@@ -64,10 +64,11 @@ function columnHost(session: AppSession, deps: FolderBrowserDeps, close: () => v
     },
     activePath: () => session.activePath,
     open(path, headingSlug) {
-      close();
+      // The columns lie over the top of the page, where the heading comes.
+      if (headingSlug) close();
       // The open file is not read again for one of its headings.
       if (headingSlug && path === session.activePath) deps.scrollToHeading(headingSlug);
-      else deps.openFile(path, headingSlug);
+      else return deps.openFile(path, headingSlug);
     },
     openInNewTab: openInNewTab && ((path) => void openInNewTab(path, null, session.activePath)),
     async headings(path) {

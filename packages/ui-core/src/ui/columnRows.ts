@@ -16,8 +16,6 @@ export interface RowState {
   copy: boolean;
 }
 
-const isMarkdown = (name: string): boolean => /\.(md|markdown)$/i.test(name);
-
 export function columnFileRowHtml(node: FileTreeNode, state: RowState): string {
   const isDir = node.kind === 'dir';
   const path = escapeHtml(node.path);
@@ -25,17 +23,11 @@ export function columnFileRowHtml(node: FileTreeNode, state: RowState): string {
   const icon = isDir
     ? `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(state.onPath ? 'folder-open' : 'folder', TREE_ICON)}</span>`
     : treeFileIconHtml(node.path);
-  let end = '';
-  if (isDir) end = `<span class="sb-colb-chev" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>`;
-  else if (isMarkdown(node.name)) {
-    end = `<button type="button" class="sb-colb-chev sb-colb-headings" tabindex="-1" data-colb-headings="${path}" aria-expanded="${state.headings}" aria-label="Headings of ${name}" title="Show headings">${iconSvg('chevron-right', 12)}</button>`;
-  }
   const cls = [
     'sb-tree-item sb-colb-row',
     state.cursor ? 'is-selected' : '',
     state.onPath || state.headings ? 'is-on-path' : '',
     state.open ? 'is-open' : '',
-    end ? 'has-end' : '',
     state.marker.cls.trim(),
   ].join(' ');
   const data = isDir ? `data-toggle-dir="${path}" aria-expanded="${state.onPath}"` : `data-open-path="${path}"`;
@@ -43,7 +35,7 @@ export function columnFileRowHtml(node: FileTreeNode, state: RowState): string {
   return (
     `<div class="${cls}" role="option" tabindex="${state.cursor ? 0 : -1}" aria-selected="${state.cursor}"${state.open ? ' aria-current="page"' : ''} ${data}${root} title="${name}" aria-label="${name}">` +
     `${icon}<span class="sb-tree-item-label" data-colb-name="${name}">${name}</span>${state.marker.html}` +
-    `<span class="sb-colb-actions">${state.copy ? copyLinkButtonHtml(node.path, isDir ? 'folder' : 'file') : ''}</span>${end}</div>`
+    `<span class="sb-colb-actions">${state.copy ? copyLinkButtonHtml(node.path, isDir ? 'folder' : 'file') : ''}</span></div>`
   );
 }
 

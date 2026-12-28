@@ -9,7 +9,7 @@ import { columnDirs, cutMiddle, movedPath, nearestExisting, typeAheadIndex } fro
 import { columnHtml, emptyHtml, errorHtml, columnFileRowHtml, headingRowHtml, hiddenToggleHtml, loadingHtml } from './columnRows.ts';
 import { handleCopyLinkClick } from './copyLinkButton.ts';
 import { wantsNewTab } from './contextMenu.ts';
-import type { FileRowRules } from './fileBrowser.ts';
+import { isMarkdownFile, type FileRowRules } from './fileBrowser.ts';
 import { attachFileManagement, baseName, parentDir, type FileManageContext } from './fileManage.ts';
 import { iconSvg } from './icons.ts';
 import { jumpBehavior } from './motion.ts';
@@ -27,7 +27,8 @@ export interface ColumnBrowserHost {
   loadFolder(dir: string): Promise<FileTreeNode[]>;
   rows: FileRowRules;
   activePath(): string;
-  open(path: string, headingSlug: string | null): void;
+  /** Without a heading the columns stay open. Resolves when the file is on screen. */
+  open(path: string, headingSlug: string | null): void | Promise<void>;
   openInNewTab?(path: string): void;
   headings(path: string): Promise<SearchHeading[]>;
   /** Undefined: the list is read only. */
@@ -52,7 +53,7 @@ const MAX_WIDTH = 640;
 const NARROW = 480;
 const LOAD_DELAY_MS = 200;
 /** Longer than a smooth scroll to the newest column. */
-const REVEAL_MS = 500;
+const REVEAL_MS = 400;
 const HEADINGS_KEY = '#headings';
 
 type Listing = FileTreeNode[] | 'loading' | 'error';
@@ -74,7 +75,9 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   let headings: SearchHeading[] | 'loading' | 'error' = 'loading';
   let narrow = false;
   let hasFocus = false;
-  let revealUntil = 0;
+  /** On the way to the newest column. Ends there, or when the user takes over. */
+  let revealing = false;
+  let revealTimer: ReturnType<typeof setTimeout> | null = null;
   let typed = '';
   let typedTimer: ReturnType<typeof setTimeout> | null = null;
   let previewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -206,7 +209,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     cols.scrollLeft = scrollLeft;
     if (refocus) (slug ? cols.querySelector<HTMLElement>(`[data-colb-slug="${CSS.escape(slug)}"]`) : null)?.focus({ preventScroll: true }) ?? focusCursor();
     // Drawing again stopped the scroll to a new column.
-    if (Date.now() < revealUntil) reveal();
+    if (revealing) reveal();
   }
 
   /** Each column needs one row that Tab can reach, also when the selection is elsewhere. */
@@ -223,6 +226,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     row?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
+  const atEnd = (): boolean => cols.scrollLeft + cols.clientWidth >= cols.scrollWidth - 1;
+
   /** The newest column is the one to see. Call it last: any other scroll of the columns stops it. */
   function reveal(): void {
     for (const c of columns()) {
@@ -230,8 +235,13 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       const box = c.getBoundingClientRect();
       if (row && (row.top < box.top || row.bottom > box.bottom)) c.scrollTop += row.top - box.top - (box.height - row.height) / 2;
     }
-    revealUntil = Date.now() + REVEAL_MS;
+    revealing = !atEnd();
     cols.scrollTo?.({ left: cols.scrollWidth, behavior: jumpBehavior(cols) });
+    if (revealTimer) clearTimeout(revealTimer);
+    // The browser stops a smooth scroll when the page behind scrolls, as it does when a file opens.
+    revealTimer = setTimeout(() => {
+      if (revealing) cols.scrollLeft = cols.scrollWidth;
+    }, REVEAL_MS);
   }
 
   // ---- names ------------------------------------------------------------------
@@ -311,7 +321,18 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     }, LOAD_DELAY_MS);
   }
 
-  function showHeadings(path: string): void {
+  /** The file opens behind the columns, and a Markdown file shows its headings in the last column. */
+  function openHere(path: string): void {
+    if (isMarkdownFile(path)) showHeadings(path, false);
+    else select(path);
+    void Promise.resolve(host.open(path, null)).then(() => {
+      // Unsaved text of the file is known only now.
+      if (headingsOf === path) void loadHeadings(path);
+      else render();
+    });
+  }
+
+  function showHeadings(path: string, focusFirst: boolean): void {
     cursor = path;
     dir = parentDir(path);
     headingsOf = path;
@@ -321,7 +342,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     reveal();
     void loadHeadings(path).then(() => {
       if (headingsOf !== path) return;
-      cols.querySelector<HTMLElement>('.sb-colb-heading')?.focus({ preventScroll: true });
+      if (focusFirst) cols.querySelector<HTMLElement>('.sb-colb-heading')?.focus({ preventScroll: true });
       reveal();
     });
   }
@@ -343,11 +364,11 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     if (colbHidden !== undefined) {
       if (!shownHidden.delete(colbHidden)) shownHidden.add(colbHidden);
       render();
-    } else if (colbSlug !== undefined) host.open(headingsOf, colbSlug);
+    } else if (colbSlug !== undefined) void host.open(headingsOf, colbSlug);
     else if (toggleDir !== undefined) enter(toggleDir);
     else if (openPath !== undefined) {
       if (newTab && host.openInNewTab) host.openInNewTab(openPath);
-      else host.open(openPath, null);
+      else openHere(openPath);
     }
   }
 
@@ -357,14 +378,12 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     const target = e.target as HTMLElement;
     if (handleCopyLinkClick(e, doc, host.files?.fileOp)) return;
     if (target.closest('input')) return;
-    const headingsButton = target.closest<HTMLElement>('[data-colb-headings]');
     const retry = target.closest<HTMLElement>('[data-colb-retry]');
     if (retry) {
       read.delete(retry.dataset.colbRetry!);
       render();
       return;
     }
-    if (headingsButton) return showHeadings(headingsButton.dataset.colbHeadings!);
     const row = target.closest<HTMLElement>('.sb-colb-row');
     if (row) activate(row, wantsNewTab(e));
   });
@@ -377,6 +396,12 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   cols.addEventListener('mousedown', (e) => {
     if (e.button === 1) e.preventDefault();
   });
+  cols.addEventListener('scroll', () => {
+    if (atEnd()) revealing = false;
+  }, { passive: true });
+  for (const type of ['wheel', 'pointerdown', 'keydown']) {
+    cols.addEventListener(type, () => (revealing = false), { passive: true, capture: true });
+  }
   back.addEventListener('click', goBack);
   el.querySelector('.sb-colb-close')?.addEventListener('click', () => host.close?.());
   el.addEventListener('focusin', () => (hasFocus = true));
@@ -441,7 +466,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   function goRight(row: HTMLElement): void {
     const { openPath, toggleDir } = row.dataset;
     if (toggleDir !== undefined) enter(toggleDir, true);
-    else if (openPath !== undefined && row.querySelector('[data-colb-headings]')) showHeadings(openPath);
+    else if (openPath !== undefined && isMarkdownFile(openPath)) showHeadings(openPath, true);
   }
 
   function goLeft(row: HTMLElement): void {
@@ -522,7 +547,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
         render,
         isExpanded: (folder) => columnDirs(dir).includes(folder),
         expandDir: (folder) => enter(folder),
-        open: (path) => host.open(path, null),
+        open: openHere,
         openInNewTab: host.openInNewTab,
         isPathHidden: (path) => {
           const node = nodeAt(path);
@@ -574,6 +599,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     destroy() {
       if (previewTimer) clearTimeout(previewTimer);
       if (typedTimer) clearTimeout(typedTimer);
+      if (revealTimer) clearTimeout(revealTimer);
       observer?.disconnect();
       manage?.destroy();
       el.remove();

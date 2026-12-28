@@ -1280,12 +1280,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   /** A file picked in the file list or in the columns. */
-  function openFromList(path: string, headingSlug: string | null, opts?: { compareHead?: boolean }) {
+  async function openFromList(path: string, headingSlug: string | null, opts?: { compareHead?: boolean }) {
     if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
     // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
-    if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
-    else if (opts?.compareHead && isMarkdownFile(path)) void openFileWithCompareHead(path, headingSlug);
-    else void loadFile(path, headingSlug);
+    if (!isSpecBrowserFile(path) && adapter.openInNewTab) await adapter.openInNewTab(path);
+    else if (opts?.compareHead && isMarkdownFile(path)) await openFileWithCompareHead(path, headingSlug);
+    else await loadFile(path, headingSlug);
   }
 
   /** Open the full-screen Search page limited to a folder. */
