@@ -1,7 +1,6 @@
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor, type DiagramKind } from './classifyDiagram.ts';
 export { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor, type DiagramKind };
-import { iconSvg } from '../ui/icons.ts';
 import { LruCache } from '../ui/lruCache.ts';
 import {
   attachDiagramInteraction,
@@ -10,7 +9,16 @@ import {
   scaledContentHeight,
   hideUntilReady,
 } from './diagramInteraction.ts';
-import { createEmbedControls, loadDiagramFont, readDiagramLook, supportsEmbedView } from './diagramEmbed.ts';
+import {
+  createEmbedControls,
+  loadDiagramFont,
+  mountFullscreenControl,
+  readDiagramLook,
+  supportsEmbedView,
+  supportsHostActions,
+  type DiagramCreationUi,
+  type HostActionsPayload,
+} from './diagramEmbed.ts';
 import { connectPreviewFrame, prepareSandboxedSrcdoc, type PreviewFrame } from './htmlPreview.ts';
 import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
@@ -54,6 +62,9 @@ export interface DiagramMountHandle {
   pickItemAt: (clientX: number, clientY: number) => Promise<PickedDiagramItem | null>;
   updateContent: (nextContent: string) => void;
   updateCallbacks: (nextCallbacks: DiagramMountCallbacks) => void;
+  enterEdit?: (creation?: DiagramCreationUi) => void;
+  exitEdit?: () => void;
+  setCreationBusy?: (busy: boolean) => void;
   getCard: () => HTMLElement;
   getIframe: () => HTMLIFrameElement | null;
   destroy: () => void;
@@ -154,137 +165,6 @@ function createActionButton(
   return btn;
 }
 
-interface FullscreenController {
-  button: HTMLButtonElement;
-  /** `native: false` fills the window without the browser's own full screen. */
-  enter: (native?: boolean) => void;
-  onChange: ((isFullscreen: boolean) => void) | null;
-  toggle: () => void;
-  exit: () => void;
-  destroy: () => void;
-}
-
-function setupFullscreenControl(
-  doc: Document,
-  card: HTMLElement,
-  fsBtn: HTMLButtonElement,
-  startFullscreen = false
-): FullscreenController {
-  let nativeFsActive = false;
-
-  const syncUi = (isFs: boolean) => {
-    const label = isFs ? 'Exit Fullscreen' : 'Full screen';
-    if (isFs) fsBtn.textContent = `\u2715 ${label}`;
-    else fsBtn.innerHTML = iconSvg('maximize');
-    fsBtn.title = label;
-    fsBtn.setAttribute('aria-label', label);
-    fsBtn.setAttribute('aria-pressed', String(isFs));
-    if (!isFs && card.parentElement?.style) card.parentElement.style.minHeight = '';
-    ctrl.onChange?.(isFs);
-    const raf = doc.defaultView?.requestAnimationFrame ?? ((cb: () => void) => setTimeout(cb, 0));
-    raf(() => {
-      const iframe = card.querySelector?.('iframe.sb-diagram-ultimate-iframe') as HTMLIFrameElement | null;
-      try {
-        iframe?.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
-      } catch {
-        // Frame gone or inaccessible; nothing to refit.
-      }
-    });
-  };
-
-  const exit = () => {
-    const isNativeFs = doc.fullscreenElement === card;
-    nativeFsActive = false;
-    card.classList.remove('sb-diagram-fullscreen');
-    syncUi(false);
-    if (isNativeFs && typeof doc.exitFullscreen === 'function') {
-      void Promise.resolve(doc.exitFullscreen()).catch(() => {});
-    }
-  };
-
-  const enter = (native = true) => {
-    // Keeps the card's place in the page: without it a shorter page scrolls, and the card comes back somewhere else.
-    const place = card.parentElement;
-    if (place?.offsetHeight) place.style.minHeight = `${place.offsetHeight}px`;
-    card.classList.add('sb-diagram-fullscreen');
-    syncUi(true);
-    if (native && typeof card.requestFullscreen === 'function') {
-      void Promise.resolve(card.requestFullscreen()).catch(() => {
-        // Keep CSS fullscreen class fallback active.
-      });
-    }
-  };
-
-  const toggle = () => {
-    const isFs = doc.fullscreenElement === card || card.classList.contains('sb-diagram-fullscreen');
-    if (isFs) {
-      exit();
-    } else {
-      enter();
-    }
-  };
-
-  const onFullscreenChange = () => {
-    if (doc.fullscreenElement === card) {
-      nativeFsActive = true;
-      card.classList.add('sb-diagram-fullscreen');
-      syncUi(true);
-    } else if (nativeFsActive) {
-      nativeFsActive = false;
-      card.classList.remove('sb-diagram-fullscreen');
-      syncUi(false);
-    }
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    if (!card.classList.contains('sb-diagram-fullscreen') && doc.fullscreenElement !== card) return;
-    event.preventDefault?.();
-    exit();
-  };
-
-  if (typeof doc.addEventListener === 'function') {
-    doc.addEventListener('fullscreenchange', onFullscreenChange);
-    doc.addEventListener('keydown', onKeyDown);
-  }
-
-  const ctrl: FullscreenController = {
-    button: fsBtn,
-    enter,
-    onChange: null,
-    toggle,
-    exit,
-    destroy() {
-      if (card.classList.contains('sb-diagram-fullscreen') || doc.fullscreenElement === card) {
-        exit();
-      }
-      if (typeof doc.removeEventListener === 'function') {
-        doc.removeEventListener('fullscreenchange', onFullscreenChange);
-        doc.removeEventListener('keydown', onKeyDown);
-      }
-    },
-  };
-  if (startFullscreen) card.classList.add('sb-diagram-fullscreen');
-  syncUi(startFullscreen);
-  return ctrl;
-}
-
-/** Bottom-right corner button that toggles fullscreen for the card. */
-function mountFullscreenControl(doc: Document, card: HTMLElement, startFullscreen = false): FullscreenController {
-  const btn = doc.createElement('button');
-  btn.type = 'button';
-  btn.className = 'sb-diagram-fullscreen-btn';
-  btn.addEventListener('click', () => ctrl.toggle());
-  card.appendChild(btn);
-  const ctrl = setupFullscreenControl(doc, card, btn, startFullscreen);
-  const destroy = ctrl.destroy;
-  ctrl.destroy = () => {
-    destroy();
-    btn.remove();
-  };
-  return ctrl;
-}
-
 function triggerBlobDownload(doc: Document, blob: Blob, filename: string): void {
   if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
   const url = URL.createObjectURL(blob);
@@ -348,7 +228,13 @@ interface HostBridgeOptions {
   onSaved: (text: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   /** Set for a page that shows only its drawing (diagramEmbed.ts). Null for the page's own view. */
-  getEmbed?: () => { card: HTMLElement; view: 'embed' | 'full'; theme?: 'light' | 'dark' } | null;
+  getEmbed?: () => {
+    card: HTMLElement;
+    view: 'embed' | 'full';
+    theme?: 'light' | 'dark';
+    actions?: HostActionsPayload;
+  } | null;
+  onHostAction?: (action: 'done' | 'cancel') => void;
 }
 
 function cleanSvgText(raw: string | null | undefined): string {
@@ -608,7 +494,13 @@ function createHostBridge(opts: HostBridgeOptions) {
       const hello: Record<string, unknown> = { type: 'diagram-host-hello', version: 1, mode: opts.mode };
       const embed = opts.getEmbed?.();
       const look = embed && readDiagramLook(embed.card);
-      if (embed) Object.assign(hello, { view: embed.view, look });
+      if (embed) {
+        Object.assign(hello, {
+          view: embed.view,
+          look,
+          ...(embed.actions ? { actions: embed.actions } : {}),
+        });
+      }
       if (opts.mode === 'html') hello.source = opts.getSource?.() ?? '';
       post(hello);
       if (!embed) return;
@@ -625,6 +517,11 @@ function createHostBridge(opts: HostBridgeOptions) {
       switch (msg.type) {
         case 'diagram-host-ready':
           hosted = true;
+          break;
+        case 'diagram-host-action':
+          if (msg.action === 'done' || msg.action === 'cancel') {
+            opts.onHostAction?.(msg.action);
+          }
           break;
         case 'diagram-dirty': {
           const next = msg.dirty === true;
@@ -741,6 +638,7 @@ function mountHtmlDiagram(
   let source = initialContent ?? '';
   const isUltimate = isUltimateDiagramHtml(source);
   const hasEmbedView = () => isUltimateDiagramHtml(source) && supportsEmbedView(source);
+  const hasHostActions = () => isUltimateDiagramHtml(source) && supportsHostActions(source);
   const iframe = doc.createElement('iframe');
   // A plain page looks as it does in the full page view: on white, and with its own scripts. It stays in the sandbox, without network access.
   iframe.className = `sb-diagram-iframe ${isUltimate ? 'sb-diagram-ultimate-iframe' : 'sb-diagram-page-iframe'}`;
@@ -791,7 +689,7 @@ function mountHtmlDiagram(
     fitFrame: !callbacks.standalone && !callbacks.fill,
     alwaysInteractive: callbacks.standalone,
     onFrameEscape: () => {
-      if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
+      if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit('escape');
     },
     onDownloadFile: callbacks.onDownloadFile
       ? (filename, dataUrl) => currentCallbacks.onDownloadFile?.(filename, dataUrl)
@@ -812,6 +710,7 @@ function mountHtmlDiagram(
     getIframe: () => iframe,
     getSource: () => source,
     getEmbed: () => controls?.host(hasEmbedView(), currentCallbacks.theme) ?? null,
+    onHostAction: (action) => controls?.handleHostAction(action),
     validate: (text) =>
       !descriptor.path
         ? 'Saving is not available here'
@@ -838,7 +737,7 @@ function mountHtmlDiagram(
     post: bridge.post,
     canEdit: () => Boolean(descriptor.path && currentCallbacks.onSaveHtmlDiagram),
   });
-  controls?.render(hasEmbedView());
+  controls?.render(hasEmbedView(), hasHostActions());
   const onMessage = bridge.onMessage;
 
   const win = typeof window !== 'undefined' ? window : null;
@@ -859,7 +758,7 @@ function mountHtmlDiagram(
         card.classList?.remove?.('sb-diagram-fitted', 'sb-diagram-portrait');
         iframe.style.height = '';
       }
-      controls?.render(hasEmbedView());
+      controls?.render(hasEmbedView(), hasHostActions());
       if (!callbacks.standalone) hideUntilReady(iframe);
       show(nextContent);
     },
@@ -924,6 +823,7 @@ function mountMermaidDiagram(
   let ultimateIframe: HTMLIFrameElement | null = null;
   let ultimateFrame: PreviewFrame | null = null;
   let hasEmbedView = false;
+  let hasHostActions = false;
 
   let scale = DEFAULT_DIAGRAM_ZOOM;
   let appliedScale = 1; // scale last written to the stage (none yet)
@@ -950,7 +850,7 @@ function mountMermaidDiagram(
     fitFrame: !callbacks.standalone && !callbacks.fill,
     alwaysInteractive: callbacks.standalone,
     onFrameEscape: () => {
-      if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
+      if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit('escape');
     },
     onDownloadFile: callbacks.onDownloadFile
       ? (filename, dataUrl) => currentCallbacks.onDownloadFile?.(filename, dataUrl)
@@ -961,7 +861,8 @@ function mountMermaidDiagram(
   const bridge = createHostBridge({
     mode: 'mermaid',
     getIframe: () => ultimateIframe,
-    getEmbed: () => controls?.host(hasEmbedView) ?? null,
+    getEmbed: () => controls?.host(hasEmbedView, currentCallbacks.theme) ?? null,
+    onHostAction: (action) => controls?.handleHostAction(action),
     validate: (text) => validateSavePayload(text, MAX_MERMAID_SAVE_CHARS),
     getSave: () => currentCallbacks.onSaveMermaidDiagram,
     onSaved: (mermaid) => {
@@ -1153,7 +1054,7 @@ function mountMermaidDiagram(
   const renderUltimateActions = () => {
     actionsEl.innerHTML = '';
     appendSharedActions();
-    controls?.render(hasEmbedView);
+    controls?.render(hasEmbedView, hasHostActions);
   };
 
   const renderOfflineFallback = (reason: string) => {
@@ -1289,6 +1190,7 @@ function mountMermaidDiagram(
     }
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
     hasEmbedView = supportsEmbedView(html);
+    hasHostActions = supportsHostActions(html);
     hideUntilReady(ultimateIframe);
     const hostBg = win?.getComputedStyle?.(card).getPropertyValue('--sb-bg') ?? '';
     ultimateFrame?.set(prepareDiagramSrcdoc(html, doc, hostBg, !callbacks.standalone, true));
@@ -1345,6 +1247,9 @@ function mountMermaidDiagram(
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
       currentCallbacks = nextCallbacks;
     },
+    enterEdit: controls ? (creation) => controls.enterEdit(creation) : undefined,
+    exitEdit: controls ? () => controls.exitEdit() : undefined,
+    setCreationBusy: controls ? (busy) => controls.setCreationBusy(busy) : undefined,
     getCard() {
       return card;
     },
