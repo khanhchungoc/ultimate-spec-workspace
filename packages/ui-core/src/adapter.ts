@@ -89,6 +89,10 @@ export interface StorageAdapter {
   readMarkdownFiles?(relativePaths: string[]): Promise<ReadSpecFile[]>;
   /** Hosts that keep the found specs, so that a new page need not read all Markdown files. */
   savedSpecs?: SavedSpecStore;
+  /** Lets the specs read what these links (workspace paths) lead to outside the workspace. */
+  allowSpecLinks?(links: string[]): Promise<void>;
+  /** Takes that back. */
+  disallowSpecLinks?(links: string[]): Promise<void>;
   /** Scans the folders and reads the files again, also what the host keeps. All pages then hear that everything changed. */
   refreshFiles?(): Promise<void>;
   readTextFile?(relativePath: string, docRelativePath?: string): Promise<string>;

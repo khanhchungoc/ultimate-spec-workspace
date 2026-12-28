@@ -4,6 +4,7 @@
  */
 import type { FileTreeNode } from './adapter.ts';
 import type { SpecItem } from './specBoard.ts';
+import { realSpecPath, type SpecLinks } from './specLinks.ts';
 
 export interface FolderClue {
   state: 'clear' | 'weak';
@@ -42,6 +43,34 @@ export function foldersOfFiles(files: readonly { path: string }[]): Set<string> 
     }
   }
   return folders;
+}
+
+/**
+ * A file that shows once can also be reached through a link. Adds the folders of those other paths to
+ * the folders with specs and with Markdown files, so that their folder menu offers the same.
+ */
+export function addLinkFolders(
+  summary: Map<string, FolderClue>,
+  markdown: Set<string>,
+  items: readonly SpecItem[],
+  weak: readonly { path: string }[],
+  files: readonly { path: string }[],
+  paths: Iterable<string>,
+  links: SpecLinks
+): void {
+  if (links.size === 0) return;
+  const alias = new Map<string, string[]>();
+  for (const path of paths) {
+    const real = realSpecPath(path, links);
+    if (real !== null && real !== path) alias.set(real, [...(alias.get(real) ?? []), path]);
+  }
+  const others = (path: string): string[] => alias.get(realSpecPath(path, links) ?? path) ?? [];
+  const added = summarizeFolders(
+    items.flatMap((item) => (item.path === null ? [] : others(item.path).map((path) => ({ ...item, path })))),
+    weak.flatMap(({ path }) => others(path).map((other) => ({ path: other })))
+  );
+  for (const [folder, clue] of added) if (!summary.has(folder)) summary.set(folder, clue);
+  for (const folder of foldersOfFiles(files.flatMap(({ path }) => others(path).map((other) => ({ path: other }))))) markdown.add(folder);
 }
 
 /**

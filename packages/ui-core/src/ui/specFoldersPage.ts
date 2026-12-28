@@ -16,6 +16,7 @@ import type { ParsedFile } from '../specFile.ts';
 import { iconSvg } from './icons.ts';
 import type { ExampleOption } from './specExamplePicker.ts';
 import { LEVEL_LABELS, mountSpecFolderTree } from './specFolderTree.ts';
+import { mountSpecLinkNote, type SpecLinkNote } from './specLinkNote.ts';
 import { mountSpecScopeStep, showSpecOffer } from './specScopeStep.ts';
 import { findDroppedOption, mountSpecTemplateSlots, type SpecTemplates } from './specTemplateSlots.ts';
 
@@ -42,8 +43,12 @@ export interface SpecFoldersPageRequest {
   pickOptions?(): readonly ExampleOption[];
   /** The number of folders that the file list did not read. */
   unreadFolders?(): number;
-  /** Reads the files that are not read yet, and returns all of them parsed. */
-  readFiles?(): Promise<readonly ParsedFile[]>;
+  /** Reads the files that are not read yet, and returns all files of this folder pick, parsed. */
+  readFiles?(dir: string): Promise<readonly ParsedFile[]>;
+  /** Set when the folder is, or is inside, a link that leads outside the workspace. */
+  linkNote?(dir: string): SpecLinkNote | null;
+  allowLink?(link: string): Promise<void>;
+  disallowLink?(link: string): Promise<void>;
   /** The Markdown file that was open before this page. */
   openFilePath?: string;
   /** Returns the spec items that the current draft would show. */
@@ -160,6 +165,7 @@ function buildPageTemplate(copy: ReturnType<typeof pageHeading>): string {
     `<section class="sb-sfp-section">` +
     `<h2 class="sb-sfp-section-title">1. Where are your specs?</h2>` +
     `<div class="sb-sfp-scope-wrap"></div>` +
+    `<div class="sb-sfp-link" hidden></div>` +
     `</section>` +
     `<fieldset class="sb-sfp-section">` +
     `<legend class="sb-sfp-section-title">2. How to find them</legend>` +
@@ -248,15 +254,28 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
       dir = next;
       slotsCtrl.closePicker();
       tree.setRows(req.rows(dir));
+      showLinkNote();
       onDraftChange(0);
     },
+  });
+
+  // An answer counts as a choice of the user, so the page is not made again when the files come in.
+  const answer = (run?: (link: string) => Promise<void>) =>
+    run && ((link: string) => {
+      onDraftChange(DEBOUNCE_MS);
+      return run(link);
+    });
+  const showLinkNote = mountSpecLinkNote(q<HTMLElement>('.sb-sfp-link'), {
+    note: () => req.linkNote?.(dir) ?? null,
+    allow: answer(req.allowLink),
+    disallow: answer(req.disallowLink),
   });
 
   const slotsCtrl = mountSpecTemplateSlots(templatesWrapEl, {
     options: () => (dir ? allOptions().filter(({ path }) => path.startsWith(`${dir}/`)) : allOptions()),
     base: () => dir,
     unreadFolders: req.unreadFolders,
-    readFiles: async () => (await req.readFiles?.()) ?? [],
+    readFiles: async () => (await req.readFiles?.(dir)) ?? [],
     openFilePath: req.openFilePath,
     initialTemplates: templates,
     initialParentRules: parentRules,
@@ -353,6 +372,7 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
   });
 
   syncMode();
+  showLinkNote();
   tree.setRows(req.rows(dir));
   setBlocked(!change);
   onDraftChange(0);
@@ -363,6 +383,8 @@ export function createSpecFoldersPage(container: HTMLElement, req: SpecFoldersPa
       if (seq <= 1 && !submitting && !slotsCtrl.isPicking() && !scope.isPicking() && !tree.isFiltering() && offerEl.hidden) return false;
       slotsCtrl.filesChanged();
       scope.filesChanged();
+      tree.setRows(req.rows(dir));
+      showLinkNote();
       if (!submitting) onDraftChange(DEBOUNCE_MS);
       return true;
     },

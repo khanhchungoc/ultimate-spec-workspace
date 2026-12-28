@@ -5,7 +5,7 @@ import type { FileTreeNode } from '../../shared/src/adapterTypes.ts';
 
 export type LinkInfo = NonNullable<FileTreeNode['link']>;
 
-function realOf(target: string): string {
+export function realOf(target: string): string {
   try {
     return fs.realpathSync.native(target);
   } catch {
@@ -14,7 +14,7 @@ function realOf(target: string): string {
 }
 
 /** True if `target` is `folder` or inside it. `path.relative` ignores case on Windows. */
-function contains(folder: string, target: string): boolean {
+export function contains(folder: string, target: string): boolean {
   const rel = path.relative(folder, target);
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
@@ -53,9 +53,13 @@ function topOf(folder: string, roots: readonly string[], known: Map<string, stri
 
 /**
  * Makes the `link` field of a tree node from the real path of its target. The workspace folders are
- * compared by their real paths, and the deepest one wins.
+ * compared by their real paths, and the deepest one wins. `allowed` are real paths outside the
+ * workspace that the user lets the specs read.
  */
-export function createLinkDescriber(roots: readonly { rootPath: string; prefix: string }[]): (target: string) => LinkInfo {
+export function createLinkDescriber(
+  roots: readonly { rootPath: string; prefix: string }[],
+  allowed: readonly string[] = []
+): (target: string) => LinkInfo {
   let realRoots: { real: string; prefix: string }[] | undefined;
   const repositories = new Map<string, string | undefined>();
   return (target) => {
@@ -70,6 +74,7 @@ export function createLinkDescriber(roots: readonly { rootPath: string; prefix: 
     }
     if (realRoots.some((found) => contains(real, found.real))) return { real, around: true };
     const top = topOf(isFolder(real) ? real : path.dirname(real), realRoots.map((found) => found.real), repositories);
-    return { real, ...(top ? { top } : {}) };
+    const isAllowed = allowed.some((found) => contains(found, real));
+    return { real, ...(top ? { top } : {}), ...(isAllowed ? { allowed: true } : {}) };
   };
 }

@@ -10,7 +10,7 @@ import type {
 } from '../../shared/src/adapterTypes.ts';
 import { PREVIEWABLE_EXTENSIONS, SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
 import { makeMover } from '../../shared/src/linkRewrite.ts';
-import { BOARD_VIEW_PATH, isSpecInput } from '../../shared/src/specs.ts';
+import { BOARD_VIEW_PATH, SPEC_CONFIG_FILE, isSpecInput, type SpecFolderSetup } from '../../shared/src/specs.ts';
 import { createSpecPageTab, rememberSpecPage, specPageBootstrap } from './specPageTabs.ts';
 import type { SpecEvent, SpecPageMessage } from './webview/messages.ts';
 import { workspaceName } from './workspaceName';
@@ -23,7 +23,6 @@ import { createSourceControlRedirectTracker, isGitUriScheme, resolveGitUriTarget
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn } from './fileOps';
 import { createSpecTabRegistry, isFocusableTabInput, selectReusablePanel } from './tabRegistry';
 import {
-  createInsideCheck,
   createLimiter,
   createWriteApprovals,
   diagramSaveProblem,
@@ -39,6 +38,8 @@ import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfir
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type WalkSpecTreeOptions } from './specTree';
 import { createLinkDescriber } from './linkInfo';
+import { createAllowedSpecLinks } from './allowedSpecLinks';
+import { createBackgroundSpecScan, type BackgroundSpecScan } from './backgroundSpecScan';
 import { checkExternalOpen, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
@@ -93,16 +94,7 @@ import { createRequestAborts, searchWorkspaceText } from './searchText';
 import { readMarkdownFiles } from './readMarkdownFiles';
 import { createSavedSpecs, type SavedSpecs } from './savedSpecs';
 import { followMovesInBookmarks } from './bookmarkMoves';
-import {
-  ALL_SKILL_RUNTIMES,
-  decideSkillPrompt,
-  getUserSkillDestinations,
-  installBundledSkill,
-  readSkillVersion,
-  SKILL_RUNTIME_LABELS,
-  type SkillInstallState,
-  type SkillRuntime,
-} from './diagramSkillInstaller';
+import { maybePromptDiagramSkillInstall, runDiagramSkillInstall } from './diagramSkillPrompt';
 
 /** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
@@ -237,12 +229,60 @@ function workspaceRootPaths(fallbackRootDir: string): string[] {
   return folders.length ? folders.map((f) => f.uri.fsPath) : [fallbackRootDir];
 }
 
-/** Spec board reads: workspace files only, so a link that leads out of the workspace is left out. */
+const specAccess = createAllowedSpecLinks({
+  memento: () => extensionContextRef?.workspaceState,
+  roots: () => workspaceRootPaths(primaryRoot()),
+  resolve: (rel) => resolveWorkspacePath(rel, primaryRoot())?.resolved ?? null,
+});
+
+/** Spec board reads: workspace files, and those behind links that the user allowed. */
 function readWorkspaceMarkdown(relPaths: unknown, fallbackRootDir: string) {
-  const isInside = createInsideCheck(workspaceRootPaths(fallbackRootDir));
+  const canRead = specAccess.reader();
   return readMarkdownFiles(relPaths, (rel) => {
     const target = resolveWorkspacePath(rel, fallbackRootDir);
-    return target && isInside(target.resolved) ? target.resolved : null;
+    return target && canRead(target.resolved) ? target.resolved : null;
+  });
+}
+
+let specScan: BackgroundSpecScan | undefined;
+
+/** A page or the sidebar asks for the saved specs: then the user does not need to be told about them. */
+function pageSpecs(): SavedSpecs | undefined {
+  specScan?.seen();
+  return savedSpecs;
+}
+
+/** Another approval of a link: all lists and specs are made again, also the closed folders. */
+async function changeSpecAccess(change: 'allowSpecLinks' | 'disallowSpecLinks', links: unknown): Promise<void> {
+  await (change === 'allowSpecLinks' ? specAccess.allow(links) : specAccess.disallow(links));
+  workspaceTree.reset();
+  await refreshFiles();
+  specScan?.accessChanged();
+}
+
+function createSpecScan(context: vscode.ExtensionContext, statusBarItem: vscode.StatusBarItem): BackgroundSpecScan {
+  return createBackgroundSpecScan({
+    hasWorkspace: () => Boolean(vscode.workspace.workspaceFolders?.length),
+    listTree: () => ensureFullWorkspaceTree(primaryRoot()),
+    listDir: (relPath) => listWorkspaceDir(relPath, primaryRoot()),
+    read: (relPaths) => readWorkspaceMarkdown(relPaths, primaryRoot()),
+    savedSpecs: () => savedSpecs,
+    specFolders: async () => {
+      await settingsMigrationReady;
+      return readSettings(context).specFolders as SpecFolderSetup | undefined;
+    },
+    readConfig: async () => {
+      const file = resolveWorkspacePath(SPEC_CONFIG_FILE, primaryRoot())?.resolved;
+      return file && specAccess.reader()(file) ? fs.promises.readFile(file, 'utf8').catch(() => null) : null;
+    },
+    workspaceState: context.workspaceState,
+    globalState: context.globalState,
+    hadSavedSpecs: Boolean(context.storageUri && fs.existsSync(path.join(context.storageUri.fsPath, 'found-specs.json'))),
+    showCount: (count) => {
+      statusBarItem.text = `$(spec-browser) Spec Browser${count ? `: ${count} ${count === 1 ? 'spec' : 'specs'}` : ''}`;
+    },
+    ask: (message, ...buttons) => vscode.window.showInformationMessage(message, ...buttons),
+    openBoard: () => void vscode.commands.executeCommand('baSpecBrowser.board'),
   });
 }
 
@@ -493,7 +533,7 @@ async function walkSpecTree(
   lazy: LazyDirMatcher | null = depth > 1 ? lazyDirsFor(rootPath, true) : null,
   opts?: WalkSpecTreeOptions
 ): Promise<FileTreeNode[]> {
-  const describeLink = createLinkDescriber(getWorkspaceRootDescriptors(rootPath));
+  const describeLink = createLinkDescriber(getWorkspaceRootDescriptors(rootPath), specAccess.list());
   return walkSpecTreeCore(dirPath, rootPath, prefix, isExcluded, depth, lazy, undefined, { describeLink, ...opts });
 }
 
@@ -1105,6 +1145,7 @@ async function saveUserSettings(
   if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
   broadcastSettingsChanged(readSettings(context), excludeWebview);
   syncBreadcrumbs?.();
+  specScan?.settingsChanged();
 }
 
 const ACCESS_HISTORY_KEY = 'baSpecBrowser.accessHistory';
@@ -1697,11 +1738,16 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         case 'loadSpecs':
-          reply(true, await savedSpecs?.load(msg.setup, msg.relativePaths));
+          reply(true, await pageSpecs()?.load(msg.setup, msg.relativePaths));
           break;
         case 'saveSpecs':
           reply(true);
-          await savedSpecs?.save(msg.setup, msg.files, msg.found);
+          await pageSpecs()?.save(msg.setup, msg.files, msg.found);
+          break;
+        case 'allowSpecLinks':
+        case 'disallowSpecLinks':
+          await changeSpecAccess(msg.type, msg.links);
+          reply(true);
           break;
         case 'readTextFile': {
           const rel = String(msg.relativePath ?? '');
@@ -2924,6 +2970,8 @@ async function clearAllLocalData(context: vscode.ExtensionContext): Promise<void
     localHistoryStore?.clearAll().catch(() => undefined),
     clearPersistedWorkspaceIndex(workspaceIndexPath),
     savedSpecs?.clear(),
+    specAccess.clear(),
+    specScan?.clearMarks(),
   ]);
   invalidateWorkspaceTree();
   reviewedScanCache.invalidate();
@@ -2935,145 +2983,6 @@ async function clearAllLocalData(context: vscode.ExtensionContext): Promise<void
   syncBreadcrumbs?.();
   for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
   specFilesView?.treeChanged();
-}
-
-const SKILL_STATE_KEY = 'baSpecBrowser.ultimateDiagramSkill';
-
-function readSkillState(context: vscode.ExtensionContext): SkillInstallState {
-  const raw = context.globalState.get<SkillInstallState>(SKILL_STATE_KEY);
-  return raw && typeof raw === 'object' ? { ...raw } : {};
-}
-
-function bundledSkillPath(context: vscode.ExtensionContext): string {
-  return path.join(context.extensionPath, 'resources', 'ultimate-diagram');
-}
-
-async function runDiagramSkillInstall(
-  context: vscode.ExtensionContext,
-  opts: { force?: boolean; targets?: SkillRuntime[] } = {}
-): Promise<void> {
-  const skillDir = bundledSkillPath(context);
-  const bundledVersion = readSkillVersion(skillDir);
-  if (!bundledVersion) {
-    vscode.window.showErrorMessage(
-      'Ultimate Diagram skill files are not bundled in this extension build.'
-    );
-    return;
-  }
-
-  let targets = opts.targets;
-  if (!targets) {
-    const dests = getUserSkillDestinations();
-    const picked = await vscode.window.showQuickPick(
-      ALL_SKILL_RUNTIMES.map((runtime) => ({
-        label: SKILL_RUNTIME_LABELS[runtime],
-        description: dests[runtime],
-        runtime,
-        picked: false,
-      })),
-      {
-        canPickMany: true,
-        title: `Install Ultimate Diagram Skill v${bundledVersion}`,
-        placeHolder: 'Select AI assistant(s) to install the skill into',
-      }
-    );
-    if (!picked || picked.length === 0) return;
-    targets = picked.map((p) => p.runtime);
-  }
-
-  const result = installBundledSkill(skillDir, { force: opts.force, targets });
-  const prevState = readSkillState(context);
-  await context.globalState.update(SKILL_STATE_KEY, {
-    ...prevState,
-    installedVersion: result.bundledVersion,
-    promptedVersion: result.bundledVersion,
-    dismissed: false,
-  } satisfies SkillInstallState);
-
-  const changed = result.installedCount + result.updatedCount;
-  const skippedSymlinks = result.outcomes
-    .filter((o) => o.status === 'skipped-symlink')
-    .map((o) => SKILL_RUNTIME_LABELS[o.runtime]);
-
-  if (result.errorCount > 0 && changed === 0) {
-    const firstErr = result.outcomes.find((o) => o.status === 'error')?.error ?? 'Unknown error';
-    vscode.window.showErrorMessage(
-      `Could not install Ultimate Diagram skill v${result.bundledVersion}: ${firstErr}`
-    );
-    return;
-  }
-
-  const parts: string[] = [];
-  if (changed > 0) {
-    const verb = result.updatedCount > 0 && result.installedCount === 0 ? 'Updated' : 'Installed';
-    parts.push(`${verb} Ultimate Diagram skill v${result.bundledVersion} for ${changed} AI assistant${changed === 1 ? '' : 's'}`);
-  } else {
-    parts.push(`Ultimate Diagram skill v${result.bundledVersion} is already up to date`);
-  }
-  if (skippedSymlinks.length > 0) {
-    parts.push(`kept local symlink for ${skippedSymlinks.join(', ')}`);
-  }
-  if (result.errorCount > 0) {
-    parts.push(`${result.errorCount} runtime${result.errorCount === 1 ? '' : 's'} failed`);
-  }
-
-  vscode.window.showInformationMessage(`${parts.join(' · ')}. Ask your AI agent to use /ultimate-diagram.`);
-}
-
-async function maybePromptDiagramSkillInstall(context: vscode.ExtensionContext): Promise<void> {
-  const config = vscode.workspace.getConfiguration('baSpecBrowser');
-  if (config.get<boolean>('promptDiagramSkillInstall', false) === false) return;
-
-  const skillDir = bundledSkillPath(context);
-  const bundledVersion = readSkillVersion(skillDir);
-  const state = readSkillState(context);
-  const decision = decideSkillPrompt(bundledVersion, state);
-  if (decision.kind === 'none') return;
-
-  if (decision.kind === 'install') {
-    const choice = await vscode.window.showInformationMessage(
-      `Try the Ultimate Diagram skill (v${decision.bundledVersion}) — let your AI assistant generate beautiful, editable diagrams (flowcharts, sequence, ERD, use case, C4, Gantt) right inside your specs.`,
-      'Install Skill',
-      'Later',
-      "Don't Ask Again"
-    );
-    if (choice === 'Install Skill') {
-      await runDiagramSkillInstall(context);
-    } else if (choice === "Don't Ask Again") {
-      await context.globalState.update(SKILL_STATE_KEY, {
-        ...state,
-        dismissed: true,
-        promptedVersion: decision.bundledVersion,
-      } satisfies SkillInstallState);
-    } else if (choice === 'Later') {
-      await context.globalState.update(SKILL_STATE_KEY, {
-        ...state,
-        promptedVersion: decision.bundledVersion,
-      } satisfies SkillInstallState);
-    }
-    return;
-  }
-
-  const choice = await vscode.window.showInformationMessage(
-    `Ultimate Diagram skill v${decision.bundledVersion} is ready (you have v${decision.currentVersion}). Update across your AI assistants?`,
-    'Update Skill',
-    'Later',
-    "Don't Ask Again"
-  );
-  if (choice === 'Update Skill') {
-    await runDiagramSkillInstall(context);
-  } else if (choice === "Don't Ask Again") {
-    await context.globalState.update(SKILL_STATE_KEY, {
-      ...state,
-      dismissed: true,
-      promptedVersion: decision.bundledVersion,
-    } satisfies SkillInstallState);
-  } else if (choice === 'Later') {
-    await context.globalState.update(SKILL_STATE_KEY, {
-      ...state,
-      promptedVersion: decision.bundledVersion,
-    } satisfies SkillInstallState);
-  }
 }
 
 /**
@@ -3857,9 +3766,12 @@ export function activate(context: vscode.ExtensionContext) {
       locate,
       resolve: (rel) => {
         const file = locate(rel);
-        return file && isReallyInside(file, workspaceRootPaths(primaryRoot())) ? file : null;
+        return file && specAccess.reader()(file) ? file : null;
       },
-      onStale: postFilesRewritten,
+      onStale: (relPaths) => {
+        postFilesRewritten(relPaths);
+        specScan?.changed();
+      },
     });
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
     undoHistoryStore = createUndoHistoryStore(path.join(context.storageUri.fsPath, 'undo-history'));
@@ -3878,6 +3790,7 @@ export function activate(context: vscode.ExtensionContext) {
     }
     watchGitMoves(context);
     void maybePromptDiagramSkillInstall(context);
+    specScan?.start();
   };
   startWorkspaceServices = ensureWorkspaceServicesStarted;
   deferredServicesTimer = setTimeout(() => {
@@ -3900,7 +3813,8 @@ export function activate(context: vscode.ExtensionContext) {
   statusBarItem.command = 'baSpecBrowser.home';
   statusBarItem.tooltip = 'Open Ultimate Spec Explorer in a new tab';
   statusBarItem.show();
-  context.subscriptions.push(statusBarItem);
+  specScan = createSpecScan(context, statusBarItem);
+  context.subscriptions.push(statusBarItem, specScan);
   // Bookmarks follow files and folders moved or renamed in a file list.
   const followBookmarks = (moves: { from: string; to: string }[]) => {
     void settingsMigrationReady.then(() => {
@@ -3965,6 +3879,11 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   const handleWorkspaceWatchEvent = async (uri: vscode.Uri, kind: WatchEventKind) => {
+    const changedRel = toWorkspaceRelPath(uri, primaryRoot());
+    // Also with no page open. A new or deleted name without an extension can be a folder.
+    if (changedRel && !hasSkippedDirSegment(changedRel) && (isSpecInput(changedRel) || changedRel === SPEC_CONFIG_FILE || (kind !== 'changed' && !path.extname(changedRel)))) {
+      specScan?.changed();
+    }
     if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible() && !reviewedScanCache.has()) {
       if (kind !== 'changed') invalidateWorkspaceTree();
       return;
@@ -4030,6 +3949,7 @@ export function activate(context: vscode.ExtensionContext) {
       workspaceTree.reset();
       reviewedScanCache.invalidate();
       scheduleGitStatusBroadcast(primaryRoot());
+      specScan?.changed();
     }),
     // Code colours follow the VS Code theme's token colours (read from the theme file, not VS Code's tokenizer).
     vscode.window.onDidChangeActiveColorTheme(() => {
@@ -4307,7 +4227,7 @@ export function activate(context: vscode.ExtensionContext) {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
     readMarkdownFiles: (relPaths) => readWorkspaceMarkdown(relPaths, sidebarRoot()),
-    savedSpecs: () => savedSpecs,
+    savedSpecs: pageSpecs,
     refreshFiles,
     openBoard,
     openSpecFolders,

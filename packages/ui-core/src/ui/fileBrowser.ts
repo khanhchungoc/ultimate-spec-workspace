@@ -48,7 +48,7 @@ import {
   type FileActivityKind,
 } from './fileActivity.ts';
 import { underRoots, type SpecFolderSetup, type SpecItem, type StatusSetup } from '../specBoard.ts';
-import { foldersOfFiles, isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
+import { addLinkFolders, foldersOfFiles, isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
 import { levelRows, mergeLevels, type LevelChoices, type WeakFile } from '../specClues.ts';
 import { collectSpecLinks, resolveSpecLinks } from '../specLinks.ts';
 import { showSpecLevels, type LevelsMode } from './specLevels.ts';
@@ -2739,6 +2739,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       markdownFolders = foldersOfFiles(files);
       hasMarkdown = files.length > 0;
       folderSummary = summarizeFolders(items, weakFiles);
+      addLinkFolders(folderSummary, markdownFolders, items, weakFiles, files, collectTreeFilePaths(cachedTree), collectSpecLinks(cachedTree));
     }
     showSpecs();
     syncSpecUi();

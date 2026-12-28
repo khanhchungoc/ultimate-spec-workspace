@@ -47,6 +47,28 @@ function linkOf(path: string, links: SpecLinks): [at: string, link: SpecLink] | 
   return null;
 }
 
+/** The real path of a file behind an allowed link that leads outside, with a mark so it is no workspace path. */
+function allowedKey(path: string, links: SpecLinks): string | null {
+  const found = linkOf(path, links);
+  if (!found?.[1].allowed) return null;
+  const [at, { real }] = found;
+  // The part after the link is split too, so that a link to a folder deeper down gives the same key.
+  return ['', ...segments(`${real}/${path.slice(at.length + 1)}`)].join('\0');
+}
+
+/** The outside link that `path` is, or is inside. */
+export function outsideLinkAt(path: string, links: SpecLinks): { link: string; info: SpecLink } | null {
+  const found = linkOf(path, links);
+  return found && found[1].inside === undefined ? { link: found[0], info: found[1] } : null;
+}
+
+/** From any path of a file to the one in `chosen`, so that a file is found under the path through a link. */
+export function specAlias(chosen: readonly string[], links: SpecLinks): (path: string) => string {
+  const keyOf = (path: string): string => realSpecPath(path, links) ?? allowedKey(path, links) ?? path;
+  const byReal = new Map(chosen.map((path) => [keyOf(path), path]));
+  return (path) => byReal.get(keyOf(path)) ?? path;
+}
+
 /** The path of the same file without links, or null if it is outside the workspace. */
 export function realSpecPath(path: string, links: SpecLinks): string | null {
   const found = linkOf(path, links);
@@ -63,7 +85,8 @@ const isIgnored = (path: string, setup: SpecFolderSetup): boolean => {
 /**
  * Keeps one path for each real file: one that the setup does not leave out, then one in the picked
  * folder, then the real path. So a file that only a link shows keeps the path through the link.
- * Files outside the workspace are not in `paths` of the answer, so they are not read.
+ * Files outside the workspace are not in `paths` of the answer, so they are not read, unless the user
+ * allowed their link.
  */
 export function resolveSpecLinks(
   paths: readonly string[],
@@ -78,7 +101,7 @@ export function resolveSpecLinks(
   const outside = new Map<string, OutsideLink>();
 
   for (const path of paths) {
-    const real = realSpecPath(path, links);
+    const real = realSpecPath(path, links) ?? allowedKey(path, links);
     if (real === null) {
       if (!MARKDOWN_RE.test(path)) continue;
       const [link, info] = linkOf(path, links)!;

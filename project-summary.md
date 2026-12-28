@@ -144,6 +144,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
 | — | Completed | **Spec Board** | Board and list view of the specs in the workspace, by status. Finds BMAD, Spec Kit, OpenSpec, Kiro and similar layouts (`ui/boardPage.ts`, `specBoard.ts`, `specFrameworks.ts`). |
+| — | Completed | **Background spec scan and allowed linked folders** | In VS Code, specs are found after start in a worker thread: count in the status bar and one message for each project. Linked folders outside the workspace are read after the user allows them (`backgroundSpecScan.ts`, `specScan.ts`, `allowedSpecLinks.ts`). |
 | — | Completed | **Specs Section in the File List** | Shows the spec folders it finds, below the files; **Open as Specs** adds a folder by hand (`ui/specSection.ts`). |
 | — | Completed | **Home Page** | Start page with recent files, bookmarks and a story map (`ui/homePage.ts`, `ui/storyMap.ts`). |
 | — | Completed | **Bookmarks** | Bookmark files, folders, headings and blocks, in folders of your own (`ui/bookmarksPane.ts`). |

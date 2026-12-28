@@ -108,7 +108,8 @@ export function areFileTreesEqual(a: readonly FileTreeNode[], b: readonly FileTr
       na.link?.real !== nb.link?.real ||
       na.link?.inside !== nb.link?.inside ||
       na.link?.top !== nb.link?.top ||
-      na.link?.around !== nb.link?.around
+      na.link?.around !== nb.link?.around ||
+      na.link?.allowed !== nb.link?.allowed
     ) {
       return false;
     }
