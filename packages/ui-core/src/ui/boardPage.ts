@@ -329,17 +329,16 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item, isReadable && !isStory));
   meta.push(kindHtml(item));
+  // The column title already says a status with the same name.
+  if (isStory && item.status.trim() && statusKey(item.status) !== statusKey(COLUMN_NAMES[column ?? 'none'])) {
+    meta.push(`<span class="sb-bp-state sb-truncate" title="${escapeHtml(item.status)}">${hidden('Status: ')}${escapeHtml(item.status)}</span>`);
+  }
   if (stages) meta.push(stageHtml(stages));
   const inside = itemsHtml(marks, item, state, node?.children ?? [], found);
   const buttons = visualsHtml(marks, item) + inside.button + filesButtonHtml(marks, item, state);
   const extras = buttons ? `<div class="sb-bp-extras">${buttons}</div>` : '';
 
   const problems = [dependencyHtml(model, item, true), conflictHtml(model, item)].filter(Boolean);
-  // The column title already says "In progress". Only a more exact status, such as "Code Review", adds something.
-  const isExact = statusKey(item.status) !== statusKey(COLUMN_NAMES.progress);
-  if (column === null || (column === 'progress' && !stages && isStory && isExact)) {
-    problems.push(`<span>${escapeHtml(item.status)}</span>`);
-  }
 
   const progress = node ? progressHtml(model, node) : '';
   // Without a stage or a problem, the end of the ID line is free.
