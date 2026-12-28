@@ -106,3 +106,13 @@ test('folders that do not fit are steps of the "…" menu, and Escape gives the 
   assert.equal(more.attrs.get('aria-expanded'), 'false');
   assert.deepEqual(opened, []);
 });
+
+test('each folder item and each step of the menu takes drops for its own folder, the file name for none', () => {
+  const { crumbs, row, appended, click } = mount();
+  crumbs.setPath('a b/c/d/e/f/g.md');
+  const targets = (html: string) => [...html.matchAll(/data-drill-drop-dir="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(targets(row.innerHTML), ['a b/c/d/e', 'a b/c/d/e/f']);
+  click('.sb-crumb-more');
+  assert.deepEqual(targets(appended[0].innerHTML), ['a b', 'a b/c', 'a b/c/d']);
+  assert.match(row.innerHTML, /<span class="sb-crumb-file" tabindex="0">g\.md<\/span>/);
+});

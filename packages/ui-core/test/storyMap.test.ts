@@ -99,3 +99,14 @@ test('Home: project name, facts and search above the map; the hint only without 
     assert.doesNotMatch(plain, /Story map|open-board/);
   }
 });
+
+test('Home has room for the folder columns only when the specs were read and there are none', () => {
+  const page = { bookmarks: [], folders: [], recentFiles: [], workspaceRoot: '', knownPaths: new Set<string>() };
+  const has = (data: Partial<Parameters<typeof renderHomePageHtml>[0]>) => renderHomePageHtml({ ...page, ...data }).includes('sb-home-columns');
+  assert.equal(has({ noSpecs: true }), true);
+  assert.equal(has({ noSpecs: true, map: map([]) }), true);
+  // Not read yet, or with a story map.
+  assert.equal(has({}), false);
+  assert.equal(has({ noSpecs: false, map: null }), false);
+  assert.equal(has({ noSpecs: true, map: map([item('a', 'story', null, 'Done')]) }), false);
+});

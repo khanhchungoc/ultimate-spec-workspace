@@ -720,7 +720,7 @@ test.describe('@web spec board', () => {
   test('outline dots: the place on screen, the list over the text, and the keyboard', async ({ page }) => {
     const filler = 'Text.\n\n'.repeat(12);
     await openFolder(page, { 'guide.md': ['# Guide', '## One', '### Deep', '#### Deeper', '##### Too deep', '## Two', '## Three'].map((h) => `${h}\n\n${h === '## Two' ? '```mermaid\nflowchart LR\n  A --> B\n```\n\n' : ''}${filler}`).join('') });
-    await page.locator('.sb-tree-item', { hasText: 'guide.md' }).click();
+    await page.locator('.sb-file-browser .sb-tree-item', { hasText: 'guide.md' }).click();
     const outline = page.getByRole('navigation', { name: 'Outline' });
     const rail = outline.locator('.sb-dots-rail');
     await expect(rail.locator('i')).toHaveCount(6);
@@ -795,7 +795,7 @@ test.describe('@web spec board', () => {
   test('outline of a long file: the list scrolls without a scroll bar and shows the current heading', async ({ page }) => {
     const headings = Array.from({ length: 60 }, (_, i) => `${i ? ['##', '###', '####'][i % 3] : '#'} Heading ${i}`);
     await openFolder(page, { 'long.md': headings.map((h) => `${h}\n\n${'Text.\n\n'.repeat(6)}`).join('') });
-    await page.locator('.sb-tree-item', { hasText: 'long.md' }).click();
+    await page.locator('.sb-file-browser .sb-tree-item', { hasText: 'long.md' }).click();
     const outline = page.getByRole('navigation', { name: 'Outline' });
     const list = outline.getByRole('list');
     await outline.locator('.sb-dots-rail').hover();

@@ -58,12 +58,12 @@ async function openFolder(page: Page): Promise<void> {
     { folder: FOLDER, bytes: await workbook() }
   );
   await page.getByRole('button', { name: 'Open folder…' }).click();
-  await expect(page.locator('#app .sb-tree-item[data-open-path="model.xlsx"]')).toBeVisible();
+  await expect(page.locator('#app .sb-file-browser .sb-tree-item[data-open-path="model.xlsx"]')).toBeVisible();
 }
 
 test('@web a workbook fills the viewer, with its sheet tabs in one row at the bottom', async ({ page }) => {
   await openFolder(page);
-  await page.locator('#app .sb-tree-item[data-open-path="model.xlsx"]').click();
+  await page.locator('#app .sb-file-browser .sb-tree-item[data-open-path="model.xlsx"]').click();
 
   const grid = page.locator('#app .sb-sheet-table-wrap');
   const bar = page.locator('#app .sb-sheet-bar');
@@ -111,7 +111,7 @@ test('@web a workbook fills the viewer, with its sheet tabs in one row at the bo
   expect((await word.boundingBox())!.height).toBeLessThan(32);
 
   // The preview sheet of a link uses the same layout inside its own frame.
-  await page.locator('#app .sb-tree-item[data-open-path="note.md"]').click();
+  await page.locator('#app .sb-file-browser .sb-tree-item[data-open-path="note.md"]').click();
   await page.locator('#app .sb-doc a', { hasText: 'the model' }).click();
   const modal = page.locator('.sb-link-modal');
   await expect(modal.locator('.sb-sheet-bar')).toBeVisible();
@@ -178,7 +178,7 @@ test('@web the search box and Find reach text on every sheet of a workbook', asy
 
   // The address that a new tab opens with also leads to the cell.
   await find.press('Escape');
-  await page.locator('#app .sb-tree-item[data-open-path="note.md"]').click();
+  await page.locator('#app .sb-file-browser .sb-tree-item[data-open-path="note.md"]').click();
   await expect(page.locator('#sb-doc')).toContainText('the model');
   await page.evaluate(() => {
     location.hash = new URLSearchParams({ file: 'model.xlsx', h: 'RoE Inputs!V610' }).toString();

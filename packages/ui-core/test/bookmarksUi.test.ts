@@ -297,6 +297,10 @@ class StubEl {
   querySelectorAll() {
     return [];
   }
+  /** Home parses its new page in a `template` before it replaces the old one. */
+  get ownerDocument(): { createElement(): StubEl } {
+    return { createElement: () => new StubEl() };
+  }
   appended: StubEl[] = [];
   appendChild(child: StubEl) {
     this.appended.push(child);
