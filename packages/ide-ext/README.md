@@ -53,6 +53,8 @@ Markdown files open here automatically. To see the raw text, choose **⋯ → Vi
 
 If Spec Explorer cannot show the open file, such as program code, the last two buttons open the **Home** page.
 
+A link to a line in a Markdown file, for example `spec.md#L70` in an AI chat, opens here at that line. To keep the text editor, turn off the VS Code setting `baSpecBrowser.openLineLinksInViewer`.
+
 ## Find any spec in seconds
 
 ![Typing a word and pressing Enter opens a full page of matches; clicking one opens the spec at that place](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/02-search.gif)
