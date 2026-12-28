@@ -33,6 +33,8 @@ export interface ColumnSearchHost {
   recordQuery(query: string): void;
   onSelect(item: SuggestItem): void;
   onSelectInNewTab?(item: SuggestItem): void;
+  /** A bookmark under the box: opens it, and gives what the columns show. Null: `onSelect` takes it. */
+  openBookmarkInColumns?(item: SuggestItem): { path: string; isDir: boolean } | null;
   /** Open typed or pasted text that reads as a path. False: nothing to open, so search for it. */
   onOpenPath(path: string): boolean | void;
   /** What to suggest for while the text is a pasted link or breadcrumb. */
@@ -284,6 +286,14 @@ export function createColumnSearch(
     else host.onSelect(item);
   }
 
+  /** The columns stay open and go to the bookmark, when the app can show it there. */
+  function pickBookmark(item: SuggestItem): void {
+    const target = host.openBookmarkInColumns?.(item);
+    if (!target) return select(item);
+    if (target.isDir) browser.show(target.path);
+    else browser.showFile(target.path);
+  }
+
   const fileItem = (row: { path: string; label: string }): SuggestItem => ({
     group: 'files',
     id: `file:${row.path}`,
@@ -382,7 +392,7 @@ export function createColumnSearch(
   quick.addEventListener('click', (e) => {
     const chip = (e.target as HTMLElement).closest<HTMLElement>('.sb-addr-recent-chip');
     if (!chip) return;
-    if (chip.dataset.bookmark !== undefined) select(bookmarks[Number(chip.dataset.bookmark)]);
+    if (chip.dataset.bookmark !== undefined) pickBookmark(bookmarks[Number(chip.dataset.bookmark)]);
     else setQuery(chip.dataset.recentQuery ?? '');
   });
 

@@ -25,6 +25,7 @@ function mount(over: Partial<ColumnSearchHost> = {}) {
   const browser = {
     el,
     focus: () => columnsFocused++,
+    showFile: (path: string) => shown.push(`file:${path}`),
     show(dir: string) {
       shown.push(dir);
       box.setFolder(dir);
@@ -236,6 +237,28 @@ test('a recent search chip searches again, and a bookmark chip opens', () => {
   assert.match(s.results.innerHTML, /docs\/auth\.md/);
   chip({ bookmark: '0' });
   assert.ok(s.log.includes('select:notes.md'));
+});
+
+test('a bookmark chip keeps the columns on what the app shows, and else is selected', () => {
+  const bookmark = (id: string): SuggestItem => ({ group: 'bookmarks', id, label: id, path: `docs/${id}`, score: 1 });
+  const items = ['plans', 'a.md', 'gone.md'].map(bookmark);
+  const s = mount({
+    getSuggestions: () => [{ kind: 'bookmarks', title: 'Bookmarks', items }],
+    openBookmarkInColumns: (item) => (item.id === 'gone.md' ? null : { path: item.path, isDir: item.id === 'plans' }),
+  });
+  s.box.reset();
+  const click = (index: string) => {
+    const target = { dataset: { bookmark: index }, closest: (sel: string) => (sel === '.sb-addr-recent-chip' ? target : null) };
+    s.quick.fire('click', { target });
+  };
+  click('0');
+  click('1');
+  assert.deepEqual(s.shown, ['docs/plans', 'file:docs/a.md']);
+  assert.equal(s.log.includes('picked'), false, 'the dropdown is not told to close');
+  click('2');
+  assert.deepEqual(s.shown.length, 2);
+  assert.ok(s.log.includes('picked'));
+  assert.ok(s.log.includes('select:docs/gone.md'));
 });
 
 test('the folder button of a result empties the box and shows that folder in the columns', () => {

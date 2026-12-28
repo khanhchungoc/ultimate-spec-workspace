@@ -322,22 +322,19 @@
 }
 
 /* ===== Open Tabs Switcher Menu ===== */
-.sb-open-tabs-trigger {
-  gap: 2px;
-}
-
-.sb-open-tabs-trigger:has(.sb-open-tabs-count:not([hidden])) {
-  width: auto;
-  min-width: 30px;
-  padding-inline: 5px;
-}
-
 .sb-open-tabs-count {
-  font-size: 11px;
-  font-weight: var(--weight-medium);
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: var(--space-2);
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   line-height: var(--leading-none);
-  color: var(--sb-muted);
 }
 
 .sb-open-tabs-menu {

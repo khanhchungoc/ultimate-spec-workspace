@@ -16,8 +16,9 @@ import {
   type HistoryViewToggleHost,
 } from './accessHistoryPage.ts';
 import { createAppSession } from './appSession.ts';
+import { createRemoteCommentsFeature } from './remoteCommentsFeature.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
-import { attachOpenTabsMenu } from './openTabsMenu.ts';
+import { attachAdapterTabsMenu } from './openTabsMenu.ts';
 import type {
   AuthorUncertainty,
   ExternalChangeEvent,
@@ -292,6 +293,7 @@ import {
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import { appToolbarHtml } from './appToolbarHtml.ts';
 import { settingsMenuHtml } from './settingsMenuHtml.ts';
+import type { ColumnSearchHost } from './columnSearch.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
 import { rootLabel } from './columnModel.ts';
 import { createFolderPane } from './folderPane.ts';
@@ -722,7 +724,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
   const openTabsBtnEl = container.querySelector('#sb-open-tabs-btn') as HTMLButtonElement;
-  let openTabsMenu: ReturnType<typeof attachOpenTabsMenu> | null = null;
+  let openTabsMenu: ReturnType<typeof attachAdapterTabsMenu> = null;
   const reviewBtnEl = container.querySelector('#sb-review-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
@@ -1327,6 +1329,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openLinkedPath(resolution.relPath, slug);
   }
 
+  /** Never opens a closed file sidebar. Null: missing, or a spot in a file, which the columns would cover. */
+  function openBookmarkInColumns(item: SuggestItem): { path: string; isDir: boolean } | null {
+    const bm = (session.settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
+    const res = bm && resolveBookmark(bm, workspaceRoot, session.knownPaths);
+    if (!bm || !res || res.status === 'missing') return null;
+    const path = res.relPath;
+    const isDir = bm.kind === 'dir';
+    const { headingSlug, blockIndex, textHint } = bm.anchor ?? {};
+    if (!isDir && (headingSlug || blockIndex !== undefined || textHint)) return null;
+    recordRecentBookmark(bm.id);
+    if (!isDir) {
+      if (path !== session.activePath) void openFromList(path, null);
+    } else if (opensAsSpecs(bm) && adapter.capabilities.sidebarFileBrowser) {
+      board.pickFolder(path);
+      revealFolderPath(path, true);
+    } else if (opensAsSpecs(bm) && drawerEl.classList.contains('open') && (!dockedPanel || drawerPinned)) {
+      showFolderSpecs(path);
+    } else revealFolderPath(path, true);
+    return { path, isDir };
+  }
+
   function addBookmarkFromTree(relPath: string, kind: 'file' | 'dir', specs?: boolean) {
     const absPath = toAbsPath(workspaceRoot, relPath);
     const label = getFileBasename(relPath) || relPath || workspaceRoot || 'Workspace';
@@ -1530,26 +1553,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   addrSlotEl.appendChild(addressBar.el);
 
-  folderBrowser = createFolderBrowser(session, {
-    adapter,
-    pane: folderPane,
-    updateHome: () => activeHomePage?.update(buildHomePageData()),
-    rootEl,
-    toolbarEl,
-    addressEl: addressBar.el,
-    tree: () => workspaceTree,
-    lazyDirs: lazyDirCache,
-    loadDir: loadSearchFolderChildren,
-    rows: () => fileBrowser.rows,
-    reload: () => fileBrowser.reload(),
-    openFile: openFromList,
-    scrollToHeading: scrollToHeadingSlug,
-    bookmark: addBookmarkFromTree,
-    searchInFolder,
-    say: flashStatus,
-    workspaceRoot: () => workspaceRoot,
-    rootName,
-    search: {
+  function columnSearchHost(): ColumnSearchHost {
+    return {
       getSuggestions: (query, within) =>
         suggest(query, {
           files: session.knownFiles,
@@ -1579,10 +1584,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recordQuery: recordRecentSearchQuery,
       onSelect: (item) => void handleAddressBarSelect(item),
       onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
+      openBookmarkInColumns,
       onOpenPath: paste.open,
       cleanQuery: paste.query,
       onFullSearch: (query, withinPath) => openSearchView({ query, withinPath }),
-    },
+    };
+  }
+
+  folderBrowser = createFolderBrowser(session, {
+    adapter,
+    pane: folderPane,
+    updateHome: () => activeHomePage?.update(buildHomePageData()),
+    rootEl,
+    toolbarEl,
+    addressEl: addressBar.el,
+    tree: () => workspaceTree,
+    lazyDirs: lazyDirCache,
+    loadDir: loadSearchFolderChildren,
+    rows: () => fileBrowser.rows,
+    reload: () => fileBrowser.reload(),
+    openFile: openFromList,
+    scrollToHeading: scrollToHeadingSlug,
+    bookmark: addBookmarkFromTree,
+    searchInFolder,
+    say: flashStatus,
+    workspaceRoot: () => workspaceRoot,
+    rootName,
+    search: columnSearchHost(),
     canReveal: !dockedPanel,
     followInSidebar: (dir) => revealFolderPath(dir, true),
   });
@@ -1850,7 +1878,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
   toolbarEl.after(findBar.el);
-
+  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
       mutateCommentsMarkdown((md) => editCommentInMarkdown(md, commentBlockId, nextText)),
@@ -2240,21 +2268,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffMode = session.settings.diffMode ?? 'sticky';
     applyRootTheme(rootEl, session.settings, ideTheme);
     syncSaveContrast();
-    settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === session.settings.fontSize))
-    );
-    settingsPopEl.querySelectorAll('[data-font-opt]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (session.settings.fontFamily ?? 'inter')))
-    );
-    settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((b) =>
-      b.setAttribute(
-        'aria-pressed',
-        String((b as HTMLElement).dataset.codeFontOpt === (session.settings.codeFontFamily ?? 'open-mono'))
-      )
-    );
-    settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
-      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (session.settings.theme ?? 'auto')))
-    );
+    const press = (attr: string, value: string) =>
+      settingsPopEl.querySelectorAll(`[${attr}]`).forEach((b) => b.setAttribute('aria-pressed', String(b.getAttribute(attr) === value)));
+    press('data-fs', session.settings.fontSize);
+    press('data-font-opt', session.settings.fontFamily ?? 'inter');
+    press('data-code-font-opt', session.settings.codeFontFamily ?? 'open-mono');
+    press('data-theme-opt', session.settings.theme ?? 'auto');
     const diffEnabled = isOutsideChangeHighlightsEnabled();
     settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((b) =>
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.diffFlag === 'on') === diffEnabled))
@@ -9426,7 +9445,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyHeadingCollapse();
     enhanceInlineImages();
     markBrokenLinks();
-    commentsController.update(docComments, activeCommentsHostEl);
+    remoteComments.syncWithLocal((h) => commentsController.update(docComments, h), activeCommentsHostEl, openCommentsCount);
     void refreshCommentAuthors(docComments);
     refreshActiveSpotlight();
 
@@ -9659,6 +9678,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
+    remoteComments.mountHosts(commentsHost);
     const resizerEl = document.createElement('div');
     resizerEl.className = 'sb-right-panel-resizer';
     resizerEl.setAttribute('aria-hidden', 'true');
@@ -10030,17 +10050,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
-  if (adapter.getOpenTabs && adapter.switchToTab) {
-    openTabsBtnEl.hidden = false;
-    openTabsMenu = attachOpenTabsMenu(openTabsBtnEl, {
-      getTabs: () => adapter.getOpenTabs!(),
-      onSwitchTab: (tabId) => adapter.switchToTab!(tabId),
-      onCloseTab: adapter.closeTab ? (tabId) => adapter.closeTab!(tabId) : undefined,
-    });
-    if (adapter.onOpenTabsChanged) {
-      adapter.onOpenTabsChanged(() => openTabsMenu?.refresh());
-    }
-  }
+  openTabsMenu = attachAdapterTabsMenu(openTabsBtnEl, adapter);
   drawerBtnEl.addEventListener('click', () => {
     void toggleDrawer();
   });

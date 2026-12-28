@@ -45,7 +45,7 @@
     "packages/ui-core/src/ui/app.ts#(anonymous)": 300,
     "packages/ui-core/src/ui/app.ts#handleEdgeDelete": 200,
     "packages/ui-core/src/ui/app.ts#loadFile": 400,
-    "packages/ui-core/src/ui/app.ts#mountSpecBrowser": 1125,
+    "packages/ui-core/src/ui/app.ts#mountSpecBrowser": 1100,
     "packages/ui-core/src/ui/app.ts#renderDocumentCore": 700,
     "packages/ui-core/src/ui/blockEditor.ts#mountVisualBlockEditor": 200,
     "packages/ui-core/src/ui/blockEditor.ts#onKeyDown": 300,

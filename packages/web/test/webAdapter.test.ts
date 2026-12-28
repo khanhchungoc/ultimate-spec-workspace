@@ -1202,3 +1202,9 @@ test('a new tab keeps the asked tab of a spec page, and the page address gives i
   await adapter.openInNewTab!('docs/b.md', null, undefined, 'spec');
   assert.deepEqual(opened, [['docs/b.md', null, 'spec']]);
 });
+
+test('a new tab with an empty path opens Home', async () => {
+  const { adapter, calls } = setup({});
+  await adapter.openInNewTab!('');
+  assert.deepEqual(calls.tabs, [['', null]]);
+});

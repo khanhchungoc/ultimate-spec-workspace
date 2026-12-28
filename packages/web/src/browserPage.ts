@@ -185,6 +185,7 @@ export function startBrowser(appEl: HTMLElement, { store, workspaceKey, readOnly
   const openTabs = createWebOpenTabs({
     onNavigate: (path) => adapter.navigate(path, null),
     scope: workspaceKey,
+    startsOnHome: !readAddress().path,
     onNotice: (message) => {
       void showConfirmDialog(appEl, {
         title: 'Open in another tab',
