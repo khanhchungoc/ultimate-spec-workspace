@@ -12,7 +12,25 @@ import type {
 } from '../../../shared/src/adapterTypes.ts';
 import type { TextHit } from '../../../shared/src/search.ts';
 import type { SpecLevelsMode, SpecPageSpot, SpecPageView } from '../../../shared/src/specs.ts';
+import type {
+  RemoteCliAction,
+  RemoteCliActionResult,
+  RemoteCliStatus,
+  RemoteCommentsFetchResult,
+  RemoteTicketRef,
+  RemoteTrackerPlatform,
+} from '../../../shared/src/remoteComments.ts';
 import type { MenuAction } from './menuActions.ts';
+
+export type RemoteCommentsHostRequest =
+  | { op: 'checkStatus'; platform: RemoteTrackerPlatform }
+  | { op: 'fetchComments'; ticket: RemoteTicketRef; forceRefresh?: boolean }
+  | { op: 'runAction'; platform: RemoteTrackerPlatform; action: RemoteCliAction };
+
+export type RemoteCommentsHostResponse =
+  | RemoteCliStatus
+  | RemoteCommentsFetchResult
+  | RemoteCliActionResult;
 
 /** A request of the page, and what the extension answers. */
 interface Call<Args = NoArgs, Result = void> {
@@ -152,6 +170,7 @@ export interface SpecCalls extends CommonCalls {
   >;
   saveUndoWindow: Call<{ relativePath: string; window: UndoHistoryWindow }, { total: number; index: number } | void>;
   clearAllLocalData: Call;
+  remoteComments: Call<{ request: RemoteCommentsHostRequest }, RemoteCommentsHostResponse>;
 }
 
 /** Messages of the spec browser page without an answer. */

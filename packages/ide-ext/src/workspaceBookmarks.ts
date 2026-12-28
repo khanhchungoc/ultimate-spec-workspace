@@ -23,6 +23,7 @@ export const WORKSPACE_BOOKMARK_KEYS = [
   'specSort',
   'specView',
   'specScope',
+  'remoteComments',
 ] as const;
 
 type WorkspaceBookmarkKey = (typeof WORKSPACE_BOOKMARK_KEYS)[number];
