@@ -1,12 +1,15 @@
 import { BOARD_VIEW_PATH } from '../specView.ts';
+import type { SpecTab } from './specTabs.ts';
 
 export interface NavigationEntry {
   path: string;
   headingSlug?: string | null;
+  /** The tab of a spec page. `headingSlug` then names the item of that page. */
+  view?: SpecTab | 'auto';
 }
 
 export interface NavigationHistory {
-  push: (path: string, headingSlug?: string | null) => void;
+  push: (path: string, headingSlug?: string | null, view?: NavigationEntry['view']) => void;
   canGoBack: () => boolean;
   canGoForward: () => boolean;
   back: () => NavigationEntry | null;
@@ -29,20 +32,21 @@ export function createNavigationHistory(maxEntries = 100): NavigationHistory {
   let index = -1;
 
   return {
-    push(path: string, headingSlug?: string | null) {
+    push(path: string, headingSlug?: string | null, view?: NavigationEntry['view']) {
       const currentEntry = index >= 0 ? entries[index] : null;
-      // Each item's board is a page of its own; `headingSlug` carries the item.
-      const otherBoard = path === BOARD_VIEW_PATH && currentEntry?.headingSlug !== headingSlug;
+      // Each item's board or spec page is a page of its own; `headingSlug` carries the item.
+      const otherBoard = (path === BOARD_VIEW_PATH || view !== undefined) && currentEntry?.headingSlug !== (headingSlug ?? null);
       if (currentEntry && currentEntry.path === path && !otherBoard) {
         if (headingSlug !== undefined) {
           currentEntry.headingSlug = headingSlug ?? null;
         }
+        if (view) currentEntry.view = view;
         return;
       }
       if (index < entries.length - 1) {
         entries.splice(index + 1);
       }
-      entries.push({ path, headingSlug: headingSlug ?? null });
+      entries.push({ path, headingSlug: headingSlug ?? null, ...(view ? { view } : {}) });
       if (entries.length > maxEntries) {
         entries.shift();
       }

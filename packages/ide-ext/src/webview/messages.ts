@@ -11,7 +11,7 @@ import type {
   SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
 } from '../../../shared/src/adapterTypes.ts';
 import type { TextHit } from '../../../shared/src/search.ts';
-import type { SpecLevelsMode } from '../../../shared/src/specs.ts';
+import type { SpecLevelsMode, SpecPageSpot, SpecPageView } from '../../../shared/src/specs.ts';
 import type { MenuAction } from './menuActions.ts';
 
 /** A request of the page, and what the extension answers. */
@@ -107,8 +107,8 @@ export interface SpecCalls extends CommonCalls {
   openExternal: Call<FileArgs>;
   openExternalUrl: Call<{ url: string }>;
   saveFile: Call<{ relativePath: string; content: string }>;
-  openFile: Call<{ relativePath: string; headingSlug?: string | null; boardScope?: string }>;
-  openInNewTab: Call<FileArgs & { headingSlug?: string | null }>;
+  openFile: Call<{ relativePath: string; headingSlug?: string | null; boardScope?: string; view?: SpecPageView; from?: SpecPageSpot }>;
+  openInNewTab: Call<FileArgs & { headingSlug?: string | null; view?: SpecPageView }>;
   consumeInitialHeading: Call<{ relativePath: string }, string | null>;
   openSourceFile: Call<FileArgs>;
   readHtmlDiagrams: Call<{ docRelativePath: string; paths: string[] }, Record<string, string>>;

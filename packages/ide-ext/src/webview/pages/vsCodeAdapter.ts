@@ -7,7 +7,8 @@ import type { ArgsOf, SpecCalls, SpecEvent, SpecNotes } from '../messages.ts';
 import { createHostChannel, createListeners, type VsCodeApi } from './hostChannel.ts';
 
 /** VS Code supports the whole adapter, so the compiler reports a new optional method that is missing here. */
-type FullAdapter = Required<StorageAdapter> & { git: Required<GitHistoryAccess> };
+/** `initialView` comes with the first message, see `getBootstrap`. */
+type FullAdapter = Required<Omit<StorageAdapter, 'initialView'>> & { git: Required<GitHistoryAccess> };
 
 /** What the callback of an `on...` method gets. */
 type EventArgs<Method> = Method extends (callback: (...args: infer Args) => infer _) => unknown ? Args : never;
@@ -219,9 +220,9 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
     saveFile: (relativePath, content) => call('saveFile', { relativePath, content }),
     // `opts.line` is not sent: when the file opens in another tab, that page can start at a heading only.
     openFile: (relativePath, opts) =>
-      call('openFile', { relativePath, headingSlug: opts?.headingSlug, boardScope: opts?.boardScope }),
-    openInNewTab: (relativePath, headingSlug, docRelativePath) =>
-      call('openInNewTab', { relativePath, headingSlug, docRelativePath }),
+      call('openFile', { relativePath, headingSlug: opts?.headingSlug, boardScope: opts?.boardScope, view: opts?.view, from: opts?.from }),
+    openInNewTab: (relativePath, headingSlug, docRelativePath, view) =>
+      call('openInNewTab', { relativePath, headingSlug, docRelativePath, view }),
     consumeInitialHeading: (relativePath) => call('consumeInitialHeading', { relativePath }),
     openSourceFile: (relativePath, docRelativePath) => call('openSourceFile', { relativePath, docRelativePath }),
     readHtmlDiagrams: (docRelativePath, paths) => call('readHtmlDiagrams', { docRelativePath, paths }),

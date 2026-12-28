@@ -194,12 +194,13 @@ import { createReviewMode } from './reviewMode.ts';
 import { createCompareView } from './compareView.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createSpecBoard } from './specBoardView.ts';
+import { createSpecPage } from './specPage.ts';
+import type { SpecTab } from './specTabs.ts';
 import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import {
   createFrontmatterDetailsPanel,
-  createSpecFileHeader,
   findSpecDuplicateTitleHeadingIndex,
 } from './specFileHeader.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
@@ -550,9 +551,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let panelMetaOpen = false;
   let detailsCollapsed = false;
   let rawFrontmatter = false;
-  let specHeaderEditing = false;
   let lastJiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
-  let renderedSpecHeaderKey: string | null = null;
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
   let activeCommentsHostEl: HTMLElement | null = null;
@@ -1051,6 +1050,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // ---- Spec board -----------------------------------------------------------------
 
+  function scrollPage(top: number) {
+    if (isContainerScroller) container.scrollTop = top;
+    else window.scrollTo(0, top);
+  }
+
   const board = createSpecBoard(session, {
     adapter,
     docEl,
@@ -1060,8 +1064,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return isContainerScroller ? container.scrollTop : window.scrollY;
       },
       set scrollTop(top) {
-        if (isContainerScroller) container.scrollTop = top;
-        else window.scrollTo(0, top);
+        scrollPage(top);
       },
     },
     get fileBrowser() {
@@ -1082,15 +1085,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       destroySearchPage();
     },
-    loadFile: (path, headingSlug) => loadFile(path, headingSlug),
+    loadFile: (path, headingSlug, options) => loadFile(path, headingSlug, options),
     updateHome: () => activeHomePage?.update(buildHomePageData()),
-    onModelChange: () => syncSpecFileHeader(),
+    onModelChange: () => specPage.sync(),
+    selectTab: (tab) => specPage.select(tab),
+    showSpecPage: (page) => specPage.replaceBoard(page),
     flashStatus,
     scheduleStickyUpdate,
     updateNavUi,
     isFileListStale: () => treeStale || !lastTreeFetchMs,
     refreshWorkspaceTree: () => refreshWorkspaceTree(),
     isPageHidden: () => isPageHidden(),
+  });
+  const specPage = createSpecPage(session, {
+    rootEl,
+    docEl,
+    navHistory,
+    board,
+    renderDocument: () => renderDocument(),
+    loadFile: (path, headingSlug, options) => loadFile(path, headingSlug, options),
+    scrollToHeading: (slug) => scrollToHeadingSlug(slug),
+    commitEditor: () => closeOrCommitActiveEditor(),
+    updateNavUi: () => updateNavUi(),
   });
 
   function updateAddressBarBookmark() {
@@ -2624,6 +2640,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function scrollToHeadingSlug(headingSlug: string | null | undefined) {
     if (!headingSlug) return;
+    specPage.reveal();
     if (session.activePreviewHandle?.workbook) {
       session.activePreviewHandle.workbook.revealCell(headingSlug);
       return;
@@ -2642,6 +2659,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function scrollToLine(line: number, fallbackSlug?: string | null) {
+    specPage.reveal();
     if (!Number.isInteger(line) || line < 1) {
       if (fallbackSlug) scrollToHeadingSlug(fallbackSlug);
       return;
@@ -3225,8 +3243,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       keepsUnsavedText?: boolean;
       /** The user chose to stay on the current file. */
       onCancel?: () => void;
+      /** The tab of a spec page; `headingSlug` then names its item, not a place to scroll to. */
+      view?: SpecTab | 'auto';
     }
   ) {
+    // The board of a spec file is the page of that file.
+    const spec = specPage.redirect(relPath, headingSlug, options?.view);
+    [relPath, headingSlug, options] = [spec.path, spec.headingSlug, spec.view ? { ...options, view: spec.view } : options];
+    if (specPage.switchItem(relPath, headingSlug ?? null, options?.view, options?.recordHistory !== false)) return;
     if (relPath !== session.activePath) {
       const leave = await (options?.keepsUnsavedText ? confirmLeaveDirtyDiagrams() : confirmLeaveUnsavedEdits());
       if (!leave) {
@@ -3279,16 +3303,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     // Not at startup, not for a reload of the same page, and not when the open file got a new name.
     const isOtherPage = startupSettled && relPath !== session.activePath && !options?.keepsUnsavedText;
-    if (relPath !== session.activePath && !options?.keepsUnsavedText) {
-      specHeaderEditing = false;
-      renderedSpecHeaderKey = null;
-    }
     const fromBoard = session.activePath === BOARD_VIEW_PATH ? board.scope() : undefined;
+    const fromPage = relPath !== session.activePath ? specPage.from() : undefined;
+    specPage.open(relPath, headingSlug ?? null, options?.view, Boolean(headingSlug || options?.line));
+    if (fromBoard === undefined) board.destroyPage(); // Before the path changes: its saved setting draws an open board.
     session.activePath = relPath;
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
-    if (relPath !== BOARD_VIEW_PATH || session.activePath !== BOARD_VIEW_PATH) board.destroyPage();
+    if (relPath !== BOARD_VIEW_PATH) board.destroyPage();
     fileBrowser.setActivePath(relPath);
     if (isMarkdownFile(relPath)) board.showCurrent();
     session.editingBlockId = null;
@@ -3348,14 +3371,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (options?.recordHistory !== false) {
-      navHistory.push(relPath, headingSlug);
+      navHistory.push(relPath, headingSlug, options?.view);
     }
     updateNavUi();
     recordRecentFile(relPath);
     recordFileAccess(relPath, headingSlug);
 
     if (!options?.preloaded?.skipOpenFile) {
-      await adapter.openFile(relPath, { headingSlug, line: options?.line, boardScope: fromBoard });
+      await adapter.openFile(relPath, { headingSlug, line: options?.line, boardScope: fromBoard, view: options?.view, from: fromPage });
       if (loadSeq !== activeLoadSeq) return;
     }
 
@@ -3660,7 +3683,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     renderDocument();
     if (isOtherPage) fadeInContent(docEl);
-    if (options?.line && options.line > 0) {
+    if (specPage.hidesFile()) {
+      pendingBlockAnchor = null;
+      scrollPage(options?.recordHistory === false ? board.savedScroll() : 0);
+    } else if (options?.line && options.line > 0) {
       pendingBlockAnchor = null;
       scrollToLine(options.line, headingSlug);
     } else if (savedLayout?.scroll) {
@@ -4017,31 +4043,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function scheduleStickyUpdate() {
     if (stickyRafId !== null) return;
     stickyRafId = requestAnimationFrame(updateStickyHeaders);
-  }
-
-  /** Refreshes the in-page spec header when the workspace spec model finishes loading or changes. */
-  function syncSpecFileHeader() {
-    if (
-      !session.activePath ||
-      board.handles(session.activePath) ||
-      session.activePath === HISTORY_VIEW_PATH ||
-      session.activePath === SEARCH_VIEW_PATH ||
-      !isMarkdownFile(session.activePath) ||
-      session.isRawDocMode ||
-      session.activePreviewHandle ||
-      detectMergeConflict(session.currentText)
-    ) {
-      return;
-    }
-    const topAccordionsEl = docEl.querySelector<HTMLElement>(':scope > .sb-doc-top-accordions');
-    if (!topAccordionsEl || topAccordionsEl.contains(document.activeElement)) return;
-    const nextKey = computeSpecHeaderKey(board.model(), session.activePath);
-    if (nextKey === renderedSpecHeaderKey) return;
-    if (!renderedSpecHeaderKey && nextKey && !session.activeEditor) {
-      renderDocument();
-      return;
-    }
-    renderDocumentTopAccordions(topAccordionsEl, lastJiraFrontmatter);
   }
 
   let liveSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -8366,6 +8367,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   function renderDocument() {
+    if (!suppressRender) specPage.clear();
     try {
       renderDocumentCore();
     } finally {
@@ -9571,13 +9573,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
   }
 
-  function createDetailsAccordion(
-    jiraFrontmatter: { block: SpecBlock | null; blockIdx: number },
-    embedded = false
-  ): HTMLElement {
+  function createDetailsAccordion(jiraFrontmatter: { block: SpecBlock | null; blockIdx: number }): HTMLElement {
     return createFrontmatterDetailsPanel({
       block: jiraFrontmatter.block,
-      embedded,
       detailsCollapsed,
       rawFrontmatter,
       getText: () => session.currentText,
@@ -9599,15 +9597,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         refreshDetailsTable = fn;
       },
     });
-  }
-
-  function computeSpecHeaderKey(model: SpecModel | null, path: string): string {
-    if (!model || !isMarkdownFile(path)) return '';
-    const crumbs = specFilePath(model, path);
-    if (crumbs.length === 0) return '';
-    const own = [...model.items.values()].find((item) => item.path === path && item.heading === null) ?? null;
-    const node = own ? model.nodes.get(own.key) ?? null : null;
-    return JSON.stringify([crumbs.map((c) => [c.scope, c.crumb]), own?.key ?? null, own?.status ?? '', own?.priority ?? '', node?.closed ?? 0, node?.stories.length ?? 0]);
   }
 
   function renderDocumentTopAccordions(
@@ -9640,38 +9629,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     hostEl.hidden = false;
     const model = board.model();
-    const crumbs = model && isMarkdownFile(session.activePath) ? specFilePath(model, session.activePath) : [];
-    renderedSpecHeaderKey = computeSpecHeaderKey(model, session.activePath);
-    if (crumbs.length > 0 && model) {
-      const own = [...model.items.values()].find((item) => item.path === session.activePath && item.heading === null) ?? null;
-      const node = own ? model.nodes.get(own.key) ?? null : null;
-      hostEl.appendChild(
-        createSpecFileHeader({
-          model,
-          path: session.activePath,
-          crumbs,
-          item: own,
-          node,
-          frontmatterYaml: jiraFrontmatter?.block?.value ?? '',
-          editing: specHeaderEditing,
-          onToggleEditing: (next) => {
-            specHeaderEditing = next;
-            if (!next) renderDocument();
-          },
-          onOpenScope: (scope, newTab) => {
-            if (newTab && board.openInNewTab) board.openInNewTab(scope);
-            else board.open(scope);
-          },
-          mountDetailsEditor: (detailsHost) => {
-            detailsHost.replaceChildren(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }, true));
-          },
-          renderValue: renderFrontmatterValueHtml, decorate: board.decorateHeader,
-          knownFiles: session.knownFiles,
-          getActivePath: () => session.activePath,
-          getFileInfo: adapter.getFileInfo ? (p) => adapter.getFileInfo!(p) : undefined,
-        })
-      );
-      return;
+    // The page of a spec has its own header. Board and List show in place of the file.
+    if (model && isMarkdownFile(session.activePath) && specFilePath(model, session.activePath).length > 0) {
+      if (!specPage.render(hostEl, session.activePath)) return;
     }
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
   }
@@ -9991,6 +9951,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!entry) return;
     updateNavUi();
     void loadFile(entry.path, entry.headingSlug, {
+      view: entry.view,
       recordHistory: false,
       onCancel: () => {
         navHistory.goTo(from);
@@ -11917,7 +11878,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target.closest('#sb-cancel-btn') &&
       !target.closest('#sb-undo-btn') &&
       !target.closest('#sb-redo-btn') &&
-      !target.closest('.sb-link-popover') &&
+      !target.closest('.sb-bp-tab') && // A tab commits by itself: a redraw here would lose its click.
       !target.closest('.sb-move-menu')
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
@@ -12343,6 +12304,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if (isFindKey || isReplaceKey) {
       e.preventDefault();
       e.stopPropagation();
+      specPage.reveal();
       findBar.open(isReplaceKey);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
@@ -12628,9 +12590,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     flushPendingLiveSync();
     const state = captureViewState();
     if (state.dirty) {
-      void loadFile(nextPath, headingSlug, { restore: { ...state, path: nextPath }, keepsUnsavedText: true });
+      void loadFile(nextPath, headingSlug, { restore: { ...state, path: nextPath }, keepsUnsavedText: true, view: specPage.tab() });
     } else {
-      void loadFile(nextPath, headingSlug);
+      void loadFile(nextPath, headingSlug, { view: specPage.tab() });
     }
   }
 
@@ -12819,6 +12781,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         : null,
     openFile: (path) => loadFile(path),
     jumpTo: (entryId) => {
+      specPage.reveal();
       const target = docEl.querySelector(`[data-diff-entry="${CSS.escape(entryId)}"]`) as HTMLElement | null;
       jumpPill.setActiveEntry(entryId);
       scrollDiffTargetIntoView(target);
@@ -13204,6 +13167,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let initialHeading: string | null = null;
     let initialFileText: string | undefined;
     let initialReviewedCopy: string | null | undefined;
+    let initialView = adapter.initialView;
 
     if (adapter.getBootstrap) {
       const boot = await adapter.getBootstrap();
@@ -13216,8 +13180,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       initialHeading = boot.initialHeading;
       initialFileText = boot.initialFileText;
       initialReviewedCopy = boot.initialReviewedCopy;
-      // This tab took the place of one that showed the board: Back returns to it.
+      initialView = boot.initialView;
+      // This tab took the place of one that showed the board or a spec page: Back returns to it.
       if (boot.backBoard) navHistory.push(BOARD_VIEW_PATH, boot.backBoard);
+      else if (boot.backPage) navHistory.push(boot.backPage.path, boot.backPage.headingSlug, boot.backPage.view);
       session.canSendToChat = Boolean(adapter.sendToChat && boot.canSendToChat);
     } else {
       [loadedSettings, root, loadedHistory] = await Promise.all([
@@ -13262,8 +13228,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);
       renderDocument();
     } else {
-      await loadFile(initial, initialHeading ?? restore?.heading ?? null, {
+      // Unsaved text, or a place to scroll to, shows the file. Else the page starts as after any open.
+      if (!initialView && restore?.dirty) initialView = 'spec';
+      await loadFile(initial, initialHeading ?? (initialView ? null : restore?.heading ?? null), {
         restore,
+        view: initialView,
         restoreMovedFile: Boolean(restore && saved && saved.path !== initial),
         preloaded:
           initialFileText !== undefined

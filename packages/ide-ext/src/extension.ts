@@ -11,6 +11,7 @@ import type {
 import { PREVIEWABLE_EXTENSIONS, SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
 import { makeMover } from '../../shared/src/linkRewrite.ts';
 import { BOARD_VIEW_PATH, isSpecInput } from '../../shared/src/specs.ts';
+import { createSpecPageTab, rememberSpecPage, specPageBootstrap } from './specPageTabs.ts';
 import type { SpecEvent, SpecPageMessage } from './webview/messages.ts';
 import { workspaceName } from './workspaceName';
 import { execFile } from 'child_process';
@@ -1645,8 +1646,7 @@ function bindSpecBrowserWebview(
             initialHeading: shownBoard ?? initialHeading,
             initialFileText,
             initialReviewedCopy,
-            backBoard: backBoards.get(webviewPanel),
-            canSendToChat,
+            ...specPageBootstrap(webviewPanel), canSendToChat,
           });
           break;
         }
@@ -1871,7 +1871,7 @@ function bindSpecBrowserWebview(
             if (typeof msg.headingSlug === 'string' && msg.headingSlug) {
               pendingHeadingByPath.set(nextFsKey, msg.headingSlug);
             }
-            if (boardScope) backBoards.set(panel, boardScope);
+            rememberSpecPage(panel, msg.view, msg.from, boardScope);
             if (boardPanel === webviewPanel) boardPanel = panel;
             bindSpecBrowserWebview(context, panel, fallbackRootDir, nextRel, true);
             reply(true);
@@ -1912,7 +1912,9 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          await openSpecFileInNewTab(context, target, rel, headingSlug, { forceNewTab: true });
+          const tab = createSpecPageTab(target.resolved, msg.view, () => headingSlug && pendingHeadingByPath.set(normalizeFsKey(target.resolved), headingSlug));
+          if (tab) bindSpecBrowserWebview(context, tab, target.rootDir, rel, true);
+          else await openSpecFileInNewTab(context, target, rel, headingSlug, { forceNewTab: true });
           reply(true);
           break;
         }
@@ -2848,8 +2850,6 @@ let standalonePanel: vscode.WebviewPanel | undefined;
 let boardPanel: vscode.WebviewPanel | undefined;
 /** The board that each tab shows now. */
 const shownBoards = new WeakMap<vscode.WebviewPanel, string>();
-/** Tabs that took the place of a tab with a board, and that board: Back opens it. */
-const backBoards = new WeakMap<vscode.WebviewPanel, string>();
 /** Folder for a "Search in This Folder" request that arrived before the panel's page loaded. */
 let pendingSearchFolder: string | null = null;
 /** Board item the sidebar asked for before a page could take it. */

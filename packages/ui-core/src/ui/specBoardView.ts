@@ -9,11 +9,11 @@ import { isFolderGone, isInLazy, readFolderTree } from '../specFolders.ts';
 import { isSpecInput } from '../specSidecars.ts';
 import { addLinkRows, collectSpecLinks, realSpecPath, resolveSpecLinks, type OutsideLink } from '../specLinks.ts';
 import { createSpecSource, type SpecSource } from '../specSource.ts';
-import { specSummary, type SpecFact } from '../specSummary.ts';
+import { specSummary } from '../specSummary.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
 import type { AppSession } from './appSession.ts';
 import { createBoardTimes } from './boardTimes.ts';
-import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
+import { createBoardPage, type BoardPageController, type BoardPageData, type BoardPageState, type SpecTab } from './boardPage.ts';
 import { collectTreeFilePaths } from './fileActivity.ts';
 import { isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
@@ -21,8 +21,7 @@ import { iconSvg } from './icons.ts';
 import type { createLinkActionController } from './linkPreview.ts';
 import { createOutsideNotice } from './outsideLinksNotice.ts';
 import { showSpecColumns } from './specColumns.ts';
-import { extractCompactFactsFromMarkdown } from './specFileHeader.ts';
-import { createSpecHeader, specRefLabel } from './specHeaderExtras.ts';
+import { labelSpecRefs } from './specHeaderExtras.ts';
 import { createSpecFoldersPage, type SpecFoldersPageController } from './specFoldersPage.ts';
 import { specFiles, type SpecFiles } from './specTree.ts';
 
@@ -40,7 +39,11 @@ export interface SpecBoardDeps {
   >;
   /** Takes down what another page left in the document. */
   clearPage(): void;
-  loadFile(path: string, headingSlug?: string | null): Promise<void>;
+  loadFile(path: string, headingSlug?: string | null, options?: { view?: SpecTab }): Promise<void>;
+  /** The user picked a tab on the page of a spec. */
+  selectTab(tab: SpecTab): void;
+  /** The open board is that of a spec file, so its page takes the place of the board. */
+  showSpecPage(page: SpecPageTarget): void;
   /** Draws Home again when it is open: it shows the specs too. */
   updateHome(): void;
   /** Notifies the document view when the spec model updates. */
@@ -54,10 +57,20 @@ export interface SpecBoardDeps {
   isPageHidden(): boolean;
 }
 
+/** The file of an item, and its heading if the item is inside the file. */
+export interface SpecPageTarget {
+  path: string;
+  heading: string | null;
+}
+
 export interface SpecBoard {
-  /** Fills the header of a spec tab with spec names, visuals and files. */
-  decorateHeader(header: HTMLElement, path: string): void;
-  /** The same names for the read-only header in a preview. */
+  /** Shows the header and tabs of a spec file in `container`, with its Board or List. */
+  renderItemPage(container: HTMLElement, key: string, tab: SpecTab, tabs: boolean): void;
+  /** Null if the item of this scope has no file of its own. */
+  pageOf(scope: string): SpecPageTarget | null;
+  /** Where the last visit of this Board or List was scrolled to. */
+  savedScroll(): number;
+  /** Spec names over the paths in the read-only header of a preview. */
   decorateSheet(body: HTMLElement, path: string): void;
   /** Shared by the file drawer and the board page. Null when the host cannot read many files at once. */
   readonly source: SpecSource | null;
@@ -99,14 +112,13 @@ export interface SpecBoard {
   saveSetting(patch: Partial<UserSettings>): void;
 }
 
-/** The summary and metadata of the item on the board. Null for a group, a folder, a table row, or an item without text. */
+/** The description of the item of a page. Null for a group, a folder, a table row, or an item without text. */
 export function boardAbout(
   model: SpecModel | null,
   scope: string,
   deleted: readonly SpecItem[],
-  textOf: (path: string) => string,
-  files: readonly string[] = []
-): { summary: string; facts: SpecFact[] } | null {
+  textOf: (path: string) => string
+): { summary: string } | null {
   const item = model?.items.get(scope);
   if (!item?.path || item.row || deleted.includes(item)) return null;
   const text = textOf(item.path);
@@ -117,9 +129,7 @@ export function boardAbout(
   for (const other of model!.items.values()) {
     if (other.path === item.path && other !== item && other.heading !== null && !other.row) inside.add(other.heading);
   }
-  // The fields of a file are about the whole file, not about an item inside it.
-  const label = (key: string, value: string) => specRefLabel(model!, item.path!, files, key, value);
-  return { summary: specSummary(own, inside), facts: item.heading === null ? extractCompactFactsFromMarkdown(own, label) : [] };
+  return { summary: specSummary(own, inside) };
 }
 
 /** What the card of each item can show. It needs the texts of the files. */
@@ -170,6 +180,9 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** Shared by the file drawer and the board page. */
   const specSource = adapter.readMarkdownFiles ? createSpecSource((paths) => adapter.readMarkdownFiles!(paths), { saved: adapter.savedSpecs }) : null;
   let activeBoardPage: BoardPageController | null = null;
+  /** Where `activeBoardPage` is, and what it shows if that is the page of a spec file. */
+  let pageContainer: HTMLElement | null = null;
+  let itemPage: { key: string; tab: SpecTab; tabs: boolean } | null = null;
   let activeFoldersPage: SpecFoldersPageController | null = null;
   let foldersReq: { dir: string; mode: SpecLevelsMode } = { dir: '', mode: 'change' };
   let foldersReturnTo = '';
@@ -233,6 +246,11 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     if (session.settings.specScope !== scope) saveSpecSetting({ specScope: scope });
   }
 
+  function pageOf(scope: string): SpecPageTarget | null {
+    const item = boardModel?.items.get(scope);
+    return item?.path && !item.row && !boardDeleted.includes(item) ? { path: item.path, heading: item.heading } : null;
+  }
+
   function openBoardView(scope: string) {
     if (session.activePath === BOARD_VIEW_PATH && boardScope === scope) return;
     void loadFile(BOARD_VIEW_PATH, scope);
@@ -254,7 +272,11 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   const openBoardInNewTab = adapter.openInNewTab
-    ? (scope: string) => void adapter.openInNewTab!(BOARD_VIEW_PATH, scope)
+    ? (scope: string, view?: SpecTab) => {
+        const page = pageOf(scope);
+        if (page) void adapter.openInNewTab!(page.path, page.heading, undefined, view ?? 'auto');
+        else void adapter.openInNewTab!(BOARD_VIEW_PATH, scope);
+      }
     : undefined;
 
   function destroyBoardPage() {
@@ -263,9 +285,12 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
       activeFoldersPage = null;
     }
     if (!activeBoardPage) return;
-    savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
+    // A page that shows the file has no search or scroll of its own to keep.
+    if (itemPage?.tab !== 'spec') savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
     activeBoardPage.destroy();
     activeBoardPage = null;
+    pageContainer = null;
+    itemPage = null;
     saveSpecSetting({ specScope: '' });
   }
 
@@ -300,7 +325,9 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   /** In the same tab, so that Back returns to the board. */
-  const openFromBoard = (path: string, heading: string | null) => void loadFile(path, heading);
+  const openFromBoard = (path: string, heading: string | null) =>
+    // The open file is not read again: that would drop unsaved edits.
+    void loadFile(path, heading, path === session.activePath ? { view: 'spec' } : undefined);
 
   function previewFile(path: string) {
     deps.linkController.preview(path, undefined, () => docEl.querySelector(`[data-bp-file="${CSS.escape(path)}"]`));
@@ -321,29 +348,15 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     for (const visual of visuals) if (visual.path) deps.fileBrowser.markSeen(visual.path);
   }
 
-  const specHeader = createSpecHeader(session, {
-    docEl, previewFile, openVisuals, isBoardPage: handlesPath, loadVisuals: loadHeaderVisuals,
-    model: () => boardModel,
-    marks: (model) => ({ model, changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles() }),
-    withoutVisuals: () => (boardVisualsOf === boardItems ? null : boardItems),
-  });
-
-  async function loadHeaderVisuals(items: readonly SpecItem[]) {
-    await specSource!.readTexts().catch(() => undefined);
-    if (items !== boardItems || !specSource!.hasTexts()) return false;
-    setBoardVisuals(items);
-    return true;
-  }
-
-  function renderBoardView() {
-    const focused = docEl.ownerDocument?.activeElement;
-    clearPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view: session.settings.specView ?? 'board', changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf, session.knownFiles), widths: session.settings.tableColWidths?.[BOARD_WIDTHS] };
+  function mountPage(container: HTMLElement, view: SpecTab) {
+    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), visuals: boardVisuals, files: readBoardFiles(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
+    if (activeBoardPage && pageContainer !== container) destroyBoardPage();
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
+      pageContainer = container;
       activeBoardPage = createBoardPage(
-        docEl,
+        container,
         data,
         {
           previewFile,
@@ -363,17 +376,51 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
             saveSpecSetting({ specSort });
             void boardTimes.refresh();
           },
-          onViewChange: (specView) => saveSpecSetting({ specView }),
+          onViewChange: (view) => {
+            if (itemPage) return deps.selectTab(view);
+            if (view === 'spec') return;
+            saveSpecSetting({ specView: view });
+            renderBoardView();
+          },
+          openTabInNewTab: adapter.openInNewTab
+            ? (view) => {
+                const page = pageOf(boardScope);
+                if (itemPage && page) void adapter.openInNewTab!(page.path, page.heading, undefined, view);
+                else openBoardInNewTab?.(boardScope);
+              }
+            : undefined,
           openColumns: () => void openColumns(),
           onWidthsChange: saveBoardWidths,
         },
-        savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
+        savedBoard?.scope === boardScope ? savedBoard.state : itemPage ? {} : { scrollTop: 0 },
         scroller
       );
     }
+  }
+
+  function renderBoardView() {
+    const page = pageOf(boardScope);
+    if (page) return deps.showSpecPage(page);
+    const focused = docEl.ownerDocument?.activeElement;
+    clearPage();
+    mountPage(docEl, session.settings.specView ?? 'board');
     renderBoardFolder();
     showOutsideNotice(focused);
     scheduleStickyUpdate();
+  }
+
+  function renderItemPage(container: HTMLElement, key: string, tab: SpecTab, tabs: boolean) {
+    // Another item starts with its own search and open rows.
+    if (activeBoardPage && (pageContainer !== container || itemPage?.key !== key)) destroyBoardPage();
+    itemPage = { key, tab, tabs };
+    if (boardScope !== key) setBoardScope(key);
+    mountPage(container, tab);
+    if (boardItems) void readBoardTexts(boardItems, shownBoardSeq);
+  }
+
+  /** Fills the open page of a spec with fresh data. */
+  function redrawItemPage() {
+    if (itemPage && pageContainer && boardModel?.items.has(itemPage.key)) mountPage(pageContainer, itemPage.tab);
   }
 
   let configFileLoaded = false;
@@ -542,7 +589,6 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     boardModel = buildSpecModel(items, session.settings.specStatuses);
     updateHome();
     deps.onModelChange?.();
-    specHeader.decorateOpenHeader();
   }
 
   function setBoardVisuals(items: readonly SpecItem[]) {
@@ -551,12 +597,13 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   async function readBoardTexts(items: readonly SpecItem[], seq: number) {
-    if (session.activePath !== BOARD_VIEW_PATH || boardVisualsOf === items) return;
+    if ((session.activePath !== BOARD_VIEW_PATH && !itemPage) || boardVisualsOf === items) return;
     // Without the texts, the board works as before, only without visuals and summary.
     await specSource!.readTexts().catch(() => undefined);
     if (seq < shownBoardSeq || !specSource!.hasTexts()) return;
     setBoardVisuals(items);
     if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
+    else redrawItemPage();
   }
 
   async function refreshSpecs() {
@@ -586,7 +633,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
       // A file that is no spec can still be in the folder of a story.
       if (session.activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== session.knownFiles) renderBoardView();
       else if (session.activePath === SPEC_FOLDERS_VIEW_PATH) syncFoldersView();
-      else specHeader.decorateOpenHeader();
+      else redrawItemPage();
       void readBoardTexts(items, seq);
       return;
     }
@@ -602,9 +649,10 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     setBoardModel([...items, ...boardDeleted]);
     boardFailed = false;
     // The item on the board is outside the picked folder, or gone.
-    if (boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
+    if (!itemPage && boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
     if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
     else if (session.activePath === SPEC_FOLDERS_VIEW_PATH) syncFoldersView();
+    else redrawItemPage();
     scheduleStickyUpdate();
     updateNavUi();
     void readBoardTexts(items, seq);
@@ -685,6 +733,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
         boardDeleted = [];
         setBoardModel(boardItems ?? []);
         if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
+        else redrawItemPage();
         fade(false);
       }, FADE_MS);
     }, DELETED_MS);
@@ -706,7 +755,13 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   return {
-    decorateHeader: specHeader.decorateHeader, decorateSheet: specHeader.decorateSheet,
+    renderItemPage,
+    pageOf,
+    savedScroll: () => (savedBoard?.scope === boardScope ? savedBoard.state.scrollTop ?? 0 : 0),
+    decorateSheet(body, path) {
+      const header = body.querySelector<HTMLElement>('.sb-spec-hdr');
+      if (header && boardModel) labelSpecRefs(header, boardModel, path, session.knownFiles);
+    },
     source: specSource,
     paths: boardPaths,
     model: () => boardModel,
@@ -732,7 +787,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     },
     updateChangeMarks() {
       if (activeBoardPage && session.activePath === BOARD_VIEW_PATH && boardChanges !== readBoardChanges()) renderBoardView();
-      else specHeader.decorateOpenHeader();
+      else redrawItemPage();
     },
     pickFolder: pickSpecFolder,
     saveSetting: saveSpecSetting,

@@ -1,3 +1,4 @@
+import type { SpecPageView } from '../../shared/src/specs.ts';
 import type {
   ExternalChangeEvent,
   FileMetadata,
@@ -87,6 +88,7 @@ export interface AccessHistoryEntry {
 export interface WebHostEnv {
   /** File in the page address when it loaded ('' for none). */
   initialPath: string;
+  initialView?: SpecPageView;
   initialHeading: string | null;
   /** Saved settings text (JSON) or null. */
   loadSettings(): string | null;
@@ -100,7 +102,7 @@ export interface WebHostEnv {
   /** The open file changed: update the page address and title. */
   showingFile(path: string): void;
   /** Open a file in another browser tab of this site. */
-  openTab(path: string, headingSlug: string | null): void;
+  openTab(path: string, headingSlug: string | null, view?: SpecPageView): void;
   /** Optional open tabs switcher hooks. */
   getOpenTabs?(): OpenTabItem[] | Promise<OpenTabItem[]>;
   switchToTab?(tabId: string): void | Promise<void>;
@@ -733,10 +735,11 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       diagramPaths = [];
       env.showingFile(currentPath);
     },
-    async openInNewTab(rel, headingSlug, docRel) {
+    initialView: env.initialView,
+    async openInNewTab(rel, headingSlug, docRel, view) {
       if (rel === BOARD_VIEW_PATH) return env.openTab(rel, headingSlug ?? null);
       const path = await resolveReadable(rel, docRel);
-      if (isSpecBrowserFile(path)) env.openTab(path, headingSlug ?? null);
+      if (isSpecBrowserFile(path)) env.openTab(path, headingSlug ?? null, view);
       else env.openRaw(baseName(path), await store.readBytes(path));
     },
     ...(env.getOpenTabs && env.switchToTab

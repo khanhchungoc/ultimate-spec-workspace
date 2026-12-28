@@ -1,3 +1,4 @@
+import type { SpecPageSpot, SpecPageView } from '../../shared/src/specs.ts';
 import type {
   BootstrapData, CommentOrigin, ExternalChangeEvent, FileActivityEvent, FileMetadata, FileOp, FileOpResult,
   FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitLogResult, GitSelectionLogResult, GitSetupState,
@@ -85,13 +86,20 @@ export interface StorageAdapter {
    * file in another tab instead of this one. `boardScope` is the board that the tab shows now ('' as
    * the path), or showed before this file.
    */
-  openFile(relativePath: string, opts?: { headingSlug?: string | null; line?: number; boardScope?: string }): Promise<void>;
+  openFile(
+    relativePath: string,
+    opts?: { headingSlug?: string | null; line?: number; boardScope?: string; view?: SpecPageView; from?: SpecPageSpot }
+  ): Promise<void>;
   /** With `BOARD_VIEW_PATH`, opens a spec board, and `headingSlug` is its scope. */
   openInNewTab?(
     relativePath: string,
     headingSlug?: string | null,
-    docRelativePath?: string
+    docRelativePath?: string,
+    /** Opens the page of a spec on this tab, always in a new tab. */
+    view?: SpecPageView
   ): Promise<void>;
+  /** The tab of the spec page that this page was opened for. */
+  initialView?: SpecPageView;
   consumeInitialHeading?(relativePath: string): Promise<string | null>;
   openSourceFile?(relativePath: string, docRelativePath?: string): Promise<void>;
   readHtmlDiagrams(docRelativePath: string, paths: string[]): Promise<Record<string, string>>;
