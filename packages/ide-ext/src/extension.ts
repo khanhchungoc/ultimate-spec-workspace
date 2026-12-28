@@ -17,6 +17,7 @@ import { workspaceName } from './workspaceName';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
+import { handleRemoteCommentsRequest } from './remoteCommentsHost';
 import { createExternalChangeTracker, isChatEditingDiffScheme } from './chatDiffIntercept';
 import { createSourceControlRedirectTracker, isGitUriScheme, resolveGitUriTargetPath } from './sourceControlRedirect';
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn } from './fileOps';
@@ -2656,19 +2657,14 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
-        case 'clearAllLocalData': {
-          await clearAllLocalData(context);
-          reply(true);
-          break;
-        }
+        case 'clearAllLocalData':
+          await clearAllLocalData(context); reply(true); break;
+        case 'remoteComments':
+          reply(true, await handleRemoteCommentsRequest(msg.request)); break;
         case 'fileOp': {
           const op = msg.op as FileOp;
-          const confirm: ConfirmFn =
-            op?.op === 'delete'
-              ? confirmInVsCodeModal
-              : (req) => confirmInWebview(webviewPanel.webview, req);
-          reply(true, await runFileOp(op, confirm));
-          break;
+          const confirm: ConfirmFn = op?.op === 'delete' ? confirmInVsCodeModal : (req) => confirmInWebview(webviewPanel.webview, req);
+          reply(true, await runFileOp(op, confirm)); break;
         }
         case 'confirmDialogResult':
           settleConfirm(msg.dialogId, msg.choice, webviewPanel.webview);

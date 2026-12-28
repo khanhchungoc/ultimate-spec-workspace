@@ -1,0 +1,647 @@
+/* Remote Backlog Comments Section (flat at top of Comments pane) */
+.sb-remote-comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 0 0 var(--space-12);
+  border-bottom: 1px solid var(--sb-border);
+  color: var(--sb-fg);
+}
+
+.sb-remote-comments.is-disabled {
+  padding: var(--space-4) 0 var(--space-8);
+  border-bottom-style: dashed;
+}
+
+.sb-remote-disabled-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--sb-muted);
+}
+
+.sb-remote-link-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--sb-link);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sb-remote-link-btn:hover {
+  color: var(--sb-accent-hover);
+}
+
+.sb-remote-link-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.sb-remote-comments-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sb-remote-comments-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sb-remote-comments-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--sb-fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--curve-out);
+}
+
+.sb-remote-comments-toggle:hover {
+  background: var(--sb-action-hover);
+}
+
+.sb-remote-comments-toggle:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-remote-comments-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--sb-muted);
+}
+
+.sb-remote-platform-label {
+  white-space: nowrap;
+  color: var(--sb-secondary);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-remote-ticket-link {
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--sb-link);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.sb-remote-ticket-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sb-remote-ticket-link:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-xs);
+}
+
+.sb-remote-count {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--sb-muted);
+  white-space: nowrap;
+  flex: none;
+}
+
+.sb-remote-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+
+.sb-remote-more-menu {
+  position: fixed;
+  z-index: var(--sb-z-menu);
+  min-width: 184px;
+}
+
+.sb-remote-comments-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.sb-remote-comments-body[hidden] {
+  display: none;
+}
+
+/* Flat inline setup, status, picker, rule-learning, and error strips */
+.sb-remote-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) 0 var(--space-4) var(--space-10);
+  border-left: 2px solid var(--sb-border);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--sb-fg);
+}
+
+.sb-remote-panel.is-warning {
+  border-left-color: var(--sb-alert-warning);
+}
+
+.sb-remote-panel.is-error {
+  border-left-color: var(--sb-danger);
+}
+
+.sb-remote-panel-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  color: var(--sb-fg);
+}
+
+.sb-remote-panel-desc {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--sb-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-remote-platform-choices,
+.sb-remote-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.sb-remote-platform-btn,
+.sb-remote-picker-item {
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: var(--space-6) var(--space-8);
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+}
+
+.sb-remote-platform-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.sb-remote-platform-cli {
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-2xs);
+  color: var(--sb-muted);
+}
+
+.sb-remote-detected-hint {
+  padding: 1px var(--space-6);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  flex: none;
+}
+
+.sb-remote-picker-field {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--sb-fg);
+}
+
+.sb-remote-picker-ticket {
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-2xs);
+  color: var(--sb-muted);
+}
+
+.sb-remote-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.sb-remote-quiet-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: var(--space-2) 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  color: var(--sb-muted);
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.sb-remote-quiet-btn:hover {
+  color: var(--sb-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sb-remote-quiet-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.sb-remote-blocked-note,
+.sb-remote-error-note {
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--sb-fg);
+  overflow-wrap: anywhere;
+}
+
+.sb-remote-blocked-note {
+  background: color-mix(in srgb, var(--sb-alert-warning) 10%, transparent);
+}
+
+.sb-remote-error-note {
+  background: color-mix(in srgb, var(--sb-danger) 10%, transparent);
+}
+
+/* Rule-learning form */
+.sb-remote-rule-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.sb-remote-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.sb-remote-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-input-bg);
+  color: var(--sb-input-fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
+.sb-remote-input::placeholder {
+  color: var(--sb-muted);
+}
+
+.sb-remote-input:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+.sb-remote-input.is-error {
+  border-color: var(--sb-input-error-border);
+}
+
+/* Loading & empty states */
+.sb-remote-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--sb-muted);
+}
+
+.sb-remote-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--sb-border);
+  border-top-color: var(--sb-accent);
+  border-radius: var(--radius-round);
+  animation: sb-remote-spin calc(var(--dur-scrim) * 2.5) linear infinite;
+}
+
+@keyframes sb-remote-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-remote-spinner {
+    animation: none;
+  }
+}
+
+.sb-remote-empty {
+  padding: var(--space-8) 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--sb-muted);
+}
+
+/* Flat comment rows & threaded replies */
+.sb-remote-comments-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-remote-comment-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) 0;
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-remote-comment-row:first-child {
+  padding-top: var(--space-6);
+}
+
+.sb-remote-comment-row:last-child {
+  border-bottom: none;
+  padding-bottom: var(--space-4);
+}
+
+.sb-remote-comment-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.sb-remote-comment-author {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  color: var(--sb-fg);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sb-remote-comment-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex: none;
+}
+
+.sb-remote-comment-date {
+  font-size: var(--text-2xs);
+  line-height: var(--leading-snug);
+  color: var(--sb-muted);
+  white-space: nowrap;
+}
+
+.sb-remote-cite-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity var(--dur-micro) var(--curve-out),
+              background-color var(--dur-micro) var(--curve-out),
+              color var(--dur-micro) var(--curve-out);
+}
+
+.sb-remote-comment-row:hover > .sb-remote-comment-meta .sb-remote-cite-btn,
+.sb-remote-comment-reply:hover > .sb-remote-comment-meta .sb-remote-cite-btn,
+.sb-remote-cite-btn:focus-visible {
+  opacity: 1;
+  color: var(--sb-fg);
+}
+
+.sb-remote-cite-btn:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-remote-cite-btn:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+@media (hover: none) {
+  .sb-remote-cite-btn {
+    opacity: 1;
+  }
+}
+
+.sb-remote-comment-body {
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--sb-fg);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sb-remote-comment-body > :first-child {
+  margin-top: 0;
+}
+
+.sb-remote-comment-body > :last-child {
+  margin-bottom: 0;
+}
+
+.sb-remote-comment-body p {
+  margin: 0 0 var(--space-6);
+}
+
+.sb-remote-comment-body ul,
+.sb-remote-comment-body ol {
+  margin: var(--space-4) 0;
+  padding-left: var(--space-20);
+}
+
+.sb-remote-comment-body ul {
+  list-style-type: disc;
+}
+
+.sb-remote-comment-body ol {
+  list-style-type: decimal;
+}
+
+.sb-remote-comment-body li + li {
+  margin-top: var(--space-2);
+}
+
+.sb-remote-comment-body code {
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-xs);
+  padding: 1px var(--space-4);
+  border-radius: var(--radius-xs);
+  background: var(--sb-code-bg);
+  color: var(--sb-code-fg);
+}
+
+.sb-remote-comment-body pre {
+  margin: var(--space-6) 0;
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--sb-raised);
+  overflow-x: auto;
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
+.sb-remote-comment-body pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+}
+
+.sb-remote-comment-body blockquote {
+  margin: var(--space-6) 0;
+  padding: var(--space-2) var(--space-8);
+  border-left: 3px solid var(--sb-quote-border);
+  color: var(--sb-secondary);
+}
+
+.sb-remote-comment-body a {
+  color: var(--sb-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sb-remote-comment-body a:hover {
+  color: var(--sb-accent-hover);
+}
+
+.sb-remote-comment-body a:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-hair);
+}
+
+/* Threaded replies */
+.sb-remote-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  margin-left: var(--space-2);
+  padding-left: var(--space-10);
+  border-left: 2px solid var(--sb-border);
+}
+
+.sb-remote-comment-reply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sb-remote-replies-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-4);
+  margin-left: calc(-1 * var(--space-4));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-link);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  cursor: pointer;
+}
+
+.sb-remote-replies-toggle:hover {
+  background: var(--sb-action-hover);
+}
+
+.sb-remote-replies-toggle:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .sb-remote-comments,
+  .sb-remote-comment-row {
+    border-bottom-color: CanvasText;
+  }
+
+  .sb-remote-panel,
+  .sb-remote-comment-replies {
+    border-left-color: CanvasText;
+  }
+}
+
+/* Right sidebar toggle button comment count badge */
+#sb-right-panel-btn {
+  position: relative;
+}
+
+.sb-right-panel-btn-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--sb-accent);
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none, 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--sb-surface);
+}

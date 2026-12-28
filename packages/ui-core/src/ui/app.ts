@@ -16,6 +16,7 @@ import {
   type HistoryViewToggleHost,
 } from './accessHistoryPage.ts';
 import { createAppSession } from './appSession.ts';
+import { createRemoteCommentsFeature } from './remoteCommentsFeature.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import { attachOpenTabsMenu } from './openTabsMenu.ts';
 import type {
@@ -1913,7 +1914,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
   toolbarEl.after(findBar.el);
-
+  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
       mutateCommentsMarkdown((md) => editCommentInMarkdown(md, commentBlockId, nextText)),
@@ -9490,7 +9491,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyHeadingCollapse();
     enhanceInlineImages();
     markBrokenLinks();
-    commentsController.update(docComments, activeCommentsHostEl);
+    remoteComments.syncWithLocal((h) => commentsController.update(docComments, h), activeCommentsHostEl, openCommentsCount);
     void refreshCommentAuthors(docComments);
     refreshActiveSpotlight();
 
@@ -9723,6 +9724,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
+    remoteComments.mountHosts(commentsHost);
     const resizerEl = document.createElement('div');
     resizerEl.className = 'sb-right-panel-resizer';
     resizerEl.setAttribute('aria-hidden', 'true');

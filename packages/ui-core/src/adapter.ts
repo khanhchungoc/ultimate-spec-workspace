@@ -5,11 +5,25 @@ import type {
   GitWorkingChange, OpenTabItem, ReviewSyncState, ReviewedScanResult, SendToChatOutcome, SendToChatPayload,
   UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
 } from '../../shared/src/adapterTypes.ts';
+import type {
+  RemoteCliAction,
+  RemoteCliActionResult,
+  RemoteCliStatus,
+  RemoteCommentsFetchResult,
+  RemoteTicketRef,
+  RemoteTrackerPlatform,
+} from '../../shared/src/remoteComments.ts';
 import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { TextHit } from './search.ts';
 import type { ReadSpecFile, SavedSpecStore } from './specSource.ts';
 
 export type * from '../../shared/src/adapterTypes.ts';
+
+export interface RemoteCommentsAccess {
+  checkStatus(platform: RemoteTrackerPlatform): Promise<RemoteCliStatus>;
+  fetchComments(ticket: RemoteTicketRef, options?: { forceRefresh?: boolean }): Promise<RemoteCommentsFetchResult>;
+  runAction(platform: RemoteTrackerPlatform, action: RemoteCliAction): Promise<RemoteCliActionResult>;
+}
 
 /** Read-only Git access (present when `capabilities.gitHistory` is true). */
 export interface GitHistoryAccess {
@@ -54,6 +68,8 @@ export interface StorageCapabilities {
    * "View source" instead, since a web page cannot start programs on the computer.
    */
   openInTextEditor?: boolean;
+  /** True when the host can run local CLIs (az / twg) to fetch remote ADO/Jira comments. */
+  remoteComments?: boolean;
   /** True when the host opened the workspace in read-only mode (e.g., corporate browser policy blocked writes). */
   readOnly?: boolean;
 }
@@ -273,4 +289,6 @@ export interface StorageAdapter {
   switchToTab?(tabId: string): Promise<void>;
   /** Close an open tab by its id. */
   closeTab?(tabId: string): Promise<void>;
+  /** Local CLI bridge for remote ADO/Jira comments (VS Code desktop host only). */
+  remoteComments?: RemoteCommentsAccess;
 }
