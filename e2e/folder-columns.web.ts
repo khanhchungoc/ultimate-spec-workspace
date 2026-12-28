@@ -433,6 +433,59 @@ test.describe('@web folder columns', () => {
 
     await page.mouse.move(5, 700);
     for (const thumb of [down, across]) await expect(thumb).toHaveCSS('opacity', '0');
+
+    // At the bottom of a column, the last row stays above the sideways bar.
+    await list.evaluate((node) => (node.scrollTop = node.scrollHeight));
+    const last = (await list.locator('.sb-colb-row').last().boundingBox())!;
+    const bar = (await columns(page).locator('.sb-colb-bar-x').boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
+  });
+
+  test('a bookmark under the search box keeps the columns open, and a heading bookmark closes them', async ({ page }) => {
+    await open(page);
+    const drawer = page.locator('#app #sb-drawer');
+    if (/\bopen\b/.test((await drawer.getAttribute('class')) ?? '')) await page.locator('#app #sb-drawer-btn').click();
+    await expect(drawer).not.toHaveClass(/\bopen\b/);
+    await crumb(page, 'docs').click();
+    for (const path of ['docs/plans', 'docs/other.md', 'docs/guide.md']) {
+      await row(page, path).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /Bookmark/ }).click();
+    }
+    // Point the bookmark of the guide at a heading, then load the saved settings again.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          for (const key of Object.keys(localStorage)) {
+            const value = localStorage.getItem(key)!;
+            const next = value.replace(/("absPath":"[^"]*guide\.md")/, '$1,"anchor":{"headingSlug":"setup"}');
+            if (next === value) continue;
+            localStorage.setItem(key, next);
+            return true;
+          }
+          return false;
+        })
+      )
+      .toBe(true);
+    await page.reload();
+    await expect(title(page)).toContainText('Guide');
+    await expect(drawer).not.toHaveClass(/\bopen\b/);
+    await crumb(page, 'docs').click();
+    const chip = (name: string) => columns(page).locator('.sb-colb-quick [data-bookmark]', { hasText: name });
+
+    await chip('plans').click();
+    await expect(column(page, 'docs/plans')).toBeVisible();
+    await chip('other').click();
+    await expect(title(page)).toContainText('Other');
+    await expect(row(page, 'docs/other.md')).toBeVisible();
+    await expect(columns(page)).toBeVisible();
+    await expect(drawer).not.toHaveClass(/\bopen\b/);
+
+    // A heading of another file opens as a link does, on the web in a new tab.
+    const tab = page.waitForEvent('popup');
+    await chip('guide').click();
+    await expect(columns(page)).toBeHidden();
+    await expect(await tab).toHaveURL(/guide\.md&h=setup/);
+    await expect(drawer).not.toHaveClass(/\bopen\b/);
   });
 
   test('the path bar opens the columns, the search covers the chosen folder, × widens it, a result opens', async ({ page }) => {

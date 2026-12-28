@@ -65,6 +65,9 @@ export class StubEl {
   prepend(child: StubEl) {
     this.appended.unshift(child);
   }
+  append(...children: StubEl[]) {
+    this.appended.push(...children);
+  }
   after() {}
   remove() {}
   closest(): StubEl | null {
