@@ -357,7 +357,7 @@ test('exportMarkdownToHtml locks the page with a nonce CSP that covers the viewe
   assert.ok(res.html.includes(`<script nonce="${nonce}">`), 'viewer script');
   const srcdoc = res.html.match(/srcdoc="([^"]+)"/)![1].replace(/&quot;/g, '"');
   assert.ok(srcdoc.includes('window.tail="</body>"</script>'), 'a </body> inside a script stays intact');
-  assert.equal(srcdoc.match(/<script/g)!.length, srcdoc.split(`<script nonce="${nonce}">`).length - 1);
+  assert.equal(srcdoc.match(/<script/g)!.length, srcdoc.split(`<script nonce="${nonce}"`).length - 1);
 });
 
 test('exportMarkdownToHtml sanitises block HTML, but not diagram frames, where a DOM exists', async () => {

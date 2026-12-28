@@ -11,6 +11,9 @@ import {
   SANDBOX_CSP_META,
   stampScriptNonce,
 } from '../src/diagrams/htmlPreview.ts';
+import { SANDBOX_COMPAT_SCRIPT } from '../src/diagrams/sandboxCompat.ts';
+
+const SANDBOX_HEAD = SANDBOX_CSP_META + SANDBOX_COMPAT_SCRIPT;
 
 const strip = (s: string) => s.replace(/ data-sb-line="\d+"/g, '');
 
@@ -329,20 +332,25 @@ test('mountHtmlPage: updateContent re-renders and embeds assets', async () => {
   assert.ok(iframe.srcdoc.includes(SANDBOX_CSP_META));
 });
 
-test('injectSandboxCsp: injects strict CSP meta into head, html, doctype, and fragments', () => {
+test('injectSandboxCsp: injects strict CSP meta and the compat script into head, html, doctype, and fragments', () => {
   assert.equal(
     injectSandboxCsp('<html><head><title>T</title></head><body>Hi</body></html>'),
-    `<html><head>${SANDBOX_CSP_META}<title>T</title></head><body>Hi</body></html>`
+    `<html><head>${SANDBOX_HEAD}<title>T</title></head><body>Hi</body></html>`
   );
   assert.equal(
     injectSandboxCsp('<html><body>Hi</body></html>'),
-    `<html><head>${SANDBOX_CSP_META}</head><body>Hi</body></html>`
+    `<html><head>${SANDBOX_HEAD}</head><body>Hi</body></html>`
   );
   assert.equal(
     injectSandboxCsp('<!DOCTYPE html>\n<body>Hi</body>'),
-    `<!DOCTYPE html>${SANDBOX_CSP_META}\n<body>Hi</body>`
+    `<!DOCTYPE html>${SANDBOX_HEAD}\n<body>Hi</body>`
   );
-  assert.equal(injectSandboxCsp('<p>Hi</p>'), `${SANDBOX_CSP_META}<p>Hi</p>`);
+  assert.equal(injectSandboxCsp('<p>Hi</p>'), `${SANDBOX_HEAD}<p>Hi</p>`);
+});
+
+test('injectSandboxCsp: an Ultimate diagram page gets the CSP but no compat script', () => {
+  const page = '<button id="btn-save"></button><script id="diagram-data" type="application/json">{}</script>';
+  assert.equal(injectSandboxCsp(page), SANDBOX_CSP_META + page);
 });
 
 test('stampScriptNonce: stamps nonce on real script tags only and ignores unsafe values', () => {
@@ -393,11 +401,11 @@ test('injectSandboxCsp skips HTML comments, CDATA, and attributes when finding <
   const commented = '<!-- <head> --><!DOCTYPE html><html><head><title>Real</title></head><body>Hi</body></html>';
   const out = injectSandboxCsp(commented);
   assert.ok(!out.includes(`<!-- <head>${SANDBOX_CSP_META}`));
-  assert.ok(out.includes(`<head>${SANDBOX_CSP_META}<title>Real</title>`));
+  assert.ok(out.includes(`<head>${SANDBOX_HEAD}<title>Real</title>`));
 
   const attrTrick = '<!DOCTYPE html><div title="<head>"></div><head><title>X</title></head>';
   const outAttr = injectSandboxCsp(attrTrick);
-  assert.ok(outAttr.includes(`<head>${SANDBOX_CSP_META}<title>X</title>`));
+  assert.ok(outAttr.includes(`<head>${SANDBOX_HEAD}<title>X</title>`));
 });
 
 test('mountHtmlPage: stamps host CSP nonce onto page script tags and helper scripts', () => {
