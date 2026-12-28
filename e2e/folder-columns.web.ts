@@ -281,7 +281,9 @@ test.describe('@web folder columns', () => {
 
   test('the keyboard moves in the columns: arrows select, Enter opens, Right and Left go in and out, letters find', async ({ page }) => {
     await openColumns(page);
-    // Opened from "docs": that folder has the focus.
+    // The cursor starts in the search box. Down goes into the columns, on the folder they opened at.
+    await expect(columns(page).locator('.sb-colb-field input')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     await expect(row(page, 'docs')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(row(page, 'docs/plans')).toBeFocused();
@@ -384,7 +386,7 @@ test.describe('@web folder columns', () => {
     await rescan(page);
     await expect(column(page, 'docs/plans')).toHaveCount(0, { timeout: 15_000 });
     await expect(row(page, 'docs/plans')).toHaveCount(0);
-    await expect(columns(page).locator('.sb-colb-title')).toHaveText('docs');
+    await expect(columns(page).locator('.sb-colb-scope > span')).toHaveText('docs');
     await expect(column(page, 'docs')).toBeVisible();
   });
 
@@ -425,5 +427,49 @@ test.describe('@web folder columns', () => {
 
     await page.mouse.move(5, 700);
     for (const thumb of [down, across]) await expect(thumb).toHaveCSS('opacity', '0');
+  });
+
+  test('the path bar opens the columns, the search covers the chosen folder, × widens it, a result opens', async ({ page }) => {
+    const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`long/file-${String(i).padStart(2, '0')}.md`, '# Long\n']));
+    await open(page, { ...TREE, ...many, 'docs/other.md': '# Other\n\nA booking.\n', 'archive/old.md': '# Old\n\nAn old booking.\n' });
+    await page.locator('#app .sb-addr-open').click({ force: true });
+    const drop = page.locator('#app .sb-colb-drop');
+    const input = drop.locator('.sb-colb-field input');
+    const scope = drop.locator('.sb-colb-scope > span');
+    await expect(input).toBeFocused();
+    await expect(scope).toHaveText('web-e2e');
+
+    await row(page, 'docs').click();
+    await expect(scope).toHaveText('docs');
+    await input.fill('booking');
+    const results = drop.locator('.sb-colb-results');
+    await expect(results).toContainText('A booking.');
+    await expect(results).not.toContainText('An old booking.');
+
+    await drop.getByRole('button', { name: 'Search the whole workspace' }).click();
+    await expect(input).toHaveValue('booking');
+    await expect(input).toBeFocused();
+    await expect(results).toContainText('An old booking.');
+    // With a file open, the web app opens a result in a new tab.
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), results.getByRole('option', { name: /An old booking/ }).click()]);
+    expect(new URL(tab.url()).hash).toContain('file=archive%2Fold.md');
+    await tab.close();
+    await expect(drop).toHaveCount(0);
+
+    await page.keyboard.press('Control+l');
+    await row(page, 'long').click();
+    // A long folder stops at the maximum, and its column scrolls.
+    await expect.poll(() => heightOf(drop)).toBe(380);
+    expect(await column(page, 'long').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+    // In a narrow window one column shows: a folder with one file keeps ten row heights.
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 420, height: 720 });
+    // The narrow path bar has no room for the folder, so the file list asks for it.
+    await page.locator('#app .sb-file-browser .sb-tree-item[data-toggle-dir="archive"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Search in This Folder' }).click();
+    await expect(scope).toHaveText('archive');
+    await expect(column(page, 'archive')).toBeVisible();
+    await expect.poll(() => heightOf(drop)).toBe(260);
   });
 });

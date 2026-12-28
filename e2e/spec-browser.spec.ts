@@ -72,17 +72,46 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await expect(page.locator(`${HOST_SELECTOR} .sb-addr-home`)).toHaveCount(0);
     await expect(page.locator(`${SIDEBAR_SELECTOR} .sb-fb-search-toggle`)).toHaveCount(0);
 
-    const addrInput = page.locator(`${HOST_SELECTOR} .sb-addr-input`);
-    await addrInput.click();
-    await addrInput.fill('password');
-    const dropdown = page.locator(`${HOST_SELECTOR} .sb-addr-dropdown`);
-    await expect(dropdown).toBeVisible();
-    await expect(dropdown.locator('.sb-addr-group').first()).toBeVisible();
+    await page.locator(`${HOST_SELECTOR} .sb-addr-open`).click({ force: true });
+    const dropdown = page.locator(`${HOST_SELECTOR} .sb-colb-drop`);
+    const input = dropdown.locator('.sb-colb-field input');
+    await input.fill('password');
+    const results = dropdown.locator('.sb-colb-results');
+    await expect(results.locator('.sb-addr-group').first()).toBeVisible();
 
-    await addrInput.fill('');
-    await addrInput.press('Escape');
-    await expect(dropdown).toBeHidden();
+    // Escape empties the box first, and closes the columns next.
+    await input.press('Escape');
+    await expect(input).toHaveValue('');
+    await expect(results).toBeHidden();
+    await input.press('Escape');
+    await expect(dropdown).toHaveCount(0);
   });
+
+  for (const first of [false, true]) {
+    test(`@sidebar @search "Search in Folder" of the VS Code sidebar opens the columns there, ${first ? 'with the page' : 'in an open page'}`, async ({ page }) => {
+      if (first) {
+        // The VS Code adapter hands the waiting folder to the new listener, while the page still starts.
+        await page.route('**/demoMain.ts*', async (route) => {
+          const response = await route.fetch();
+          const setup = `adapter.onSearchInFolder = (cb) => { setTimeout(() => cb('specs')); return () => {}; };
+            mountSpecBrowser(editorHost, adapter);`;
+          const body = (await response.text()).replace('mountSpecBrowser(editorHost, adapter);', () => setup);
+          await route.fulfill({ response, body });
+        });
+        await page.goto('/');
+      } else {
+        await expect(page.locator(`${HOST_SELECTOR} .sb-doc h1`).first()).toBeVisible();
+        await page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-toggle-dir="specs"]`).click({ button: 'right' });
+        await page.getByRole('menuitem', { name: /Search in/ }).click();
+      }
+      const dropdown = page.locator(`${HOST_SELECTOR} .sb-colb-drop`);
+      await expect(dropdown.locator('.sb-colb-scope > span')).toHaveText('specs');
+      await expect(dropdown.locator('.sb-colb-field input')).toBeFocused();
+      await expect(page.locator(`${HOST_SELECTOR} .sb-doc h1`).first()).toBeVisible();
+      await dropdown.locator('.sb-colb-field input').fill('password');
+      await expect(dropdown.locator('.sb-colb-results')).toContainText('password-rules.md');
+    });
+  }
 
   test('c. @sidebar @bookmarks bookmarks: creating a folder via Enter creates 1 folder and heading-anchored bookmark stays below toolbar', async ({
     page,
@@ -639,7 +668,7 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     });
     await page.goto('/');
     const host = page.locator(HOST_SELECTOR);
-    await host.locator('.sb-addr-field .sb-crumb', { hasText: 'specs' }).click();
+    await host.locator('.sb-addr-field .sb-crumb[data-crumb="0"]', { hasText: 'specs' }).click();
     await host.locator('.sb-colb-row[data-open-path="specs/notes.txt"]').click();
     await expect(host.getByRole('group', { name: 'Details of notes.txt' })).toContainText(/Last updated by\s*Mai Nguyen/);
   });

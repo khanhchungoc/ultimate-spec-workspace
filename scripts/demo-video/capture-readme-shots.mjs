@@ -296,7 +296,7 @@ const SHOTS = {
     await annotate(page, [
       { selector: '.act-icon[title="Ultimate Spec Explorer"]', step: 1, label: 'Click the Ultimate Spec Explorer button', pad: 3, side: 'below', size: 24, maxWidth: 330 },
       { selector: '#spec-sidebar-host .sb-tree-item[data-open-path="specs/sign-up-and-login.md"]', step: 2, label: 'Pick a spec', pad: 2, radius: 6, side: 'below', size: 24 },
-      { selector: '.sb-addr-input', step: 3, label: 'Or search everything', side: 'below', pad: 4, size: 24 },
+      { selector: '.sb-addr-field', step: 3, label: 'Or search everything', side: 'below', pad: 4, size: 24 },
     ], clip);
     await shot(page, '01-get-started', clip);
   },
@@ -304,13 +304,12 @@ const SHOTS = {
   // 2. Find your way: one search box for bookmarks, files, headings and text.
   async find(page) {
     await openFile(page, 'specs/sign-up-and-login.md');
-    const input = page.locator('.sb-addr-input').first();
-    await input.click();
-    await input.type('login', { delay: 20 });
+    await page.locator('.sb-addr-open').first().click();
+    await page.locator('.sb-colb-field input').type('login', { delay: 20 });
     await page.waitForTimeout(900);
     const clip = { x: 44, y: 36, width: 1556, height: 960 };
     await annotate(page, [
-      { selector: '.sb-addr-group', text: 'Headings', ring: false, label: 'Bookmarks, files, headings and text in one list', side: 'below' },
+      { selector: '.sb-addr-group', text: 'Text matches', ring: false, label: 'Bookmarks, files, headings and text in one list', side: 'below' },
       { selector: '.sb-addr-bookmark', label: 'Bookmark this page', side: 'left', pad: 4 },
       { selector: '#spec-sidebar-host .sb-bm-section, #spec-sidebar-host [class*="bookmarks"]', text: 'Release 1.0', label: 'Bookmarks, in folders', side: 'right' },
     ], clip);
