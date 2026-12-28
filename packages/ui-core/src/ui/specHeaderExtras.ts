@@ -1,7 +1,9 @@
 /** What the header of a spec shows with the help of the spec board: readable names of linked specs, visuals and files. */
 import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import { parseLocalMarkdownLink } from '../markdown/linkSlicer.ts';
+import type { SpecItem } from '../specBoard.ts';
 import type { SpecModel } from '../specView.ts';
+import type { AppSession } from './appSession.ts';
 import { filesButtonHtml, filesHtml, visualsHtml, type BoardPageMarks } from './boardPage.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 
@@ -35,14 +37,14 @@ export function labelSpecRefs(header: HTMLElement, model: SpecModel, docPath: st
   });
 }
 
-export interface SpecHeaderData {
+interface SpecHeaderData {
   marks: BoardPageMarks & { model: SpecModel };
   knownFiles: readonly string[];
   /** Keys of the open file lists. */
   openFiles: Set<string>;
 }
 
-export interface SpecHeaderHost {
+interface SpecHeaderHost {
   previewFile(path: string): void;
   openVisuals(key: string): void;
   /** Fills the open header again with fresh data. */
@@ -76,7 +78,7 @@ function onExtrasClick(event: Event, header: HTMLElement, openFiles: Set<string>
 }
 
 /** Safe to call again on the same header when the board has new data. */
-export function decorateSpecHeader(header: HTMLElement, path: string, data: SpecHeaderData, host: SpecHeaderHost): void {
+function decorateSpecHeader(header: HTMLElement, path: string, data: SpecHeaderData, host: SpecHeaderHost): void {
   const { marks, knownFiles, openFiles } = data;
   labelSpecRefs(header, marks.model, path, knownFiles);
   const actions = header.querySelector<HTMLElement>('.sb-spec-hdr-actions');
@@ -96,4 +98,53 @@ export function decorateSpecHeader(header: HTMLElement, path: string, data: Spec
   const state = { expanded: [...openFiles] };
   setHtml(buttons, visualsHtml(marks, item) + filesButtonHtml(marks, item, state));
   setHtml(list, filesHtml(marks, item, state));
+}
+
+export interface SpecHeaderDeps {
+  docEl: HTMLElement;
+  model(): SpecModel | null;
+  marks(model: SpecModel): BoardPageMarks & { model: SpecModel };
+  /** The specs whose visuals are not found yet, or null. */
+  withoutVisuals(): readonly SpecItem[] | null;
+  /** Reads the texts and finds the visuals. False if nothing new came. */
+  loadVisuals(items: readonly SpecItem[]): Promise<boolean>;
+  /** True for the pages of the board itself. */
+  isBoardPage(path: string): boolean;
+  previewFile(path: string): void;
+  openVisuals(key: string): void;
+}
+
+/** The headers of spec tabs and previews, filled from the spec board. */
+export function createSpecHeader(session: AppSession, deps: SpecHeaderDeps) {
+  /** Open file lists. They stay open when the header is drawn again. */
+  const openFiles = new Set<string>();
+  /** The specs whose texts were asked for. */
+  let textsFor: readonly SpecItem[] | null = null;
+
+  function decorateHeader(header: HTMLElement, path: string): void {
+    const model = deps.model();
+    if (!model) return;
+    const pending = deps.withoutVisuals();
+    if (pending && pending !== textsFor) {
+      textsFor = pending;
+      void deps.loadVisuals(pending).then((found) => found && decorateOpenHeader());
+    }
+    const { previewFile, openVisuals } = deps;
+    const data = { marks: deps.marks(model), knownFiles: session.knownFiles, openFiles };
+    decorateSpecHeader(header, path, data, { previewFile, openVisuals, redraw: decorateOpenHeader });
+  }
+
+  function decorateOpenHeader(): void {
+    const header = deps.docEl.querySelector?.<HTMLElement>('.sb-spec-hdr:not(.is-sheet)');
+    if (header && !deps.isBoardPage(session.activePath)) decorateHeader(header, session.activePath);
+  }
+
+  /** A preview gets the spec names only. */
+  function decorateSheet(body: HTMLElement, path: string): void {
+    const header = body.querySelector<HTMLElement>('.sb-spec-hdr');
+    const model = deps.model();
+    if (header && model) labelSpecRefs(header, model, path, session.knownFiles);
+  }
+
+  return { decorateHeader, decorateOpenHeader, decorateSheet };
 }

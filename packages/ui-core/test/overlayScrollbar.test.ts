@@ -278,3 +278,57 @@ test('attachOverlayScrollbar supports Window scroller with topOffsetPx and scrol
   assert.equal(win.listenerCount('scroll'), 0);
   assert.equal(win.listenerCount('resize'), 0);
 });
+
+test('a horizontal bar sizes, places and drags along the width, and hides when the content fits', () => {
+  const { win } = makeFakeWindow({ clientHeight: 400, scrollHeight: 400 });
+  const doc = { defaultView: win, documentElement: win.document.documentElement };
+  // Taller content than the view: a horizontal bar must not look at it.
+  const scroller = Object.assign(makeFakeElement({ clientHeight: 100, scrollHeight: 900 }), {
+    clientWidth: 500,
+    scrollWidth: 1000,
+    scrollLeft: 250,
+    ownerDocument: doc,
+  });
+  const trackEl = Object.assign(makeFakeElement(), { ownerDocument: doc });
+  const thumbEl = Object.assign(makeFakeElement(), { ownerDocument: doc });
+  const ctrl = attachOverlayScrollbar({
+    scroller: scroller as unknown as HTMLElement,
+    axis: 'x',
+    trackEl: trackEl as unknown as HTMLElement,
+    thumbEl: thumbEl as unknown as HTMLElement,
+  });
+  assert.equal(trackEl.hidden, false);
+  assert.equal(thumbEl.style.width, '250px');
+  assert.equal(thumbEl.style.transform, 'translateX(125px)');
+  assert.equal(thumbEl.style.height, undefined);
+
+  thumbEl.dispatch('pointerdown', { button: 0, clientX: 10, clientY: 0, pointerId: 1, preventDefault() {}, stopPropagation() {} });
+  // The pointer moves 50 of the 250 px of free track: a fifth of the 500 px to scroll. Up and down do nothing.
+  thumbEl.dispatch('pointermove', { clientX: 60, clientY: 300, pointerId: 1 });
+  assert.equal(scroller.scrollLeft, 350);
+  assert.equal(scroller.scrollTop, 0);
+
+  scroller.scrollWidth = 500;
+  ctrl.sync();
+  assert.equal(trackEl.hidden, true);
+  ctrl.destroy();
+});
+
+test('trackLength shortens the track, and without it a vertical bar uses the whole view', () => {
+  const { win } = makeFakeWindow({ clientHeight: 400, scrollHeight: 400 });
+  const doc = { defaultView: win, documentElement: win.document.documentElement };
+  const thumbAt = (trackLength?: () => number) => {
+    const scroller = Object.assign(makeFakeElement({ clientHeight: 400, scrollHeight: 1000, scrollTop: 600 }), { ownerDocument: doc });
+    const trackEl = Object.assign(makeFakeElement(), { ownerDocument: doc });
+    const thumbEl = Object.assign(makeFakeElement(), { ownerDocument: doc });
+    attachOverlayScrollbar({
+      scroller: scroller as unknown as HTMLElement,
+      trackEl: trackEl as unknown as HTMLElement,
+      thumbEl: thumbEl as unknown as HTMLElement,
+      trackLength,
+    }).destroy();
+    return [thumbEl.style.height, thumbEl.style.transform, thumbEl.style.width];
+  };
+  assert.deepEqual(thumbAt(), ['160px', 'translateY(240px)', undefined]);
+  assert.deepEqual(thumbAt(() => 390), ['156px', 'translateY(234px)', undefined]);
+});

@@ -36,6 +36,7 @@ import {
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type WalkSpecTreeOptions } from './specTree';
+import { createLinkDescriber } from './linkInfo';
 import { checkExternalOpen, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
@@ -490,7 +491,8 @@ async function walkSpecTree(
   lazy: LazyDirMatcher | null = depth > 1 ? lazyDirsFor(rootPath, true) : null,
   opts?: WalkSpecTreeOptions
 ): Promise<FileTreeNode[]> {
-  return walkSpecTreeCore(dirPath, rootPath, prefix, isExcluded, depth, lazy, undefined, opts);
+  const describeLink = createLinkDescriber(getWorkspaceRootDescriptors(rootPath));
+  return walkSpecTreeCore(dirPath, rootPath, prefix, isExcluded, depth, lazy, undefined, { describeLink, ...opts });
 }
 
 /** Every file in the workspace (absolute paths), searched for links on moves. */
@@ -1332,6 +1334,20 @@ async function openSpecFileInNewTab(
       preserveFocus,
     });
   }
+}
+
+/** `onlyIfVisible`: only to follow the columns, so the sidebar must not open or take the focus. */
+async function revealInSidebar(relPath: string, onlyIfVisible: boolean): Promise<void> {
+  if (onlyIfVisible) {
+    if (specFilesView?.isVisible()) specFilesView.revealFolder(relPath);
+    return;
+  }
+  try {
+    await vscode.commands.executeCommand('baSpecBrowser.files.focus');
+  } catch {
+    /* sidebar view command unavailable */
+  }
+  specFilesView?.revealFolder(relPath);
 }
 
 function bindSpecBrowserWebview(
@@ -2437,17 +2453,10 @@ function bindSpecBrowserWebview(
           reply(true, pendingSpecFolders);
           pendingSpecFolders = null;
           break;
-        case 'revealFolder': {
-          const relPath = String(msg.relativePath ?? '');
-          try {
-            await vscode.commands.executeCommand('baSpecBrowser.files.focus');
-          } catch {
-            /* sidebar view command unavailable */
-          }
-          specFilesView?.revealFolder(relPath);
+        case 'revealFolder':
+          await revealInSidebar(String(msg.relativePath ?? ''), msg.onlyIfVisible === true);
           reply(true);
           break;
-        }
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;

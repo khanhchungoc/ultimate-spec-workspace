@@ -13,6 +13,10 @@ export interface OverlayScrollbarTrackRect {
 
 export interface OverlayScrollbarOptions {
   scroller: HTMLElement | Window;
+  /** 'x': a horizontal bar of an element. Default 'y'. */
+  axis?: 'x' | 'y';
+  /** The length of a track that is shorter than the view. */
+  trackLength?: () => number;
   trackEl: HTMLElement;
   thumbEl: HTMLElement;
   minThumbPx?: number;
@@ -70,7 +74,9 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
     topOffsetPx,
     trackRect,
     observeTargets,
+    trackLength,
   } = options;
+  const horizontal = options.axis === 'x';
 
   const isWin = isWindowScroller(scroller);
   const doc = isWin
@@ -83,7 +89,7 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
   let destroyed = false;
   let scrollHideTimer: ReturnType<typeof setTimeout> | null = null;
   let draggingThumb = false;
-  let dragStartY = 0;
+  let dragStartPointer = 0;
   let dragStartScrollTop = 0;
 
   function readMetrics(): { viewH: number; contentH: number; scrollTop: number } {
@@ -96,6 +102,7 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
       return { viewH, contentH, scrollTop };
     }
     const el = scroller as HTMLElement;
+    if (horizontal) return { viewH: el.clientWidth, contentH: el.scrollWidth, scrollTop: el.scrollLeft };
     return {
       viewH: el.clientHeight,
       contentH: el.scrollHeight,
@@ -107,6 +114,8 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
     if (isWin) {
       const w = scroller as Window;
       w.scrollTo(w.scrollX ?? 0, nextScrollTop);
+    } else if (horizontal) {
+      (scroller as HTMLElement).scrollLeft = nextScrollTop;
     } else {
       (scroller as HTMLElement).scrollTop = nextScrollTop;
     }
@@ -140,7 +149,7 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
       trackEl.style.top = `${topOffset}px`;
       return Math.max(0, viewH - topOffset);
     }
-    return viewH;
+    return trackLength ? Math.max(0, trackLength()) : viewH;
   }
 
   function clearFlashTimer(): void {
@@ -162,8 +171,8 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
       return;
     }
     trackEl.hidden = false;
-    thumbEl.style.height = `${geom.height}px`;
-    thumbEl.style.transform = `translateY(${geom.top}px)`;
+    thumbEl.style[horizontal ? 'width' : 'height'] = `${geom.height}px`;
+    thumbEl.style.transform = `${horizontal ? 'translateX' : 'translateY'}(${geom.top}px)`;
   }
 
   function flash(): void {
@@ -183,7 +192,7 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
     e.preventDefault();
     e.stopPropagation();
     draggingThumb = true;
-    dragStartY = e.clientY;
+    dragStartPointer = horizontal ? e.clientX : e.clientY;
     dragStartScrollTop = readMetrics().scrollTop;
     trackEl.classList.add('is-dragging');
     thumbEl.setPointerCapture?.(e.pointerId);
@@ -197,10 +206,10 @@ export function attachOverlayScrollbar(options: OverlayScrollbarOptions): Overla
     if (!geom.visible) return;
     const maxTop = Math.max(1, trackH - geom.height);
     const maxScroll = Math.max(0, contentH - viewH);
-    const deltaY = e.clientY - dragStartY;
+    const delta = (horizontal ? e.clientX : e.clientY) - dragStartPointer;
     const nextScrollTop = Math.max(
       0,
-      Math.min(maxScroll, dragStartScrollTop + (deltaY / maxTop) * maxScroll)
+      Math.min(maxScroll, dragStartScrollTop + (delta / maxTop) * maxScroll)
     );
     writeScrollTop(nextScrollTop);
     sync();

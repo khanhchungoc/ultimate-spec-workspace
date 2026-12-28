@@ -61,6 +61,8 @@ Type in the search box at the top and press **Enter**. The **search page** shows
 
 The search reads specs and data files. Turn on **All files** to include code too. To search inside one folder, right-click it and pick **Search in This Folder**.
 
+Click a folder in the path at the top to browse it in **columns**, down to the headings of a file, without leaving the spec you are reading. Drag a file or folder onto another folder to move it. Press the button beside the search box to keep the columns open above your spec. If your folder has no specs, Home shows the columns too.
+
 Click the **bookmark icon** in the search box to keep a spec, or a single section of it, close at hand. Group bookmarks into folders, such as one per release.
 
 ## Work with two folders side by side
@@ -79,7 +81,7 @@ When you move or rename a spec, links to it from other specs are updated for you
 
 If your folder holds epics, features or user stories, the **Specs** section below the file list shows them as a tree. Point at an epic to see how many of its stories are closed. Click an epic to see its stories in three columns: Open, In progress and Closed. Click a card to read the story over the board, then press **Open** if you want the full page. If an epic, feature or story has its own folder, its other files show with it, and a click shows a file over the board. Choose **List** to see the same stories as rows, with their status, priority and progress. Search by the name of an epic, a feature or a story to focus on one area, or sort by **Last updated** to see the newest changes first. Sorting is in the **…** menu above the board. Choose **Columns…** there to set which column each status belongs to, for example to move your own status "QA Passed" to Closed. This choice is yours alone and never changes a file.
 
-The board reads the Markdown files you already have. It never changes them. [Try it with sample specs](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
+The board reads the Markdown files you already have. It never changes them. A file behind a symbolic link shows once. Linked folders outside the workspace are not on the board, and a message there tells you how to add them. [Try it with sample specs](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 
 ## Give your AI precise feedback
 

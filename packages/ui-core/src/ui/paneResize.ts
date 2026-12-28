@@ -34,8 +34,11 @@ export function attachPaneResize(
     enabled?(): boolean;
     /** The least height of the list above, if not the pane's own minimum. */
     listMin?(): number;
+    /** The bar is the lower edge of the pane: down makes it higher. */
+    bottomEdge?: boolean;
   }
 ): void {
+  const up = opts.bottomEdge ? -1 : 1;
   let drag: { id: number; startY: number; startH: number; avail: number } | null = null;
   const stop = (pointerId: number) => {
     if (!drag) return;
@@ -63,7 +66,7 @@ export function attachPaneResize(
   });
   bar.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    opts.set(clampPaneHeight(drag.startH + (drag.startY - e.clientY), drag.avail, opts.listMin?.()), drag.avail);
+    opts.set(clampPaneHeight(drag.startH + up * (drag.startY - e.clientY), drag.avail, opts.listMin?.()), drag.avail);
   });
   bar.addEventListener('pointerup', (e) => stop(e.pointerId));
   bar.addEventListener('pointercancel', (e) => stop(e.pointerId));
@@ -73,7 +76,7 @@ export function attachPaneResize(
     const avail = opts.available();
     if (avail <= 0) return;
     e.preventDefault();
-    opts.set(clampPaneHeight(opts.current() + (e.key === 'ArrowUp' ? KEY_STEP : -KEY_STEP), avail, opts.listMin?.()), avail);
+    opts.set(clampPaneHeight(opts.current() + up * (e.key === 'ArrowUp' ? KEY_STEP : -KEY_STEP), avail, opts.listMin?.()), avail);
     opts.done();
   });
 }

@@ -86,6 +86,7 @@ export type IconName =
   | 'blocks'
   | 'panel-right'
   | 'panel-left'
+  | 'panel-top'
   | 'split-vertical'
   | 'bookmark'
   | 'scissors'
@@ -236,6 +237,7 @@ const ICON_PATHS: Record<IconName, string> = {
   'col-add': '<rect width="12" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M17 12h4"/><path d="M19 10v4"/>',
   blocks: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
   'panel-right': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path class="sb-panel-fill" fill="none" stroke="none" d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4z"/>',
+  'panel-top': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M9 3v9"/><path d="M15 3v9"/><path class="sb-panel-fill" stroke="none" fill="none" d="M5 3h14a2 2 0 0 1 2 2v7H3V5a2 2 0 0 1 2-2z"/>',
   'panel-left': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path class="sb-panel-fill" fill="none" stroke="none" d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4z"/>',
   'split-vertical': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',

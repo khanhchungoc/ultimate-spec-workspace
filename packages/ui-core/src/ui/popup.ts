@@ -49,6 +49,10 @@ export interface PopupOptions {
   onKey?(e: KeyboardEvent): boolean;
   /** Also close when the focus or the window goes elsewhere. */
   closeOnLeave?: boolean;
+  /** Presses on other things that must not close it, such as a dialog that it opened. */
+  keepOpen?(target: Element): boolean;
+  /** A panel with its own controls, not a menu: Tab moves between them. */
+  keepOnTab?: boolean;
 }
 
 /** Closes an open menu on Escape, Tab, or a press outside, and moves the focus with the arrow keys. Returns the cleanup. */
@@ -57,7 +61,7 @@ export function watchPopup(opts: PopupOptions): () => void {
   const win = doc.defaultView;
   const onLeave = (e: Event): void => {
     const target = e.target as Node | null;
-    if (target && opts.inside.some((el) => el?.contains?.(target))) return;
+    if (target && (opts.inside.some((el) => el?.contains?.(target)) || opts.keepOpen?.(target as Element))) return;
     close(false);
   };
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -67,7 +71,7 @@ export function watchPopup(opts: PopupOptions): () => void {
       close(true);
       return;
     }
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' && !opts.keepOnTab) {
       close(false);
       return;
     }

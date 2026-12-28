@@ -16,6 +16,14 @@ test('copy relative path gives a Markdown link from the open file', () => {
   assert.equal(markdownLinkFor('docs/a.md', ''), '[a.md](./docs/a.md)');
 });
 
+test('a heading link has its anchor, and brackets cannot end the link text', () => {
+  assert.equal(
+    workspaceMarkdownLink('my docs/a.md', { text: 'Scope [v2] ](x)', slug: 'scope-v2' }),
+    '[Scope v2 (x)](my%20docs/a.md#scope-v2)'
+  );
+  assert.equal(workspaceMarkdownLink('a.md', { text: 'Überblick', slug: 'überblick' }), '[Überblick](a.md#%C3%BCberblick)');
+});
+
 test('workspaceMarkdownLink keeps full workspace path for sidebar Cite to AI', () => {
   assert.equal(
     workspaceMarkdownLink('ultimate-spec-workspace/packages/web/index.html'),
@@ -191,10 +199,14 @@ class StubElement {
     return this.children.some((c) => c.contains(node));
   }
 
-  addEventListener(type: string, fn: (e: unknown) => void) {
+  addEventListener(type: string, fn: (e: unknown) => void, options?: boolean | { signal?: AbortSignal }) {
     const list = this.listeners.get(type) ?? [];
     list.push(fn);
     this.listeners.set(type, list);
+    if (typeof options !== 'object') return;
+    options.signal?.addEventListener('abort', () => {
+      this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== fn));
+    });
   }
   dispatch(type: string, event: Record<string, unknown> = {}) {
     let stopped = false;
@@ -291,6 +303,7 @@ function createTreeHarness(
     withSticky?: boolean;
     specsMenu?: (dir: string) => import('../src/ui/fileManage.ts').SpecsMenuState | null;
     canSplit?: boolean;
+    dirAt?: (target: EventTarget | null) => string;
   }
 ) {
   if (typeof globalThis.CSS === 'undefined') {
@@ -301,7 +314,8 @@ function createTreeHarness(
     activeElement: null as StubElement | null,
     defaultView: { addEventListener: () => {} },
     createElement: (tag: string) => new StubElement(tag),
-    addEventListener: (type: string, fn: (e: unknown) => void) => docEvents.addEventListener(type, fn),
+    addEventListener: (type: string, fn: (e: unknown) => void, options?: { signal?: AbortSignal }) =>
+      docEvents.addEventListener(type, fn, options),
     execCommand: (_command: string) => false,
   };
   const hostEl = new StubElement('div');
@@ -383,6 +397,7 @@ function createTreeHarness(
       onRemoveWorkspaceFolder: (p) => { removedWorkspaceFolders.push(p); },
       nativeContextMenu,
       canReveal,
+      dirAt: opts?.dirAt,
       getWorkspaceRoot: workspaceRoot !== undefined ? () => workspaceRoot : undefined,
       getCurrentDir: opts?.currentDir !== undefined || opts?.isDrillDown ? () => currentDir : undefined,
       isDrillDown: opts?.isDrillDown ? () => true : undefined,
@@ -1458,4 +1473,47 @@ test('menu Paste imports copied files into the clicked folder when the host allo
   h.ctrl.runMenuAction('paste', 'docs');
   await settle();
   assert.deepEqual(h.ops, [importedInto('docs')]);
+});
+
+test('destroy stops the page from answering a paste', async () => {
+  const h = await createTreeHarness(false);
+  const paste = () => {
+    h.doc.activeElement = h.fileA;
+    h.docEvents.dispatch('paste', { stopImmediatePropagation() {} });
+  };
+  paste();
+  assert.deepEqual(h.ops, [{ op: 'paste', targetDir: 'docs' }]);
+  h.ctrl.destroy();
+  paste();
+  assert.equal(h.ops.length, 1);
+  assert.equal(h.hostEl.children.includes(h.menuEl), false);
+});
+
+test('a right-click on empty space creates in the folder of that column', async () => {
+  const h = await createTreeHarness(false, false, undefined, undefined, { dirAt: () => 'docs/empty' });
+  h.innerEl.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(h.menuEl.hidden, false);
+  h.ctrl.runMenuAction('addFiles', null);
+  assert.deepEqual(h.ops, [{ op: 'pickImport', targetDir: 'docs/empty' }]);
+});
+
+test('Rename from the menu works when the list was drawn again while the menu was open', async () => {
+  const h = await createTreeHarness(false);
+  h.fileA.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const fresh = new StubElement('div');
+  fresh.className = h.fileA.className;
+  fresh.dataset.openPath = 'docs/a.md';
+  const label = new StubElement('span');
+  label.className = 'sb-tree-item-label';
+  fresh.appendChild(label);
+  h.fileA.replaceWith(fresh);
+  Object.assign(h.fileA, { isConnected: false });
+
+  const rename = h.menuEl
+    .querySelectorAll('.sb-tree-item-label, .sb-fb-menu-label')
+    .find((el) => el.textContent.startsWith('Rename'));
+  let item: StubElement = rename!;
+  while (!item.listeners.has('click')) item = item.parentElement!;
+  item.dispatch('click');
+  assert.equal(label.children[0]?.value, 'a.md');
 });

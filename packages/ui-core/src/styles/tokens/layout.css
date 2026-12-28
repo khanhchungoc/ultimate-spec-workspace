@@ -4,7 +4,9 @@
  */
 :root,
 .sb-root {
-  --sb-toolbar-height: 44px;
+  --sb-bar-height: 44px;
+  /* Where the page starts: under the toolbar, and under the folder pane when it is pinned. */
+  --sb-toolbar-height: var(--sb-bar-height);
   --sb-scroll-offset: 48px; /* mirrors headingJumpOffset(false) in stickyHeaders.ts */
   --sb-gutter-width: 20px;
   --sb-doc-pad-top: var(--space-16);

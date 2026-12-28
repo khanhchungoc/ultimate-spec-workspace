@@ -1,8 +1,6 @@
 # Spec header unification plan
 
-Status: In progress (visual preview stage, tests not written yet)
-
-Branch: `feat/spec-header-unification` (from `origin/main`). Worktree path used so far: `ultimate-spec-workspace-spec-header`.
+Status: **Implemented** (2026-12-28, branch `feat/spec-header-unification`).
 
 ## Goal
 
@@ -37,24 +35,13 @@ Make the header the same in board view, full spec tab, and bottom sheet. Keep it
 - On the full spec tab, parent fields (`epic`, `epic-id`, `parent`, `parent-id`) are not shown when the breadcrumb shows the parent. They stay in `Edit`. The bottom sheet shows them.
 - The board button `Read full spec` is now `View full spec`.
 
-## Done so far (commit on this branch)
-- New module `packages/ui-core/src/ui/specFileHeader.ts`, new CSS `packages/ui-core/src/styles/spec-file-header.css`.
-- Board header, full tab header, bottom sheet, duplicate-heading hiding, Edit/Done, breadcrumb gap fix.
-- `npm run check`, `npm run typecheck`, `npm run build` passed. Browser preview checked with the demo workspace (`packages/web`, `npx vite preview --port 4173`, open `/demo/`).
+## What was built
+- `packages/ui-core/src/ui/specFileHeader.ts`: the shared header, breadcrumb and metadata list.
+- `packages/ui-core/src/ui/specHeaderExtras.ts`: spec names, visuals and files with data from the spec board.
+- `packages/ui-core/src/styles/spec-file-header.css`.
+- `Edit` shows on hover or keyboard focus, and always on touch screens and while editing.
+- Tests: `packages/ui-core/test/specHeader.test.ts` and `e2e/spec-board.web.ts`.
 
-## Remaining work
-
-1. **Styling: done, waiting for the user's approval of the preview.** Metadata uses the description size, the key column is as narrow as its text, the actions row aligns with the key column, parent fields are not shown when the breadcrumb shows the parent, and `Edit` shows on hover or keyboard focus (always on touch screens and while editing).
-2. Open visual issues: the type icon left of the title (board and full tab) is kept for now. Long `After:` paths truncate in the horizontal facts row on board view.
-3. The three additions above are built and wait for the preview approval.
-
-   After the user approves the preview:
-   - Update tests that break: `packages/ui-core/test/boardPage.test.ts` (around line 519, checks `.sb-bp-id` in the `<h1>`), `e2e/spec-board.web.ts` (uses removed `#sb-spec-path`, and near line 610 the button name `Read full spec`).
-   - Add tests: metadata extraction order and dedupe, `isDuplicateTitleHeading`, parent-field hiding, Edit/Done, bottom sheet read-only.
-   - Run `npm run check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`.
-4. Ask the user to confirm, then load the `merge-and-release` skill for the merge.
-
-## Notes for the next agent
-- Follow `AGENTS.md` in the repo: never read `app.ts` whole, keep new code out of oversized files, use design tokens.
-- Workflow rules: present the plan first, subagents implement, no tests before the user approves the preview.
-- Demo console shows 403 errors for `/assets/*` under the preview server. These come from the sandbox, not from this change.
+## Open visual issues
+- The type icon left of the title (board and full tab) is kept for now.
+- Long values truncate in the horizontal facts row of the board view.

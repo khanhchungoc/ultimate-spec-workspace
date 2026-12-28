@@ -1,4 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
+import { DIAGRAM_MENU_CHOICES, filterDiagramMenuChoices, type DiagramPickerChoice } from '../diagrams/diagramStarters.ts';
 import { CALLOUT_ICON, iconSvg, type IconName } from './icons.ts';
 import type { ConvertSyntaxKind, InsertSyntaxKind } from '../markdown/syntaxTransform.ts';
 
@@ -83,6 +84,7 @@ export interface ActionBarCallbacks {
   onInlineFormat: (cmd: InlineFormatCommand, triggerBtn: HTMLElement) => void;
   onClearFormatting?: () => void;
   onInsertSyntax: (kind: InsertSyntaxKind) => void;
+  onInsertDiagram?: (choice: DiagramPickerChoice) => void;
   onConvertSyntax: (kind: ConvertSyntaxKind) => void;
   onTableAction: (action: TableQuickAction) => void;
   onFreezeTable: (freezeCols: number, freezeRows: number) => void;
@@ -212,7 +214,7 @@ export function getBlockMenuItems(isInsert: boolean): {
       { kind: 'code', label: 'Code block', keywords: ['fence', 'snippet', 'pre'], icon: 'code' },
       ...(isInsert
         ? [
-            { kind: 'mermaid' as const, label: 'Mermaid', keywords: ['diagram', 'mermaid diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
+            { kind: 'mermaid' as const, label: 'Diagram', keywords: ['diagram', 'mermaid', 'mermaid diagram', 'flowchart', 'sequence', 'erd', 'c4', 'state', 'use case', 'gantt'], icon: 'diagram' as const },
             { kind: 'divider' as const, label: 'Divider', keywords: ['hr', 'separator', 'line'], icon: 'minus' as const },
             {
               kind: 'accordion' as const,
@@ -760,6 +762,7 @@ export function createActionBar(
   let lastTriggerBtn: HTMLElement | null = null;
   let menuFilterQuery = '';
   let headingsExpanded = false;
+  let diagramsExpanded = false;
   let openedByHover = false;
   let hoveredTrigger: HTMLElement | null = null;
   let hoveredPopover = false;
@@ -845,6 +848,7 @@ export function createActionBar(
     lastTriggerBtn = null;
     menuFilterQuery = '';
     headingsExpanded = false;
+    diagramsExpanded = false;
     openedByHover = false;
     hoveredPopover = false;
     subPop.hidden = true;
@@ -956,10 +960,8 @@ export function createActionBar(
     }
     const root = (anchorEl?.closest?.('.sb-root') as HTMLElement | null) ?? document;
     const toolbar = (root.querySelector('.sb-toolbar') ?? document.querySelector('.sb-toolbar')) as HTMLElement | null;
-    const breadcrumbs = (root.querySelector('.sb-spec-path') ??
-      document.querySelector('.sb-spec-path')) as HTMLElement | null;
     let maxBottom = 0;
-    for (const el of [toolbar, breadcrumbs]) {
+    for (const el of [toolbar, root.querySelector<HTMLElement>('.sb-folder-pane')]) {
       if (!el || !isStickyBarVisible(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.height > 0 && r.bottom > 0) {
@@ -1191,6 +1193,7 @@ export function createActionBar(
   ]);
 
   const renderBlockMenu = (submenuId: string, triggerBtn: HTMLElement, autoFocus: boolean) => {
+    const hasFilter = Boolean(menuFilterQuery.trim());
     const {
       isInsert,
       showAll,
@@ -1199,8 +1202,23 @@ export function createActionBar(
       lists,
       blocks,
     } = getVisibleBlockMenuSections(submenuId, currentCtx, menuFilterQuery, headingsExpanded);
+    const diagramMatches = isInsert && hasFilter ? filterDiagramMenuChoices(menuFilterQuery) : [];
+
+    const renderDiagramChoiceBtn = (choice: DiagramPickerChoice, label: string) => {
+      const icon: IconName = choice === 'other-mermaid' ? 'code' : 'diagram';
+      const otherCls = choice === 'other-mermaid' ? ' is-other' : '';
+      return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-insert-diagram-choice${otherCls}" data-diagram-choice="${choice}"><span class="sb-actionbar-menu-icon">${iconSvg(icon, 16)}</span><span class="sb-actionbar-menu-label">${escapeHtml(label)}</span></button>`;
+    };
 
     const renderMenuBtn = (item: BlockMenuOption) => {
+      if (isInsert && item.kind === 'mermaid') {
+        const chevron = iconSvg(diagramsExpanded ? 'chevron-down' : 'chevron-right', 14);
+        const toggle = `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-insert-diagram-toggle" data-menu-toggle="diagrams" aria-expanded="${diagramsExpanded}"><span class="sb-actionbar-menu-icon">${iconSvg('diagram', 16)}</span><span class="sb-actionbar-menu-label">${escapeHtml(item.label)}</span><span class="sb-insert-diagram-chevron">${chevron}</span></button>`;
+        if (!diagramsExpanded) return toggle;
+        const visualBtns = DIAGRAM_MENU_CHOICES.slice(0, 7).map((c) => renderDiagramChoiceBtn(c.choice, c.label)).join('');
+        const other = DIAGRAM_MENU_CHOICES[7];
+        return `${toggle}<div class="sb-insert-diagram-sub" role="presentation"><div class="sb-insert-diagram-grid" role="presentation">${visualBtns}</div>${other ? renderDiagramChoiceBtn(other.choice, other.label) : ''}</div>`;
+      }
       const active =
         !isInsert &&
         (item.kind === 'alertNote'
@@ -1216,15 +1234,15 @@ export function createActionBar(
       `<button type="button" class="sb-btn sb-btn-compact sb-insert-tile" data-sub-kind="${item.kind}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${item.icon ? iconSvg(item.icon, 18) : ''}</button>`;
 
     const sections: string[] = [];
-    const addSection = (label: string, items: BlockMenuOption[], includeMoreHeadings = false, asTiles = false) => {
-      if (items.length === 0 && !includeMoreHeadings) return;
+    const addSection = (label: string, items: BlockMenuOption[], includeMoreHeadings = false, asTiles = false, extraHtml = '') => {
+      if (items.length === 0 && !includeMoreHeadings && !extraHtml) return;
       if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
       if (showAll) {
         sections.push(`<div class="sb-actionbar-menu-group-label" role="presentation">${label}</div>`);
       }
       if (isInsert) {
         const cls = asTiles ? 'sb-insert-tiles' : 'sb-insert-grid';
-        sections.push(`<div class="${cls}" role="presentation">${items.map(asTiles ? renderTile : renderMenuBtn).join('')}</div>`);
+        sections.push(`<div class="${cls}" role="presentation">${items.map(asTiles ? renderTile : renderMenuBtn).join('')}${extraHtml}</div>`);
         return;
       }
       sections.push(items.map(renderMenuBtn).join(''));
@@ -1234,9 +1252,11 @@ export function createActionBar(
         );
       }
     };
+    const visibleBlocks = isInsert && hasFilter ? blocks.filter((b) => b.kind !== 'mermaid') : blocks;
+    const diagramHtml = diagramMatches.map((c) => renderDiagramChoiceBtn(c.choice, c.label)).join('');
     addSection(isInsert ? 'Text' : 'Text &amp; Headings', textAndHeadings, showMoreHeadings, isInsert);
     addSection('Lists', lists);
-    addSection('Blocks', blocks);
+    addSection('Blocks', visibleBlocks, false, false, diagramHtml);
 
     if (sections.length === 0) {
       sections.push('<div class="sb-actionbar-menu-empty" role="presentation">No matching blocks</div>');
@@ -1259,6 +1279,22 @@ export function createActionBar(
       headingsExpanded = true;
       renderBlockMenu(submenuId, triggerBtn, false);
       subPop.querySelector<HTMLButtonElement>('[data-sub-kind="heading4"]')?.focus();
+    });
+
+    subPop.querySelector<HTMLButtonElement>('[data-menu-toggle="diagrams"]')?.addEventListener('click', () => {
+      diagramsExpanded = !diagramsExpanded;
+      renderBlockMenu(submenuId, triggerBtn, false);
+      if (diagramsExpanded) subPop.querySelector('.sb-actionbar-diagram-sub')?.scrollIntoView({ block: 'nearest' });
+      subPop.querySelector<HTMLButtonElement>(diagramsExpanded ? '[data-diagram-choice]' : '[data-menu-toggle="diagrams"]')?.focus({ preventScroll: true });
+    });
+
+    subPop.querySelectorAll<HTMLButtonElement>('[data-diagram-choice]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const choice = b.dataset.diagramChoice as DiagramPickerChoice;
+        if (callbacks.onInsertDiagram) callbacks.onInsertDiagram(choice);
+        else callbacks.onInsertSyntax('mermaid');
+        close();
+      });
     });
 
     subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
@@ -1636,7 +1672,9 @@ export function createActionBar(
       return Boolean(first);
     },
     pickFirstMenuItem: () => {
-      const first = subPop.hidden ? null : subPop.querySelector<HTMLButtonElement>('button[data-sub-kind]');
+      const first = subPop.hidden
+        ? null
+        : subPop.querySelector<HTMLButtonElement>('button[data-sub-kind], button[data-diagram-choice]');
       first?.click();
       return Boolean(first);
     },

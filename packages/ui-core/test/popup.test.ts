@@ -60,3 +60,28 @@ test('Escape gives the focus back, Tab and a press outside do not, and the clean
   stop();
   assert.equal(listeners.size, 0);
 });
+
+test('a panel stays open on Tab and on a press in what it opened', () => {
+  const listeners = new Map<string, (e: unknown) => void>();
+  const doc = {
+    defaultView: null,
+    activeElement: null,
+    addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
+    removeEventListener: () => {},
+  };
+  const dialog = {};
+  let closed = 0;
+  watchPopup({
+    doc: doc as unknown as Document,
+    inside: [],
+    close: () => closed++,
+    items: () => [],
+    keepOnTab: true,
+    keepOpen: (target) => target === (dialog as Element),
+  });
+  listeners.get('keydown')!({ key: 'Tab', defaultPrevented: false });
+  listeners.get('pointerdown')!({ target: dialog });
+  assert.equal(closed, 0);
+  listeners.get('pointerdown')!({ target: {} });
+  assert.equal(closed, 1);
+});

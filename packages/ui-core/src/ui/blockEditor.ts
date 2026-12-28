@@ -469,10 +469,8 @@ export function getStickyHeaderMinTop(anchorEl?: HTMLElement | null, fallbackMin
   }
   const root = (anchorEl?.closest?.('.sb-root') as HTMLElement | null) ?? document;
   const toolbar = (root.querySelector('.sb-toolbar') ?? document.querySelector('.sb-toolbar')) as HTMLElement | null;
-  const breadcrumbs = (root.querySelector('.sb-spec-path') ??
-    document.querySelector('.sb-spec-path')) as HTMLElement | null;
   let maxBottom = 0;
-  for (const el of [toolbar, breadcrumbs]) {
+  for (const el of [toolbar, root.querySelector<HTMLElement>('.sb-folder-pane')]) {
     if (!el || !isStickyBarVisible(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.height > 0 && r.bottom > 0) {
@@ -826,7 +824,7 @@ export function mountVisualBlockEditor(
     }
   };
 
-  if (block.type === 'code' || block.type === 'frontmatter' || block.type === 'tagged') {
+  if (block.type === 'code' || block.type === 'frontmatter' || block.type === 'tagged' || (block.type === 'diagram' && block.diagram?.source === 'fence')) {
     const isFrontmatter = block.type === 'frontmatter';
     const isTagged = block.type === 'tagged';
     const lang = block.lang ?? '';

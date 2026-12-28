@@ -213,7 +213,7 @@ export interface StorageAdapter {
   /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */
-  revealFolder?(relativePath: string): Promise<void>;
+  revealFolder?(relativePath: string, options?: { onlyIfVisible?: boolean }): Promise<void>;
   /** Workspace-scoped file access history (newest first). */
   getAccessHistory?(): Promise<AccessHistoryEntry[]>;
   saveAccessHistory?(entries: AccessHistoryEntry[]): Promise<void>;

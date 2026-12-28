@@ -709,7 +709,7 @@ test('openLinkPopover clamps inside [8, window.innerHeight - popH - 8] when neit
   );
 });
 
-test('positionFloatingToolbar and ActionBar positionFloatingBox flip below sticky toolbar and visible breadcrumbs', () => {
+test('positionFloatingToolbar and ActionBar positionFloatingBox flip below sticky toolbar and visible folder pane', () => {
   withMockDom((doc, _sel, setComputedStyle) => {
     const root = doc.createElement('div');
     root.className = 'sb-root';
@@ -718,15 +718,15 @@ test('positionFloatingToolbar and ActionBar positionFloatingBox flip below stick
     stickyToolbar.className = 'sb-toolbar';
     stickyToolbar.setRect({ top: 0, bottom: 44, left: 0, right: 1024, width: 1024, height: 44 });
 
-    const breadcrumbs = doc.createElement('nav');
-    breadcrumbs.className = 'sb-spec-path';
-    breadcrumbs.setRect({ top: 44, bottom: 74, left: 0, right: 1024, width: 1024, height: 30 });
+    const folderPane = doc.createElement('div');
+    folderPane.className = 'sb-folder-pane';
+    folderPane.setRect({ top: 44, bottom: 74, left: 0, right: 1024, width: 1024, height: 30 });
 
     const blockEl = doc.createElement('p');
-    // Selection top at 105: above = 105 - 34 - 8 = 63, which overlaps breadcrumbs bottom (74)!
+    // Selection top at 105: above = 105 - 34 - 8 = 63, which overlaps folder pane bottom (74)!
     blockEl.setRect({ top: 105, bottom: 129, left: 200, right: 400, width: 200, height: 24 });
 
-    root.append(stickyToolbar, breadcrumbs, blockEl);
+    root.append(stickyToolbar, folderPane, blockEl);
     doc.body.appendChild(root);
 
     const floatingBar = doc.createElement('div');
@@ -739,7 +739,7 @@ test('positionFloatingToolbar and ActionBar positionFloatingBox flip below stick
     // Must flip below 129 + 8 = 137 because 63 < 74 + 8 (82)
     assert.equal(floatingBar.style.top, '137px');
 
-    // ActionBar must also flip below when breadcrumbs are visible
+    // ActionBar must also flip below when the folder pane is visible
     const actionBar = createActionBar(root as any, {
       onInlineFormat: () => {},
       onInsertSyntax: () => {},
@@ -761,9 +761,9 @@ test('positionFloatingToolbar and ActionBar positionFloatingBox flip below stick
     );
     assert.equal((actionBar.element as unknown as MockNode).style.top, '137px');
 
-    // When breadcrumbs have opacity: 0, sticky bottom is just .sb-toolbar (44 + 8 = 52)
+    // When the folder pane has opacity: 0, sticky bottom is just .sb-toolbar (44 + 8 = 52)
     setComputedStyle((el) =>
-      el === breadcrumbs ? { direction: 'ltr', opacity: '0' } : { direction: 'ltr', opacity: '1' }
+      el === folderPane ? { direction: 'ltr', opacity: '0' } : { direction: 'ltr', opacity: '1' }
     );
     positionFloatingToolbar(floatingBar as any, blockEl as any);
     // 105 - 34 - 8 = 63 >= 52 => stays above!

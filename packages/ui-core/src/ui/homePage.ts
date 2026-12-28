@@ -20,6 +20,8 @@ export interface HomePageHost {
   /** `query` is what was already typed into the Home search box. */
   onOpenSearch?(query?: string): void;
   onSearchFolder?(path: string): void;
+  /** The folder columns, for a workspace without specs. `shown` false: remove them. */
+  columns?(shown: boolean): HTMLElement | null;
   onRenameBookmark?(id: string, name: string): void;
   onRemoveBookmark?(id: string): void;
   onMoveBookmark?(id: string, targetFolderId?: string): void;
@@ -38,6 +40,8 @@ export interface HomePageData {
   hintText?: string;
   /** The specs of the workspace. Without items, Home shows no map and no link to the board. */
   map?: StoryMapData | null;
+  /** The specs were read and there are none: Home shows the folders. */
+  noSpecs?: boolean;
 }
 
 export interface HomePageRenderOptions {
@@ -217,7 +221,8 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
   const lists = map
     ? `<div class="sb-home-lists">${recentFilesHtml}${changedSpecsHtml(map)}${tree.length > 0 ? bookmarksHtml : ''}</div>`
     : bookmarksHtml + recentFilesHtml;
-  return `<div class="sb-home">${headerHtml}${map ? storyMapHtml(map, opts.showAllRows) : ''}${lists}</div>`;
+  const columnsHtml = data.noSpecs && !map ? '<div class="sb-home-columns"></div>' : '';
+  return `<div class="sb-home">${headerHtml}${columnsHtml}${map ? storyMapHtml(map, opts.showAllRows) : ''}${lists}</div>`;
 }
 
 let mapWasShown = false;
@@ -239,6 +244,34 @@ export function mountHomePage(
     return JSON.stringify([homeAction, homeSearch, key, scope, relPath, bookmarkId, folderId]);
   };
 
+  /**
+   * Draws the page around the folder columns: the columns are not taken out, so they keep their
+   * scroll places and a typed name.
+   */
+  function draw(html: string): void {
+    const home = container.querySelector<HTMLElement>('.sb-home');
+    const kept = home?.querySelector<HTMLElement>(':scope > .sb-home-columns');
+    const template = container.ownerDocument.createElement('template');
+    template.innerHTML = html;
+    const next = template.content?.firstElementChild;
+    const slot = next?.querySelector(':scope > .sb-home-columns');
+    if (!home || !kept || !next || !slot) {
+      container.innerHTML = html;
+      return;
+    }
+    const children = Array.from(next.children);
+    const at = children.indexOf(slot);
+    for (const child of Array.from(home.children)) if (child !== kept) child.remove();
+    kept.before(...children.slice(0, at));
+    kept.after(...children.slice(at + 1));
+  }
+
+  function placeColumns(): void {
+    const slot = shownHtml.includes('class="sb-home-columns"') ? container.querySelector('.sb-home-columns') : null;
+    const el = host.columns?.(Boolean(slot));
+    if (slot && el && el.parentElement !== slot) slot.replaceChildren(el);
+  }
+
   function render() {
     const html = renderHomePageHtml(currentData, {
       collapsedFolderIds,
@@ -248,12 +281,13 @@ export function mountHomePage(
       showOpenHistory: Boolean(host.onOpenHistory),
     });
     // Most updates change nothing here.
-    if (html === shownHtml) return;
+    if (html === shownHtml) return placeColumns();
     shownHtml = html;
     const active = container.ownerDocument?.activeElement as HTMLElement | null | undefined;
     const focused = active && container.contains(active) ? focusId(active) : null;
-    container.innerHTML = html;
-    if (focused) {
+    draw(html);
+    placeColumns();
+    if (focused && !container.contains(container.ownerDocument.activeElement)) {
       const again = [...container.querySelectorAll<HTMLElement>('[data-home-action], [data-home-search]')].find((el) => focusId(el) === focused);
       if (again?.classList.contains('sb-home-sheet')) {
         container.querySelector('.sb-home-sheet[tabindex="0"]')?.setAttribute('tabindex', '-1');
@@ -443,6 +477,7 @@ export function mountHomePage(
       render();
     },
     destroy() {
+      host.columns?.(false);
       unbindMap();
       container.removeEventListener('click', onClick);
       for (const type of searchTriggers) container.removeEventListener(type, onSearchTrigger);

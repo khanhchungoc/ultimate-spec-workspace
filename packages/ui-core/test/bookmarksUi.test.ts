@@ -297,6 +297,10 @@ class StubEl {
   querySelectorAll() {
     return [];
   }
+  /** Home parses its new page in a `template` before it replaces the old one. */
+  get ownerDocument(): { createElement(): StubEl } {
+    return { createElement: () => new StubEl() };
+  }
   appended: StubEl[] = [];
   appendChild(child: StubEl) {
     this.appended.push(child);
@@ -1360,7 +1364,7 @@ test('formatNavbarPaths shows relative path for workspace and Windows paths and 
   bar.destroy();
 
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
-  assert.match(navCss, /\.sb-addr-bar:not\(\.is-open\)\s+\.sb-addr-copy:not\(\[hidden\]\),[\s\S]*?display:\s*none;/);
+  assert.match(navCss, /\.sb-addr-bar:not\(\.is-open\)\s+\.sb-addr-copy:not\(\[hidden\]\),[^{}]*\{[^}]*visibility:\s*hidden;/);
 });
 
 

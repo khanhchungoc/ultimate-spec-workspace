@@ -59,6 +59,8 @@ Gõ vào ô tìm kiếm ở trên cùng rồi nhấn **Enter**. **Trang tìm ki�
 
 Tìm kiếm đọc các đặc tả và tệp dữ liệu. Bật **All files** để tìm cả trong mã nguồn. Để tìm trong một thư mục, nhấn chuột phải vào thư mục đó và chọn **Search in This Folder**.
 
+Nhấn vào một thư mục trong đường dẫn ở trên cùng để duyệt theo **cột**, tới tận các tiêu đề của tệp, mà không rời đặc tả đang đọc. Kéo một tệp hoặc thư mục thả vào thư mục khác để di chuyển. Nhấn nút cạnh ô tìm kiếm để giữ các cột mở phía trên đặc tả. Nếu thư mục của bạn chưa có đặc tả, trang Home cũng hiển thị các cột.
+
 Nhấn **biểu tượng đánh dấu** trong ô tìm kiếm để lưu lại một đặc tả, hoặc một mục riêng trong đó. Nhóm các mục đánh dấu vào thư mục, ví dụ mỗi bản phát hành một thư mục.
 
 ## Làm việc với hai thư mục cạnh nhau
@@ -75,7 +77,7 @@ Khi bạn di chuyển hoặc đổi tên một đặc tả, các liên kết đ�
 
 Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs** bên dưới danh sách tệp sẽ hiển thị chúng dưới dạng cây. Trỏ vào một epic để xem bao nhiêu story của nó đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Nhấn vào một thẻ để đọc story ngay phía trên bảng, hoặc nhấn vào tiêu đề của thẻ để mở toàn trang. Nếu một epic, feature hoặc story có thư mục riêng, các tệp khác trong đó hiển thị cùng với nó, và khi nhấn vào, tệp mở ra phía trên bảng. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ. Tìm theo tên epic, feature hoặc story để tập trung vào một phần, hoặc sắp xếp theo **Last updated** để xem các thay đổi mới nhất trước. Nhấn **Columns** để chọn cột cho từng trạng thái, ví dụ để chuyển trạng thái riêng "QA Passed" sang Closed. Lựa chọn này chỉ dành cho bạn và không bao giờ thay đổi tệp.
 
-Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổi chúng. [Dùng thử với đặc tả mẫu](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
+Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổi chúng. Tệp nằm sau một liên kết tượng trưng (symbolic link) chỉ hiển thị một lần. Thư mục được liên kết nằm ngoài workspace không có trên bảng, và một thông báo trên bảng chỉ cách thêm chúng. [Dùng thử với đặc tả mẫu](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 
 ## Phản hồi chính xác cho AI của bạn
 
