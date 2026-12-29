@@ -2242,6 +2242,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specSort: s.specSort ?? session.settings.specSort,
       specView: s.specView ?? session.settings.specView,
       specScope: s.specScope ?? session.settings.specScope,
+      pinnedSpecs: s.pinnedSpecs ?? session.settings.pinnedSpecs,
     };
     fileBrowser.setSpecState?.(session.settings);
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
@@ -12599,6 +12600,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specSort: next.specSort ?? session.settings.specSort,
       specView: next.specView ?? session.settings.specView,
       specScope: next.specScope ?? session.settings.specScope,
+      pinnedSpecs: next.pinnedSpecs ?? session.settings.pinnedSpecs,
     };
     fileBrowser.setSpecState?.(session.settings);
     if (session.activePath === BOARD_VIEW_PATH) board.render();
