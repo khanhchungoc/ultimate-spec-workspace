@@ -23,6 +23,7 @@ function mount() {
   const addressEl = new StubEl(doc);
   const paneEl = new StubEl(doc);
   const followed: string[] = [];
+  let closes = 0;
   const deps = {
     adapter: {},
     rootEl,
@@ -36,10 +37,11 @@ function mount() {
     pane: { el: paneEl, button: new StubEl(doc), pinned: () => false, shown: () => false, show() {}, setPinned() {} },
     followInSidebar: (dir: string) => followed.push(dir),
     updateHome() {},
+    onClose: () => { closes += 1; },
     search: { getSuggestions: () => [], recentQueries: () => [], getScope: () => 'spec' },
   };
   const browser = createFolderBrowser({ activePath: '', settings: {} } as unknown as AppSession, deps as unknown as FolderBrowserDeps);
-  return { browser, rootEl, addressEl, followed, docListeners, winListeners, modal };
+  return { browser, rootEl, addressEl, followed, docListeners, winListeners, modal, getCloses: () => closes };
 }
 
 test('with the address bar off screen there is no dropdown, so the app opens the Search page', () => {
@@ -63,9 +65,13 @@ test('a folder asked for before the file list was read opens once it is there', 
 test('a press outside closes the dropdown and removes its listeners', () => {
   const s = mount();
   s.browser.refresh(true);
+  assert.equal(s.browser.isOpen(), false);
   s.browser.open('');
+  assert.equal(s.browser.isOpen(), true);
   assert.equal(s.docListeners.listeners.get('pointerdown')?.length, 1);
   s.docListeners.fire('pointerdown', { target: new StubEl() });
+  assert.equal(s.browser.isOpen(), false);
+  assert.equal(s.getCloses(), 1);
   assert.equal(s.docListeners.listeners.get('pointerdown')?.length, 0);
   assert.equal(s.docListeners.listeners.get('keydown')?.length, 0);
 });
@@ -77,8 +83,11 @@ test('the dropdown closes when the page loses the focus, but not under an open d
   s.modal.open = new StubEl();
   s.winListeners.fire('blur', {});
   assert.notEqual(s.docListeners.listeners.get('pointerdown')?.length, 0);
+  assert.equal(s.getCloses(), 0);
   s.modal.open = null;
   s.winListeners.fire('blur', {});
+  assert.equal(s.browser.isOpen(), false);
+  assert.equal(s.getCloses(), 1);
   assert.equal(s.docListeners.listeners.get('pointerdown')?.length, 0);
   assert.equal(s.winListeners.listeners.get('blur')?.length, 0);
 });
