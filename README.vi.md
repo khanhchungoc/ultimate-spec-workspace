@@ -14,7 +14,7 @@
 
 [![Phát video: cách bắt đầu](docs/media/getting-started-poster.png)](https://khanhchungoc.github.io/ultimate-spec-workspace/videos/#getting-started)
 
-1. Cài tiện ích từ kho của VS Code, Cursor, Kiro hoặc Antigravity. Ba trình soạn thảo sau dùng Open VSX.
+1. Cài tiện ích từ kho của [VS Code](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser), Cursor, Kiro hoặc Antigravity. Ba trình soạn thảo sau dùng Open VSX.
 2. Mở thư mục chứa đặc tả.
 3. Mở Spec Explorer bằng một trong các nút:
    - Biểu tượng **Ultimate Spec Explorer** ở thanh ngoài cùng bên trái hiện danh sách tệp.

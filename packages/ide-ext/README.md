@@ -16,7 +16,7 @@ Read, edit and review Markdown specs in your editor, beside your AI chat. Your f
 
 [![Play the video: how to get started](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/getting-started-poster.png)](https://khanhchungoc.github.io/ultimate-spec-workspace/videos/#getting-started)
 
-1. Install the extension from the marketplace of VS Code, Cursor, Kiro or Antigravity. The last three use Open VSX.
+1. Install the extension from the marketplace of [VS Code](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser), Cursor, Kiro or Antigravity. The last three use Open VSX.
 2. Open the folder with your specs.
 3. Open Spec Explorer with one of these buttons:
    - The **Ultimate Spec Explorer** icon in the far left bar shows your file list.
