@@ -20,7 +20,6 @@ import { createRemoteCommentsFeature } from './remoteCommentsFeature.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import { attachAdapterTabsMenu } from './openTabsMenu.ts';
 import type {
-  AuthorUncertainty,
   ExternalChangeEvent,
   FileMetadata,
   FileTreeNode,
@@ -197,6 +196,7 @@ import { createReferencesFeature } from './referencesFeature.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createSpecBoard } from './specBoardView.ts';
 import { createSpecPage } from './specPage.ts';
+import { buildRightPanelShell, parseRightPanelTab, type RightPanelTab } from './rightPanelShell.ts';
 import type { SpecTab } from './specTabs.ts';
 import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
@@ -236,6 +236,8 @@ import {
 import {
   countTextOccurrenceBeforeRange,
   createCommentsController,
+  resolveCommentDomTarget,
+  type CommentAuthor,
 } from './commentsPanel.ts';
 import {
   describeLineChanges,
@@ -435,7 +437,6 @@ export function computeSaveUiState(input: {
 /** Below this width the side panel covers the page; the same width is in styles/app/side-panel.css. */
 const NARROW_PANEL_QUERY = '(max-width: 960px)';
 
-type RightPanelTab = NonNullable<UserSettings['rightPanelTab']>;
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
   const session = createAppSession();
@@ -753,6 +754,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     workspaceTree = nodes;
     lazyDirCache.clear();
     session.knownFiles = collectFilePaths(nodes);
+    references.invalidateTree(before, session.knownFiles);
     const folders: string[] = [];
     const lazyDirs: string[] = [];
     const collectFolders = (items: readonly FileTreeNode[]) => {
@@ -1891,7 +1893,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       mutateCommentsMarkdown((md) => setCommentStatusInMarkdown(md, commentBlockId, nextStatus)),
     onDeleteComment: (commentBlockId) =>
       mutateCommentsMarkdown((md) => deleteCommentInMarkdown(md, commentBlockId)),
-    onJumpToTarget: (comment, resolved) => {
+    onJumpToTarget: (comment) => {
+      // Board and List hide the file and may not have built it yet: show it, then find the text.
+      specPage.reveal();
+      const resolved = resolveCommentDomTarget(docEl, comment);
       let targetEl = resolved.primaryEl ?? resolved.blockEl;
       revealIfSectionHidden(resolved.blockEl);
       if (targetEl) {
@@ -1909,6 +1914,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setRightPanelTab('comments', true);
       commentsController.focusComment(commentBlockId);
     },
+    onFocusComment: () => remoteComments.revealLocal(),
   });
 
   function syncEditSep() {
@@ -2050,10 +2056,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function markRightPanelOpen(open: boolean) {
     if (narrowPanelMq?.matches) narrowPanelOpen = open;
     else rightPanelCollapsed = !open;
-  }
-
-  function parseRightPanelTab(value: unknown): RightPanelTab | null {
-    return value === 'outline' || value === 'comments' || value === 'references' ? value : null;
   }
 
   function applyRightPanelLayout() {
@@ -3007,7 +3009,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   // Who created each comment, resolved from its stable marker ID in Git.
-  const commentAuthorCache = new Map<string, { label: string; uncertainty?: AuthorUncertainty }>();
+  const commentAuthorCache = new Map<string, CommentAuthor>();
   let commentAuthorSeq = 0;
   async function refreshCommentAuthors(docComments: SpecCommentItem[]) {
     const git = adapter.capabilities.gitHistory ? adapter.gitComments : undefined;
@@ -3016,7 +3018,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const seq = ++commentAuthorSeq;
     const keyOf = (comment: SpecCommentItem) => `${path}\n${comment.id ?? comment.blockId}`;
     const publish = () => {
-      const out = new Map<string, { label: string; uncertainty?: AuthorUncertainty }>();
+      const out = new Map<string, CommentAuthor>();
       for (const c of docComments) {
         const entry = commentAuthorCache.get(keyOf(c));
         if (entry) out.set(c.id ?? c.blockId, entry);
@@ -3031,13 +3033,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const origin = await git.getOrigin(path, comment.id ?? comment.blockId);
         if (origin.status === 'unavailable') continue;
         const when = origin.status === 'committed' ? new Date(origin.authorDate) : null;
-        const date = when && !Number.isNaN(when.getTime())
-          ? ` · ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
+        const day = when && !Number.isNaN(when.getTime())
+          ? when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
           : '';
         const name = origin.authorName ?? 'Draft';
-        const suffix = origin.status === 'draft' ? ' · Draft' : origin.verified ? ' · Verified' : '';
+        const state = origin.status === 'draft' ? 'Draft' : origin.verified ? 'Verified' : '';
         commentAuthorCache.set(keyOf(comment), {
-          label: `${name}${date}${suffix}`,
+          label: name,
+          date: day || (origin.authorName && state) || undefined,
+          dateTitle: [day, state].filter(Boolean).join(' · '),
           uncertainty: origin.status === 'committed' ? origin.authorUncertainty : undefined,
         });
       }
@@ -8517,8 +8521,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const docText = session.compareSession?.targetText ?? session.currentText;
     const blocks = getParsedBlocks(docText);
     headingCache.set(session.activePath, extractHeadingsFromMarkdown(session.activePath, docText));
-    const docComments = extractDocumentComments(blocks);
-    openCommentsCount = docComments.filter((c) => c.status === 'open').length;
+    const docComments = readDocComments(blocks);
 
     const anchor = sameFile
       ? captureScrollAnchor(
@@ -9417,8 +9420,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyHeadingCollapse();
     enhanceInlineImages();
     markBrokenLinks();
-    remoteComments.syncWithLocal((h) => commentsController.update(docComments, h), activeCommentsHostEl, openCommentsCount);
-    void refreshCommentAuthors(docComments);
+    syncCommentsPane(docComments);
     refreshActiveSpotlight();
 
     if (sameFile) {
@@ -9541,16 +9543,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyRightPanelLayout();
   }
 
+  /** The comments in the file, and the number of open ones for the badge. */
+  function readDocComments(blocks: SpecBlock[]) {
+    const comments = extractDocumentComments(blocks);
+    openCommentsCount = comments.filter((c) => c.status === 'open').length;
+    return comments;
+  }
+
+  function syncCommentsPane(comments: ReturnType<typeof readDocComments>) {
+    remoteComments.syncWithLocal((h) => commentsController.update(comments, h), activeCommentsHostEl, comments);
+    void refreshCommentAuthors(comments);
+  }
+
   function renderDeferredSpecDoc(sameFile: boolean): boolean {
     if (!isMarkdownFile(session.activePath) || !specPage.shouldDefer(session.activePath)) return false;
     if (sameFile) destroyAllDiagrams(); else releaseCurrentDiagramsForNavigation();
     docEl.style.minHeight = '';
-    clearRightPanel();
+    commentsController.clearHighlights();
     session.renderedBlocks = [];
     outlineDots.setHeadings([]);
     lastJiraFrontmatter = null;
     specPage.mountDeferred(sameFile);
     lastRenderedPath = session.activePath;
+    // The side panel works from the text alone, without the document body. A file without "<!--" has no comments.
+    const comments = readDocComments(session.currentText.includes('<!--') ? getParsedBlocks() : []);
+    renderRightPanel();
+    syncCommentsPane(comments);
     requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); mainScrollbar.sync(); });
     return true;
   }
@@ -9628,58 +9646,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    // Headings live in the outline dots; this tab keeps the file details only.
-    const outlineLabel = 'File info';
     const showHistory = compare.historyAvailable();
-    const commentsBadgeHtml =
-      openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
-
-    const topBar = document.createElement('div');
-    topBar.className = 'sb-right-panel-topbar';
-    topBar.innerHTML = `
-      <div class="sb-right-panel-tabs" role="tablist" aria-label="Right panel views">
-        <button type="button" role="tab" id="sb-rp-tab-outline" class="sb-right-panel-tab" data-rp-tab="outline" aria-controls="sb-rp-pane-outline" aria-selected="${String(rightPanelTab === 'outline')}">${outlineLabel}</button>
-        <button type="button" role="tab" id="sb-rp-tab-comments" class="sb-right-panel-tab" data-rp-tab="comments" aria-controls="sb-rp-pane-comments" aria-selected="${String(rightPanelTab === 'comments')}"><span>Comments</span>${commentsBadgeHtml}</button>
-        <button type="button" role="tab" id="sb-rp-tab-references" class="sb-right-panel-tab" data-rp-tab="references" aria-controls="sb-rp-pane-references" aria-selected="${String(rightPanelTab === 'references')}"><span>References</span>${references.tabBadgeHtml()}</button>
-      </div>
-    `;
-    const toTab = (value: string | undefined): RightPanelTab => parseRightPanelTab(value) ?? 'outline';
-    const tabBtns = Array.from(topBar.querySelectorAll<HTMLButtonElement>('[data-rp-tab]'));
-    tabBtns.forEach((btn) => {
-      btn.addEventListener('click', () => setRightPanelTab(toTab(btn.dataset.rpTab), false));
-      btn.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          e.preventDefault();
-          const curIdx = tabBtns.indexOf(btn);
-          const nextBtn = tabBtns[(curIdx + (e.key === 'ArrowRight' ? 1 : -1) + tabBtns.length) % tabBtns.length];
-          setRightPanelTab(toTab(nextBtn.dataset.rpTab), false);
-          nextBtn.focus();
-        }
-      });
+    const { outlineHost, commentsHost, referencesHost } = buildRightPanelShell(rightPanelEl, {
+      tab: rightPanelTab,
+      openCommentsCount,
+      referencesBadgeHtml: references.tabBadgeHtml(),
+      onSelectTab: (tab) => setRightPanelTab(tab, false),
     });
-    rightPanelEl.appendChild(topBar);
-
-    const makePane = (key: string, extraClass = '') => {
-      const el = document.createElement('div');
-      el.id = `sb-rp-pane-${key}`;
-      el.className = `sb-right-panel-pane${extraClass ? ` ${extraClass}` : ''}`;
-      el.setAttribute('role', 'tabpanel');
-      el.setAttribute('aria-labelledby', `sb-rp-tab-${key}`);
-      return el;
-    };
-    const outlineHost = makePane('outline');
-    const commentsHost = makePane('comments', 'sb-comments-pane');
-    const referencesHost = makePane('references', 'sb-refs-pane');
-
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
     activeReferencesHostEl = referencesHost;
     remoteComments.mountHosts(commentsHost);
     references.mountPane(referencesHost);
-    const resizerEl = document.createElement('div');
-    resizerEl.className = 'sb-right-panel-resizer';
-    resizerEl.setAttribute('aria-hidden', 'true');
-    rightPanelEl.append(resizerEl, outlineHost, commentsHost, referencesHost);
     applyRightPanelLayout();
 
     const infoCard = document.createElement('div');
@@ -12560,17 +12538,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     adapter.onFileActivityBatch((events, changedDirs) => {
       fileBrowser.recordActivityBatch(events, changedDirs);
       board.noteChanges(events.map((ev) => ev.path));
+      references.invalidate(events.map((ev) => ev.path));
     });
   } else {
     adapter.onFileActivity?.((path, kind = 'changed') => {
       fileBrowser.recordActivity(path, kind);
       board.noteChanges([path]);
+      references.invalidate([path]);
     });
   }
   adapter.onFilesRewritten?.((paths) => {
     fileBrowser.noteRewrittenFiles?.(paths);
     if (paths) board.noteChanges(paths);
     else board.source?.drop();
+    references.invalidate(paths);
   });
   adapter.onTreeChanged?.(() => {
     treeStale = true;

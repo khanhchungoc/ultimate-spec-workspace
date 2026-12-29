@@ -270,10 +270,11 @@ export function createRemoteCommentsComposer(doc: Document, opts: RemoteComposer
   if (targetBar) root.appendChild(targetBar);
 
   const textarea = doc.createElement('textarea');
-  textarea.className = 'sb-remote-composer-textarea';
+  textarea.className = 'sb-comment-textarea sb-remote-composer-textarea';
   textarea.rows = 2;
-  textarea.placeholder = 'Write a reply... (Ctrl+Enter to post, paste image)';
-  textarea.setAttribute('aria-label', 'Write a reply');
+  const prompt = opts.target.replyTo ? 'Write a reply' : 'Write a comment';
+  textarea.placeholder = `${prompt}... (Ctrl+Enter to post, paste image)`;
+  textarea.setAttribute('aria-label', prompt);
   textarea.value = opts.initialText ?? '';
   textarea.disabled = busy;
 
@@ -471,16 +472,13 @@ export function createRemoteCommentsComposer(doc: Document, opts: RemoteComposer
     opts.onDraftChange?.(textarea.value, [...images]);
   });
 
-  const pasteHint = doc.createElement('span');
-  pasteHint.className = 'sb-remote-composer-hint';
-  pasteHint.textContent = 'Paste image';
-  tools.append(bulletBtn, pasteHint);
+  tools.append(bulletBtn);
 
   const actions = doc.createElement('div');
   actions.className = 'sb-remote-composer-actions';
   const cancelBtn = doc.createElement('button');
   cancelBtn.type = 'button';
-  cancelBtn.className = 'sb-remote-quiet-btn sb-remote-composer-cancel';
+  cancelBtn.className = 'sb-btn sb-btn-compact sb-remote-composer-cancel';
   cancelBtn.textContent = 'Cancel';
   cancelBtn.disabled = busy;
   cancelBtn.addEventListener('click', (e) => {

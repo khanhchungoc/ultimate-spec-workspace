@@ -3,7 +3,9 @@ import type { RemoteCommentsConfig } from '../../../shared/src/remoteComments.ts
 import type { StorageAdapter } from '../adapter.ts';
 import type { SpecModel } from '../specView.ts';
 import { specFilePath } from '../specView.ts';
+import type { SpecCommentItem } from '../markdown/comments.ts';
 import type { AppSession } from './appSession.ts';
+import { buildCommentsSectionHeader } from './commentsSectionHeader.ts';
 import {
   createRemoteCommentsSection,
   type RemoteCommentsSectionController,
@@ -26,8 +28,10 @@ export interface RemoteCommentsFeature {
   syncWithLocal(
     updateLocal: (host: HTMLElement | null) => void,
     fallbackHost: HTMLElement | null,
-    localOpenCount: number
+    comments: readonly SpecCommentItem[]
   ): void;
+  /** Opens the file's comments, before one of them is shown to the user. */
+  revealLocal(): void;
   /** Cleans up listeners when the app unmounts. */
   destroy(): void;
 }
@@ -58,7 +62,39 @@ export function createRemoteCommentsFeature(
   let section: RemoteCommentsSectionController | null = null;
   let syncSeq = 0;
   let localCount = 0;
+  let localTotal = 0;
   let remoteCount = 0;
+  /** The user's own open or closed choice for the file comments, kept while that file is open. */
+  let localChoice: { path: string; collapsed: boolean } | null = null;
+
+  const localCollapsed = () => (localChoice?.path === session.activePath ? localChoice.collapsed : localTotal === 0);
+
+  function renderLocalHeader(): void {
+    if (!localHeaderEl || !localHostEl) return;
+    if (localHeaderEl.hidden) {
+      localHostEl.hidden = false;
+      return;
+    }
+    const collapsed = localCollapsed();
+    localHostEl.hidden = collapsed;
+    localHeaderEl.replaceChildren(buildCommentsSectionHeader(localHeaderEl.ownerDocument, {
+      label: 'File comments',
+      collapsed,
+      count: localCount,
+      countLabel: `${localCount} open file comments`,
+      onToggle: () => {
+        localChoice = { path: session.activePath, collapsed: !collapsed };
+        renderLocalHeader();
+        localHeaderEl?.querySelector<HTMLElement>('.sb-cs-toggle')?.focus({ preventScroll: true });
+      },
+    }));
+  }
+
+  function revealLocal(): void {
+    if (!localHeaderEl || localHeaderEl.hidden || !localCollapsed()) return;
+    localChoice = { path: session.activePath, collapsed: false };
+    renderLocalHeader();
+  }
 
   function syncCommentBadges(): void {
     const total = Math.max(0, localCount) + Math.max(0, remoteCount);
@@ -197,8 +233,6 @@ export function createRemoteCommentsFeature(
     rHost.className = 'sb-remote-comments-slot';
 
     const localLabel = document.createElement('div');
-    localLabel.className = 'sb-local-comments-heading';
-    localLabel.textContent = 'File Comments (Markdown)';
     localLabel.hidden = true;
 
     const lHost = document.createElement('div');
@@ -214,9 +248,11 @@ export function createRemoteCommentsFeature(
   function syncWithLocal(
     updateLocal: (host: HTMLElement | null) => void,
     fallbackHost: HTMLElement | null,
-    localOpenCount: number
+    comments: readonly SpecCommentItem[]
   ): void {
-    localCount = localOpenCount;
+    localCount = comments.filter((c) => c.status === 'open').length;
+    localTotal = comments.length;
+    if (localChoice && localChoice.path !== session.activePath) localChoice = null;
     updateLocal(localHostEl && localHostEl.isConnected ? localHostEl : fallbackHost);
     if (!supported || !section || !remoteHostEl) {
       remoteCount = 0;
@@ -227,6 +263,7 @@ export function createRemoteCommentsFeature(
     const specContent = session.currentText;
     if (!isInSpecMode(activePath)) {
       if (localHeaderEl) localHeaderEl.hidden = true;
+      renderLocalHeader();
       remoteCount = 0;
       section.clear();
       remoteHostEl.innerHTML = '';
@@ -234,6 +271,7 @@ export function createRemoteCommentsFeature(
       return;
     }
     if (localHeaderEl) localHeaderEl.hidden = false;
+    renderLocalHeader();
     syncCommentBadges();
     const seq = ++syncSeq;
     const host = remoteHostEl;
@@ -251,5 +289,5 @@ export function createRemoteCommentsFeature(
     section?.clear();
   }
 
-  return { mountHosts, syncWithLocal, destroy };
+  return { mountHosts, syncWithLocal, revealLocal, destroy };
 }

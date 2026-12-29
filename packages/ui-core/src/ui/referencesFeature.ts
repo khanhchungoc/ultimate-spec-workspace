@@ -1,7 +1,7 @@
 /**
  * References (backlinks) tab feature for the Markdown right sidebar.
  * Scans in the background while the sidebar is open, cancels superseded/closed scans,
- * and renders grouped file references with line + fragment navigation.
+ * and lists one row for each file that links here.
  */
 import { isLinkingExtension } from '../../../shared/src/linkScan.ts';
 import type { FileReferenceGroup, FindReferencesResult, StorageAdapter } from '../adapter.ts';
@@ -22,6 +22,8 @@ export interface ReferencesFeature {
   tabBadgeHtml(): string;
   sync(): void;
   invalidate(changedPaths?: readonly string[]): void;
+  /** The workspace file list was read again. Scans only if files were added or removed. */
+  invalidateTree(before: readonly string[], after: readonly string[]): void;
   clear(): void;
   destroy(): void;
 }
@@ -51,52 +53,14 @@ function errorMessageOf(err: unknown): string {
   return 'Unexpected error.';
 }
 
-function renderSummaryText(status: ReferencesLoadStatus, result: FindReferencesResult | null): string {
-  if (status === 'loading') return 'Scanning workspace…';
-  if (status === 'ready' && result && result.totalMatches > 0) {
-    const refWord = result.totalMatches === 1 ? 'reference' : 'references';
-    const fileCount = result.groups.length;
-    const fileWord = fileCount === 1 ? 'file' : 'files';
-    const suffix = result.truncated ? ' (capped)' : '';
-    return `${result.totalMatches} ${refWord} in ${fileCount} ${fileWord}${suffix}`;
-  }
-  return 'References';
-}
-
-function renderGroupHtml(group: FileReferenceGroup): string {
+function renderFileHtml(group: FileReferenceGroup): string {
   const { name, dir } = splitGroupPath(group.path);
-  const matchesHtml = group.matches
-    .map((m) => {
-      const frag = m.targetFragment ? m.targetFragment.replace(/^#/, '') : '';
-      const fragHtml = frag
-        ? `<span class="sb-refs-frag sb-truncate" title="#${escapeHtml(frag)}">#${escapeHtml(frag)}</span>`
-        : '';
-      const ariaParts = [`Open ${group.path} line ${m.line}`];
-      if (frag) ariaParts.push(`heading ${frag}`);
-      return (
-        `<li>` +
-        `<button type="button" class="sb-refs-match" data-ref-path="${escapeHtml(group.path)}" data-ref-line="${m.line}" aria-label="${escapeHtml(ariaParts.join(', '))}">` +
-        `<span class="sb-refs-match-meta">` +
-        `<span class="sb-refs-line">L${m.line}</span>` +
-        fragHtml +
-        `</span>` +
-        `<span class="sb-refs-snippet">${escapeHtml(m.snippet)}</span>` +
-        `</button>` +
-        `</li>`
-      );
-    })
-    .join('');
-
+  const line = Math.min(...group.matches.map((m) => m.line));
   return (
-    `<li class="sb-refs-group">` +
-    `<div class="sb-refs-group-head" title="${escapeHtml(group.path)}">` +
-    `<span class="sb-refs-file-icon" aria-hidden="true">${iconSvg('files', 13)}</span>` +
+    `<li><button type="button" class="sb-refs-file" data-ref-path="${escapeHtml(group.path)}" data-ref-line="${line}" title="${escapeHtml(group.path)}" aria-label="${escapeHtml(`Open ${group.path}`)}">` +
     `<span class="sb-refs-file-name sb-truncate">${escapeHtml(name)}</span>` +
     (dir ? `<span class="sb-refs-file-dir sb-truncate">${escapeHtml(dir)}</span>` : '') +
-    `<span class="sb-refs-file-count">${group.matches.length}</span>` +
-    `</div>` +
-    `<ul class="sb-refs-matches" role="list">${matchesHtml}</ul>` +
-    `</li>`
+    `</button></li>`
   );
 }
 
@@ -111,6 +75,10 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
   let activeAbort: AbortController | null = null;
   let scanSeq = 0;
   let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A scan runs. The last result stays on screen while it does. */
+  let busy = false;
+  /** Files changed during a scan: scan once more when it ends, instead of starting over each time. */
+  let rescanAfter = false;
 
   function clearInvalidateTimer(): void {
     if (invalidateTimer) {
@@ -125,9 +93,11 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
       activeAbort = null;
     }
     ++scanSeq;
-    if (resetLoading && status === 'loading') {
+    if (resetLoading && (busy || status === 'loading')) {
       status = 'idle';
     }
+    busy = false;
+    rescanAfter = false;
   }
 
   function tabBadgeHtml(): string {
@@ -135,8 +105,8 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
     if (status === 'loading') {
       return '<span class="sb-search-spinner sb-rp-tab-spinner" aria-hidden="true" title="Scanning references…"></span>';
     }
-    if (status === 'ready' && result && result.totalMatches > 0) {
-      return `<span class="sb-right-panel-tab-count">${formatRefBadgeCount(result.totalMatches)}</span>`;
+    if (status !== 'error' && result && result.groups.length > 0) {
+      return `<span class="sb-right-panel-tab-count">${formatRefBadgeCount(result.groups.length)}</span>`;
     }
     return '';
   }
@@ -158,31 +128,30 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
       paneEl.innerHTML = '';
       return;
     }
-    const summaryText = renderSummaryText(status, result);
-    const refreshDisabled = status === 'loading' ? ' disabled' : '';
+    const note = status !== 'error' && result?.truncated ? 'Too many links: the list is not complete.' : 'Files that link here';
     const headHtml =
       `<div class="sb-refs-head">` +
-      `<span class="sb-refs-summary sb-truncate" title="${escapeHtml(summaryText)}">${escapeHtml(summaryText)}</span>` +
-      `<button type="button" class="sb-icon-btn is-sm sb-refs-refresh" data-refs-refresh aria-label="Refresh references" title="Refresh references"${refreshDisabled}>${iconSvg('refresh', 13)}</button>` +
+      `<span class="sb-refs-note">${note}</span>` +
+      `<button type="button" class="sb-icon-btn is-sm sb-refs-refresh" data-refs-refresh aria-label="Refresh references" title="Refresh references"${busy ? ' disabled' : ''}>${iconSvg('refresh', 13)}</button>` +
       `</div>`;
 
     let bodyHtml = '';
-    if (status === 'loading' || status === 'idle') {
-      bodyHtml =
-        `<div class="sb-refs-status" role="status">` +
-        `<span class="sb-search-spinner" aria-hidden="true"></span>` +
-        `<span>Scanning files for references…</span>` +
-        `</div>`;
-    } else if (status === 'error') {
+    if (status === 'error') {
       bodyHtml =
         `<div class="sb-refs-status is-error" role="alert">` +
         `<p class="sb-refs-message">Could not scan references. ${escapeHtml(errorMessage)}</p>` +
         `<button type="button" class="sb-btn sb-btn-compact" data-refs-retry>Retry</button>` +
         `</div>`;
-    } else if (!result || result.groups.length === 0) {
-      bodyHtml = `<p class="sb-refs-empty">No incoming references found in Markdown or HTML files.</p>`;
+    } else if (!result) {
+      bodyHtml =
+        `<div class="sb-refs-status" role="status">` +
+        `<span class="sb-search-spinner" aria-hidden="true"></span>` +
+        `<span>Scanning files for references…</span>` +
+        `</div>`;
+    } else if (result.groups.length === 0) {
+      bodyHtml = `<p class="sb-side-empty">No files link here yet.</p>`;
     } else {
-      bodyHtml = `<ul class="sb-refs-groups" role="list">${result.groups.map(renderGroupHtml).join('')}</ul>`;
+      bodyHtml = `<ul class="sb-refs-files" role="list">${result.groups.map(renderFileHtml).join('')}</ul>`;
     }
 
     paneEl.innerHTML = `${headHtml}<div class="sb-refs-body">${bodyHtml}</div>`;
@@ -191,6 +160,7 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
   function startScan(targetPath: string): void {
     if (!targetPath || !isMarkdownFile(targetPath) || !isPanelOpen()) return;
     clearInvalidateTimer();
+    const keep = currentPath === targetPath && result !== null && status !== 'error';
     abortInFlight(false);
 
     if (!adapter.findReferences) {
@@ -207,7 +177,9 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
     activeAbort = controller;
     const seq = ++scanSeq;
     currentPath = targetPath;
-    status = 'loading';
+    status = keep ? 'ready' : 'loading';
+    if (!keep) result = null;
+    busy = true;
     errorMessage = '';
     syncTabButton();
     renderPane();
@@ -217,15 +189,22 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
       .then((res) => {
         if (seq !== scanSeq || controller.signal.aborted || session.activePath !== targetPath || !isPanelOpen()) return;
         activeAbort = null;
+        busy = false;
         status = 'ready';
         result = res;
         errorMessage = '';
         syncTabButton();
         renderPane();
+        if (rescanAfter) {
+          rescanAfter = false;
+          startScan(targetPath);
+        }
       })
       .catch((err: unknown) => {
         if (seq !== scanSeq || controller.signal.aborted || isAbortError(err)) return;
         activeAbort = null;
+        busy = false;
+        rescanAfter = false;
         if (session.activePath !== targetPath || !isPanelOpen()) {
           status = 'idle';
           syncTabButton();
@@ -294,7 +273,6 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
     if (!currentPath || !isMarkdownFile(currentPath) || currentPath !== session.activePath) return;
     if (
       changedPaths &&
-      changedPaths.length > 0 &&
       !changedPaths.some((p) => isLinkingExtension(p) && p !== currentPath)
     ) {
       return;
@@ -302,6 +280,7 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
     if (!isPanelOpen()) {
       clearInvalidateTimer();
       abortInFlight(true);
+      status = 'idle';
       result = null;
       syncTabButton();
       return;
@@ -309,10 +288,18 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
     clearInvalidateTimer();
     invalidateTimer = setTimeout(() => {
       invalidateTimer = null;
-      if (session.activePath === currentPath && isPanelOpen()) {
-        startScan(currentPath);
-      }
+      if (session.activePath !== currentPath || !isPanelOpen()) return;
+      if (busy) rescanAfter = true;
+      else startScan(currentPath);
     }, INVALIDATE_DEBOUNCE_MS);
+  }
+
+  function invalidateTree(before: readonly string[], after: readonly string[]): void {
+    if (!currentPath) return;
+    const was = new Set(before);
+    const now = new Set(after);
+    const changed = [...after.filter((p) => !was.has(p)), ...before.filter((p) => !now.has(p))];
+    if (changed.length > 0) invalidate(changed);
   }
 
   function clear(): void {
@@ -330,5 +317,5 @@ export function createReferencesFeature(session: AppSession, deps: ReferencesFea
     clear();
   }
 
-  return { mountPane, tabBadgeHtml, sync, invalidate, clear, destroy };
+  return { mountPane, tabBadgeHtml, sync, invalidate, invalidateTree, clear, destroy };
 }

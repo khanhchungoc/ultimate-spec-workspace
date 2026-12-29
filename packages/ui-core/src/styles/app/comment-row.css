@@ -1,0 +1,189 @@
+/* One flat look for file comments and ticket comments (ui/commentRow.ts). */
+.sb-comment-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  /* The tint of a selected comment reaches past the text, so the text stays in line with the headers. */
+  margin: 0 calc(-1 * var(--space-6));
+  padding: var(--space-8) var(--space-6);
+  transition: background-color var(--dur-micro) var(--curve-out, ease);
+}
+
+.sb-comment-thread + .sb-comment-thread {
+  position: relative;
+}
+
+/* The separator stops where the text stops, not where the tint stops. */
+.sb-comment-thread + .sb-comment-thread::before {
+  content: '';
+  position: absolute;
+  inset: 0 var(--space-6) auto;
+  border-top: 1px solid var(--sb-border);
+}
+
+.sb-comment-thread.is-in-view,
+.sb-comment-thread.is-hovered {
+  --sb-comment-tint: color-mix(in srgb, var(--sb-comment) 10%, transparent);
+  background: var(--sb-comment-tint);
+}
+
+.sb-comment-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sb-comment-meta {
+  position: relative;
+  display: flex;
+  /* Without hover the icons take room, and in a very narrow panel they move down. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+  min-width: 0;
+}
+
+.sb-comment-who {
+  display: flex;
+  /* The author is cut; the date stays whole. */
+  align-items: center;
+  column-gap: var(--space-6);
+  flex: 1 1 5em;
+  min-width: 0;
+}
+
+.sb-comment-author {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  color: var(--sb-link);
+}
+
+.sb-comment-author.is-neutral {
+  color: var(--sb-muted);
+}
+
+.sb-comment-date {
+  flex: none;
+  max-width: 100%;
+  font-size: var(--text-2xs);
+  line-height: var(--leading-snug);
+  color: var(--sb-muted);
+}
+
+.sb-comment-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+
+/* With a pointer, the icons lie over the end of line 1 and show for their own comment only. */
+@media (hover: hover) {
+  .sb-comment-tools {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    translate: 0 -50%;
+    padding-left: var(--space-6);
+    /* The panel colour with the tint of the comment, so the text below does not show through. */
+    background:
+      linear-gradient(var(--sb-comment-tint, transparent), var(--sb-comment-tint, transparent)),
+      var(--sb-bar-bg);
+  }
+
+  .sb-comment-entry:not(:hover, :has(:focus-visible)) .sb-comment-tools:not(:has([aria-expanded='true'])) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.sb-icon-btn.sb-comment-tool:hover,
+.sb-icon-btn.sb-comment-tool:focus-visible {
+  color: var(--sb-link);
+}
+
+.sb-icon-btn.sb-comment-tool.is-success {
+  color: var(--sb-spec-closed);
+}
+
+.sb-icon-btn.sb-comment-tool.is-danger:hover,
+.sb-icon-btn.sb-comment-tool.is-danger:focus-visible {
+  color: var(--sb-danger);
+}
+
+/* Resolved and orphaned comments are muted by colour, so the text stays readable. */
+.sb-comment-thread:is(.is-resolved, .is-orphaned) .sb-comment-text {
+  color: var(--sb-secondary);
+}
+
+.sb-comment-thread:is(.is-resolved, .is-orphaned) :is(.sb-comment-author, .sb-comment-place) {
+  color: var(--sb-muted);
+}
+
+.sb-comment-text {
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--sb-fg);
+  overflow-wrap: anywhere;
+}
+
+/* Replies are only indented. */
+.sb-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-left: var(--space-12);
+}
+
+.sb-comment-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.sb-comment-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-input-bg);
+  color: var(--sb-input-fg);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  resize: vertical;
+}
+
+.sb-comment-textarea::placeholder {
+  color: var(--sb-muted);
+}
+
+/* The panel cuts what is outside it, so the ring stays inside the box. */
+.sb-comment-textarea:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+.sb-comment-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
+}
+
+@media (forced-colors: active) {
+  .sb-comment-thread + .sb-comment-thread::before {
+    border-top-color: CanvasText;
+  }
+
+  .sb-comment-thread.is-in-view,
+  .sb-comment-thread.is-hovered {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
