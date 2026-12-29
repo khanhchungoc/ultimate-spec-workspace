@@ -915,7 +915,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
         input.click();
       });
     },
-    copyToClipboard: (text) => env.copyText(text),
+    copyToClipboard: (text) => env.copyText(text).catch(() => {}),
     // Copies are keyed by the folder's stable id + path.
     getReviewedCopy: async (rel) => (env.reviewedCopies ? env.reviewedCopies.get(copyKey(rel)) : null),
     saveReviewedCopy: async (rel, text) => {
