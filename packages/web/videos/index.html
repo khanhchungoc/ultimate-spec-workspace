@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'self'; form-action 'none';" />
+  <meta name="description" content="Watch the product demo and the getting started video of Ultimate Spec Explorer." />
+  <link rel="icon" href="../../ide-ext/resources/icon.svg" />
+  <title>Videos · Ultimate Spec Explorer</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f7f7f8; --text: #1f2937; --muted: #5b6472; --link: #1d4ed8; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #16181d; --text: #e7e9ee; --muted: #a5adba; --link: #93b4ff; } }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 70rem; margin-inline: auto; padding: 2rem 1rem 4rem; }
+    h1, h2 { line-height: 1.25; text-wrap: balance; }
+    p { color: var(--muted); }
+    a { color: var(--link); }
+    section { margin-block-start: 3rem; scroll-margin-block-start: 1rem; }
+    video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 0.5rem; background: #0f172a; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ultimate Spec Explorer</h1>
+    <p>Works in VS Code, Cursor, Kiro and Antigravity. <a href="../">Try it in your browser</a> or <a href="https://github.com/khanhchungoc/ultimate-spec-workspace#readme">read the guide</a>.</p>
+    <section id="product-demo" aria-labelledby="product-demo-title">
+      <h2 id="product-demo-title">Product demo</h2>
+      <p>Read, search and review your specs. The video has no sound.</p>
+      <video controls playsinline preload="metadata" width="1920" height="1080" poster="../../../docs/media/product-demo-poster.png" src="./product-demo.mp4" aria-labelledby="product-demo-title"></video>
+    </section>
+    <section id="getting-started" aria-labelledby="getting-started-title">
+      <h2 id="getting-started-title">Getting started</h2>
+      <p>Open, read and edit your first spec. The video has no sound.</p>
+      <video controls playsinline preload="none" width="1920" height="1080" poster="../../../docs/media/getting-started-poster.png" src="./getting-started.mp4" aria-labelledby="getting-started-title"></video>
+    </section>
+  </main>
+</body>
+</html>

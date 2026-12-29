@@ -4,19 +4,21 @@
 //   node scripts/demo-video/record-videos.mjs                 # both videos
 //   node scripts/demo-video/record-videos.mjs product         # only product-demo.mp4
 //   node scripts/demo-video/record-videos.mjs start           # only getting-started.mp4
+//   node scripts/demo-video/record-videos.mjs --posters       # also writes the poster pictures to docs/media/
 //
 // Needs playwright-core and ffmpeg (see README.md here). Writes to scripts/demo-video/.out/videos/
 // (override with DEMO_VIDEO_OUT).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compose } from './compose.mjs';
+import { compose, drawPoster } from './compose.mjs';
 import { chromium, serve } from './stage.mjs';
 import { VIEW, VideoStage } from './video-stage.mjs';
 import { VIDEOS } from './video-scenes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(process.env.DEMO_VIDEO_OUT || path.join(__dirname, '.out', 'videos'));
+const POSTERS = path.resolve(__dirname, '../../docs/media');
 const URL = 'http://localhost:4179/?project=bmad';
 // The mock window stays still, the file list is a bit wider, and it can be closed beside the chat.
 const CSS = `.ide-shell,.ide-body,.ide-editor{overflow:clip!important}.sb-root.sb-review-mode::after{display:none!important}
@@ -56,13 +58,15 @@ async function recordVideo(browser, name) {
   } finally {
     await ctx.close();
   }
-  const offset = await compose(browser, { ...stage, title: video.title, endCard: video.endCard }, path.join(OUT, video.file));
+  const offset = await compose(browser, { ...stage, title: video.title, more: video.more, endCard: video.endCard }, path.join(OUT, video.file));
+  if (posters) await drawPoster(browser, stage.posterShot, video.poster.title, path.join(POSTERS, video.poster.file));
   for (const [i, c] of stage.captions.entries()) console.log(`  bubble ${i + 1}: ${(Math.min(c.end ?? stage.end, stage.captions[i + 1]?.t ?? stage.end) - c.t).toFixed(1)}s  ${c.text}`);
   for (const scene of stage.scenes) console.log(`  ${(scene.t - stage.frames[0].t + offset).toFixed(1).padStart(6)}s  ${scene.name}`);
   fs.rmSync(stage.dir, { recursive: true, force: true });
 }
 
-const only = process.argv.slice(2);
+const posters = process.argv.includes('--posters');
+const only = process.argv.slice(2).filter((n) => n !== '--posters');
 const unknown = only.filter((n) => !VIDEOS[n]);
 if (unknown.length) throw new Error(`Unknown video: ${unknown.join(', ')}. Videos: ${Object.keys(VIDEOS).join(', ')}`);
 fs.mkdirSync(OUT, { recursive: true });

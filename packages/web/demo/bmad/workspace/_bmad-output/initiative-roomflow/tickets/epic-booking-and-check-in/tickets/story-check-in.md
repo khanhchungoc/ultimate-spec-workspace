@@ -43,8 +43,7 @@ Scenario Outline: Check-in window
 ## Check-in Flow
 
 ```mermaid
-%%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"nodeSpacing": 12, "rankSpacing": 30, "wrappingWidth": 300, "padding": 10}}}%%
-swimlane-beta LR
+flowchart LR
   subgraph Employee
     A([Open booking])
     F[Select Check in]

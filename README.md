@@ -16,7 +16,7 @@ Works in VS Code, Cursor, Kiro and Antigravity.
 
 [![Play the video: how to get started](docs/media/getting-started-poster.png)](https://khanhchungoc.github.io/ultimate-spec-workspace/videos/#getting-started)
 
-1. Install the extension from the Visual Studio Marketplace.
+1. Install the extension from the marketplace of your editor: VS Code, Cursor, Kiro or Antigravity. The last three use Open VSX.
 2. Open the folder that holds your specifications.
 3. Open Spec Explorer with one of these buttons:
    - The **Ultimate Spec Explorer** icon in the bar on the far left shows your list of files.
@@ -76,7 +76,7 @@ You do not need the file sidebar, so your spec fits in split view beside your AI
 
 ## Cite to AI
 
-![A selected sentence and a table row with notes, ready to paste into an AI chat](docs/media/readme/feature-cite.png)
+![A selected sentence and a table row in a spec, and an AI chat with the pasted file name, line numbers and notes](docs/media/readme/feature-cite.png)
 
 Turn on **Cite to AI**, then point at what needs work:
 
@@ -89,7 +89,7 @@ Write a short note for each one. Everything is copied in one go. Paste it into y
 
 ## Read Word, Excel and PDF files
 
-![A Word document, an Excel sheet and a PDF open beside the specs](docs/media/readme/feature-previews.png)
+![A Word document, a PDF and an Excel sheet shown in Spec Explorer](docs/media/readme/feature-previews.png)
 
 Word files show page by page, Excel sheets show as sheets, and PDF files show as pages.
 
@@ -108,9 +108,9 @@ Anything else opens in your editor's usual viewer.
 
 ## See Jira and Azure DevOps comments beside the spec
 
-![The side panel shows the comments of a ticket next to its spec](docs/media/readme/feature-tickets.png)
+![The Comments tab beside a spec, with ticket comments from Jira and from Azure DevOps](docs/media/readme/feature-tickets.png)
 
-The **Comments** tab shows the comments of the ticket that belongs to your spec. This works in the editor extension only, not in the browser.
+The **Comments** tab shows the comments of the ticket that belongs to your spec. The first time, choose Jira or Azure DevOps there. This works in the editor extension only, not in the browser.
 
 - **Azure DevOps** needs the Azure CLI (`az`) with its `azure-devops` add-on. Sign in with `az login`.
 - **Jira** needs the Atlassian TWG CLI (`twg`). Sign in with `twg login`.
@@ -121,31 +121,32 @@ You can add a comment, reply, and send a comment to your AI with **Cite to AI**.
 
 ## Read Given / When / Then
 
-![Given, When and Then steps in color, and the same scenarios as a table](docs/media/readme/feature-gherkin.png)
+![Given, When and Then steps in color with their Examples, and the same two scenarios as a table](docs/media/readme/feature-gherkin.png)
 
 The steps have colors. Click **Table** to see one row for each scenario, with its **Examples** tables, and edit it there. The file keeps its original format.
 
 ## Draw with Mermaid
 
-![A flowchart in a spec and the menu that adds a new diagram](docs/media/readme/feature-mermaid.png)
+![A swimlane flowchart with one step clicked and its paths traced, above a data model diagram](docs/media/readme/feature-mermaid.png)
 
-Mermaid text in a spec shows as a picture: flowcharts, sequence and state diagrams, data models, use cases, C4 and Gantt charts.
+Mermaid text in a spec shows as a picture: flowcharts, sequence and state diagrams, data models, use cases, C4 and Gantt charts. Groups in a flowchart show as swimlanes.
 
 - On a new line, type `/` and choose **Diagram**. A full-screen editor opens. Press **Done** to save.
 - Click a diagram to pan and zoom. Drag the grip below it to change its height.
 - Open it full screen, or press **Edit** and save it back.
+- In a flowchart, click a step to trace its paths.
 
 HTML diagrams and pages show as they do in a browser. To help your AI draw them, open the Command Palette and run **Ultimate Spec Explorer: Install Ultimate Diagram Skill**.
 
 ## See text wireframes
 
-![A screen drawn with text characters, shown as a hand-drawn sketch](docs/media/readme/feature-wireframe.png)
+![A screen written with text characters, and the same screen as a hand-drawn sketch](docs/media/readme/feature-wireframe.png)
 
 Screens that your AI draws with text characters show as hand-drawn sketches. Click **ASCII** to see the text.
 
 ## Search
 
-![The search page with matches in bookmarks, folders, files, headings and text](docs/media/readme/feature-search.png)
+![The search page with text matches for "check in" in several files](docs/media/readme/feature-search.png)
 
 Type in the search box at the top and press **Enter**. The search page shows each match in bookmarks, folders, files, headings and text. Each text match names its heading.
 
@@ -153,13 +154,13 @@ The search reads specs and data files. Turn on **All files** to include code. To
 
 ## Keep bookmarks
 
-![Bookmarks in folders, next to an open spec](docs/media/readme/feature-bookmarks.png)
+![The Bookmarks section under the file list, and a spec opened at a bookmarked section](docs/media/readme/feature-bookmarks.png)
 
 Click the bookmark icon in the search box to keep a spec, or one section of it. Put bookmarks in folders, such as one folder for each release.
 
 ## Work with two folders side by side
 
-![The file list in split view with a spec moved from one folder to the other](docs/media/readme/feature-split.png)
+![The file list in split view, and the question to update links before a spec moves](docs/media/readme/feature-split.png)
 
 Right-click a folder and choose **Open in Split View**. You can compare two folders or drag specs from one to the other. When you move or rename a spec, its links in other specs are updated. You see which files change before anything moves.
 
@@ -167,7 +168,7 @@ To bring in files from your computer, copy them, click a folder in the list, and
 
 ## Edit like a document
 
-![A table being edited in the viewer with its column menu open](docs/media/readme/feature-edit.png)
+![A table in the viewer with its column menu open, and the Save button after an edit](docs/media/readme/feature-edit.png)
 
 Click anywhere and type. Add headings, lists, callouts, checkboxes, links and code from the toolbar. Text, tables and pictures that you paste from Word, Excel or a web page become clean Markdown.
 
@@ -177,7 +178,7 @@ A save changes only the lines that you edited. If you discard your edits by mist
 
 ## See the history of a spec
 
-![A version picked from the history, with its changes marked in the spec](docs/media/readme/feature-history.png)
+![A version picked in History, with the old and new value marked in a table and a button to restore the version](docs/media/readme/feature-history.png)
 
 Open the side panel and look under **File info → History**. Pick a version to see its changes. **Restore this version** brings the old text back as an unsaved edit that you can check first.
 
@@ -185,7 +186,7 @@ History needs the folder to be in Git. If it is not, right-click the folder and 
 
 ## Follow referenced specs
 
-![The References tab lists the specs that link to this one, with a preview of a linked spec](docs/media/readme/feature-references.png)
+![The References tab lists the spec that links to the open spec](docs/media/readme/feature-references.png)
 
 The **References** tab shows the specs that link to the open spec. Click a link in a spec to read the other spec in a preview over your page. Close it to go on where you were, or choose **Open in Tab**.
 

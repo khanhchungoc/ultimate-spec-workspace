@@ -4,7 +4,7 @@
 //   npm run build --workspace=packages/ui-core
 //   node scripts/demo-video/capture-readme-shots.mjs [shot names]
 //
-// `feature-board` uses the web demos, `feature-folder-columns` the mock IDE.
+// The `feature-*` pictures are in capture-readme-features.mjs.
 // Writes PNGs to docs/media/readme/ (override with README_SHOTS_OUT).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DESIGN_BOARD } from './designBoard.mjs';
+import { ANNOTATION } from './annotation-style.mjs';
+import { readmeFeatures } from './capture-readme-features.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -53,7 +55,7 @@ function startVite(args = ['--config', path.join(__dirname, 'vite.demo.config.mj
 }
 
 /**
- * Draws guide marks over the page: an orange ring around each target and a large label near it.
+ * Draws guide marks over the page: an coloured ring around each target and a large label near it.
  * A mark finds its target by `selector`, optionally the first match containing `text`.
  * Each label is placed automatically: of many spots around its target, it takes the closest one
  * that stays inside `clip` and hides no visible text, no other target and no other label
@@ -61,11 +63,12 @@ function startVite(args = ['--config', path.join(__dirname, 'vite.demo.config.mj
  */
 async function annotate(page, marks, clip) {
   await page.evaluate(
-    ([list, c]) => {
+    ([list, c, colour]) => {
       document.querySelectorAll('.readme-mark').forEach((el) => el.remove());
       const add = (el) => {
         el.classList.add('readme-mark');
-        document.body.appendChild(el);
+        // A full-screen element covers the page, so a mark goes inside it.
+        (document.fullscreenElement ?? document.body).appendChild(el);
         return el;
       };
       const overlap = (a, b) =>
@@ -126,8 +129,8 @@ async function annotate(page, marks, clip) {
             position: 'fixed', zIndex: 99999, pointerEvents: 'none',
             left: `${r.left - pad}px`, top: `${r.top - pad}px`,
             width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px`,
-            border: '3px solid #f97316', borderRadius: `${m.radius ?? 10}px`,
-            boxShadow: '0 0 0 5px rgba(249,115,22,0.2)',
+            border: `3px solid ${colour.border}`, borderRadius: `${m.radius ?? 10}px`,
+            boxShadow: `0 0 0 5px ${colour.fill}99`,
           });
         }
         if (!m.label) continue;
@@ -136,11 +139,11 @@ async function annotate(page, marks, clip) {
         tag.classList.add('readme-label');
         tag.innerHTML =
           (m.step
-            ? `<b style="display:inline-grid;place-items:center;width:${size + 9}px;height:${size + 9}px;border-radius:50%;background:#fff;color:#c2410c;margin-right:10px;font-size:${size - 3}px;flex:none">${m.step}</b>`
+            ? `<b style="display:inline-grid;place-items:center;width:${size + 9}px;height:${size + 9}px;border-radius:50%;background:${colour.text};color:${colour.fill};margin-right:10px;font-size:${size - 3}px;flex:none">${m.step}</b>`
             : '') + `<span>${m.label}</span>`;
         Object.assign(tag.style, {
           position: 'fixed', zIndex: 100000, pointerEvents: 'none', left: '0px', top: '0px',
-          background: '#ea580c', color: '#fff', font: `700 ${size}px/1.25 Inter, system-ui, sans-serif`,
+          background: colour.fill, color: colour.text, border: `2px solid ${colour.border}`, font: `700 ${size}px/1.25 Inter, system-ui, sans-serif`,
           padding: '10px 16px', borderRadius: '12px', maxWidth: `${m.maxWidth ?? 420}px`,
           boxShadow: '0 8px 24px rgba(15,23,42,0.28)', display: 'flex', alignItems: 'center',
         });
@@ -198,11 +201,11 @@ async function annotate(page, marks, clip) {
           const [sx, sy, ex, ey] = connector(r, pad, best.box, cx, cy);
           const svg = add(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
           Object.assign(svg.style, { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', zIndex: 99998, pointerEvents: 'none' });
-          svg.innerHTML = `<path d="M${sx} ${sy} L ${ex} ${ey}" stroke="#ea580c" stroke-width="3" fill="none" stroke-dasharray="7 5"/>`;
+          svg.innerHTML = `<path d="M${sx} ${sy} L ${ex} ${ey}" stroke="${colour.border}" stroke-width="3" fill="none" stroke-dasharray="7 5"/>`;
         }
       }
     },
-    [marks, clip]
+    [marks, clip, ANNOTATION]
   );
 }
 
@@ -489,92 +492,6 @@ const SHOTS = {
   },
 };
 
-/** A web demo at its "All specs" board, with the file sidebar and the right panel closed. */
-async function openBoard(browser, demo, viewport) {
-  const page = await (await browser.newContext({ viewport, deviceScaleFactor: 2 })).newPage();
-  await page.goto(`http://localhost:${WEB_PORT}/demo/${demo}/`);
-  await page.locator('.sb-tree-item[data-open-path=":specs/%3Aall"]').click();
-  await page.waitForSelector('.sb-bp-card');
-  return page;
-}
-
-async function closeSidebar(page) {
-  await page.click('#sb-drawer-btn');
-  await page.waitForTimeout(800);
-}
-
-/** Shots of the features in README.md: each starts its own server and browser pages. */
-const FEATURES = {
-  // One large BMAD board with labels, above three small boards of other frameworks.
-  'feature-board': {
-    server: () => startVite(['packages/web'], WEB_PORT),
-    async capture(browser) {
-      const page = await openBoard(browser, 'bmad', { width: 1100, height: 640 });
-      await page.locator('.sb-fb-specs .sb-tree-item', { hasText: 'RoomFlow' }).first().click();
-      await page.waitForSelector('[data-bp-col]');
-      await closeSidebar(page);
-      const panel = page.locator('#sb-right-panel-btn[aria-expanded="true"], #sb-right-panel-btn[aria-pressed="true"], #sb-right-panel-btn.active');
-      if (await panel.count()) await panel.click();
-      const card = page.locator('[data-bp-col="in-progress"] .sb-bp-card, [data-bp-col="progress"] .sb-bp-card').first();
-      await card.hover();
-      await page.waitForTimeout(400);
-      const clip = { x: 0, y: 44, width: 1100, height: 464 };
-      await annotate(page, [{ selector: '.sb-bp-card:hover [data-bp-pin]', label: 'Pin to the top', at: [790, 420], size: 22, pad: 3 }], clip);
-      await checkLabels(page, 'feature-board', clip);
-      const big = await page.screenshot({ clip });
-      await page.context().close();
-
-      const small = [];
-      for (const [demo, name] of [['ai-dlc', 'AWS AI-DLC'], ['spec-kit', 'Spec Kit'], ['kiro', 'Kiro']]) {
-        const p = await openBoard(browser, demo, { width: 780, height: 640 });
-        await closeSidebar(p);
-        await p.mouse.move(1, 639);
-        small.push({ name, png: await p.screenshot({ clip: { x: 0, y: 44, width: 780, height: 480 } }) });
-        await p.context().close();
-      }
-
-      const src = (png) => `data:image/png;base64,${png.toString('base64')}`;
-      const sheet = await (await browser.newContext({ viewport: { width: 1132, height: 400 }, deviceScaleFactor: 2 })).newPage();
-      await sheet.setContent(`<style>
-        body { margin: 0; padding: 16px; background: #eef1f6; font: 700 22px/1.3 Inter, system-ui, sans-serif; color: #0f172a; }
-        img { display: block; width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; }
-        .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
-        figure { margin: 0; text-align: center; } figcaption { margin-bottom: 8px; }
-        </style><figure><figcaption>BMAD Method</figcaption><img src="${src(big)}"></figure>
-        <div class="row">${small.map((s) => `<figure><figcaption>${s.name}</figcaption><img src="${src(s.png)}"></figure>`).join('')}</div>`);
-      await sheet.screenshot({ path: path.join(OUT, 'feature-board.png'), fullPage: true });
-      await sheet.context().close();
-    },
-  },
-
-  // The mock IDE without its file sidebar: the spec, the folder columns and the AI chat.
-  'feature-folder-columns': {
-    server: () => startVite(undefined, IDE_PORT),
-    async capture(browser) {
-      const page = await (await browser.newContext({ viewport: { width: 1180, height: 640 }, deviceScaleFactor: 2 })).newPage();
-      await page.goto(`http://localhost:${IDE_PORT}/`);
-      await page.waitForSelector('#sb-doc');
-      await page.waitForTimeout(2200);
-      await page.addStyleTag({ content: '.clip-no-sidebar .ide-sidebar{display:none!important}.clip-no-sidebar .ide-body{grid-template-columns:44px minmax(0,1fr) 300px!important}' });
-      await page.evaluate(() => document.querySelector('.ide-shell').classList.add('clip-no-sidebar'));
-      await page.click('#sb-right-panel-btn');
-      await page.waitForTimeout(500);
-      await page.locator('.sb-crumb-file').click();
-      await page.locator('.sb-colb-row', { hasText: 'sign-up-and-login.md' }).click();
-      await page.waitForTimeout(1200);
-      await page.mouse.move(1, 639);
-      const clip = { x: 0, y: 0, width: 1180, height: 640 };
-      await annotate(page, [
-        { selector: '.sb-addr-crumbs .sb-crumb-row', label: 'Click the path to browse', pad: 3, at: [472, 30] },
-        // A benefit, not a control: inside its target and without a ring, so no line is drawn.
-        { selector: '.sb-colb-panel', ring: false, label: 'No sidebar: more room for spec and AI chat', maxWidth: 260, at: [600, 270] },
-      ], clip);
-      await shot(page, 'feature-folder-columns', clip, false);
-      await page.context().close();
-    },
-  },
-};
-
 const only = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
 const chromium = await loadChromium();
@@ -585,11 +502,23 @@ const groups = [['start', 'find'], ['review'], ['history'], ['cite'], ['comments
   .filter((group) => !only.length || group.some((n) => only.includes(n)));
 let vite;
 try {
-  for (const [name, feature] of Object.entries(FEATURES)) {
-    if (only.length && !only.includes(name)) continue;
-    vite = await feature.server();
-    await feature.capture(browser);
-    console.log(`  ${name}`);
+  const features = readmeFeatures({ OUT, WEB_PORT, IDE_PORT, annotate, shot, checkLabels });
+  const servers = { web: () => startVite(['packages/web'], WEB_PORT), ide: () => startVite(undefined, IDE_PORT) };
+  for (const [host, shots] of Object.entries(features)) {
+    const picked = Object.entries(shots).filter(([name]) => !only.length || only.includes(name));
+    if (!picked.length) continue;
+    vite = await servers[host]();
+    for (const [name, capture] of picked) {
+      // One failed picture does not stop the others, and the run still ends with an error.
+      try {
+        await capture(browser);
+        console.log(`  ${name}`);
+      } catch (error) {
+        console.error(`  ! ${name}: ${error.message.split('\n').slice(0, 4).join(' ')}`);
+        process.exitCode = 1;
+        await Promise.all(browser.contexts().map((context) => context.close()));
+      }
+    }
     vite.kill();
   }
   if (groups.length) vite = await startVite();

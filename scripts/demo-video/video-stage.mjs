@@ -118,6 +118,10 @@ export class VideoStage extends Stage {
     );
     await this.wait(500);
   }
+  /** Keeps the app picture of this moment for the poster of the video. */
+  poster() {
+    this.posterShot = fs.readFileSync(this.frames.at(-1).file);
+  }
   /** Notes where a scene starts, for the report. */
   scene(name) {
     this.scenes.push({ name, t: now() });

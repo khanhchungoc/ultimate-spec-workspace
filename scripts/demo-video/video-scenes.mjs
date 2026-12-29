@@ -5,8 +5,25 @@ const ACTIVITY = '.act-icon[title="Ultimate Spec Explorer"]';
 const HOME_LINK = 'khanhchungoc.github.io/ultimate-spec-workspace';
 const END_CARD = {
   kicker: 'ULTIMATE SPEC EXPLORER',
-  title: 'Start with your own specs',
-  lines: ['VS Code: search "Ultimate Spec Explorer" in Extensions, then Install', `Or try it in your browser: ${HOME_LINK}`],
+  title: 'Install from the marketplace in',
+  names: 'VS Code · Cursor · Kiro · Antigravity',
+  lines: ['Search "Ultimate Spec Explorer"', `Or try it in your browser: ${HOME_LINK}`],
+};
+// What the product demo does not show, listed on one card before the end.
+const MORE = {
+  title: 'And more',
+  items: [
+    'Word, Excel and PDF previews',
+    'Jira and Azure DevOps comments',
+    'Two folders side by side',
+    'Move files, links stay correct',
+    'Edit like a document',
+    'Version history',
+    'Referenced specs',
+    'AI change review (Beta)',
+    'Comments in the file',
+    'Commit & Push',
+  ],
 };
 
 const title = (s, text) => s.page.locator('#sb-doc h1', { hasText: text });
@@ -94,6 +111,8 @@ const PRODUCT = [
     await s.click(epic, 200);
     s.hush();
     await s.expect('.sb-bp-cover');
+    await s.still(300);
+    s.poster();
     await s.zoom('.sb-bp-head', '[data-bp-tab="board"]', s.page.locator('.sb-bp-cover', { hasText: 'Cancel or change' }));
     const name = s.page.locator('.sb-bp-head').getByText('Booking and Check-in', { exact: true });
     await s.say('Also works with AWS AI-DLC, Spec Kit, Kiro and more', name, { side: 'right' });
@@ -202,29 +221,35 @@ const PRODUCT = [
   async function mermaid(s) {
     await s.heading('Check-in Flow');
     const card = s.page.locator('#sb-doc .sb-diagram-card').first();
-    const chart = card.locator('.sb-diagram-stage svg');
+    const chart = card.frameLocator('iframe.sb-diagram-ultimate-iframe');
+    const lane = chart.getByText('Email sender', { exact: true });
+    await s.expect(lane);
     await s.zoom(card);
     // The pointer on the chart also brings up its full screen button.
-    await s.hover(chart, 0);
-    await s.say('Flowcharts with swimlanes', chart, { side: 'below' });
-    await s.still(READ_MS);
+    await s.hover(card, 0);
+    await s.say('Flowcharts with swimlanes', lane, { side: 'right' });
+    await s.still(1000);
     s.hush();
-    await s.click(card.locator('.sb-diagram-fullscreen-btn'), 100);
+    // The whole window first, so the camera does not move over the full screen view.
     await s.zoom();
+    await s.click(card.locator('.sb-diagram-fullscreen-btn'), 100);
     await s.expect(s.page.getByText('Exit Fullscreen'));
     await s.still(600);
-    // Three steps make the text of a step readable.
-    const zoomIn = s.page.locator('.sb-diagram-fullscreen .sb-diagram-zoom-in-btn');
-    for (let i = 0; i < 3; i++) await s.click(zoomIn, 80);
-    await s.still(400);
-    // Along the flow in two drags.
-    await s.dragFrom({ x: 1100, y: 450 }, { x: 750, y: 450 }, 900);
-    await s.still(READ_MS);
-    await s.dragFrom({ x: 1100, y: 450 }, { x: 750, y: 450 }, 900);
-    await s.still(READ_MS);
-    // Without this the diagram stays dragged to one side in the page.
-    await s.click(s.page.locator('.sb-diagram-fullscreen .sb-diagram-zoom-reset-btn'), 150);
-    await s.click(s.page.getByText('Exit Fullscreen'), 300);
+    const step = chart.getByText('Within 10 min?', { exact: true });
+    await s.say('Click a step to trace its paths', step, { side: 'below' });
+    await s.click(step, 300);
+    await s.still(1600);
+    s.hush();
+    const edit = s.page.locator('.sb-diagram-fullscreen .sb-diagram-edit-btn');
+    await s.say('Or edit it right here', edit, { side: 'below' });
+    await s.click(edit, 300);
+    s.hush();
+    const done = chart.getByRole('button', { name: 'Done' });
+    await s.expect(done);
+    await s.still(1400);
+    // Done also leaves full screen.
+    await s.click(done, 500);
+    await s.expect(card.locator('.sb-diagram-fullscreen-btn'));
   },
   async function dataModel(s) {
     const erd = s.page.locator('#sb-doc .sb-diagram-card').nth(1);
@@ -272,6 +297,7 @@ const START = [
     await s.zoom();
     await s.expect('.sb-home-map');
     await s.still(READ_MS);
+    s.poster();
   },
   async function pickSpec(s) {
     await s.zoom('.sb-home-map', '.sb-home-header h1');
@@ -298,7 +324,8 @@ const START = [
       const b = range.getBoundingClientRect();
       return { x: b.left + 2, x2: b.right - 1, y: b.top + b.height / 2 };
     });
-    await s.say('Click the text to edit it', { x: word.x, y: word.y - 10, width: word.x2 - word.x, height: 20 }, { side: 'below' });
+    // After the end of the line, where it covers no text.
+    await s.say('Click the text to edit it', await textBox(para), { side: 'right' });
     await s.dragFrom(word, { x: word.x2, y: word.y }, 400);
     await s.still(300);
     await s.type('staff');
@@ -334,12 +361,15 @@ export const VIDEOS = {
     file: 'product-demo.mp4',
     title: { kicker: 'PRODUCT DEMO', title: 'Ultimate Spec Explorer', lines: ['Read, search and review your specs'] },
     endCard: END_CARD,
+    more: MORE,
+    poster: { file: 'product-demo-poster.png', title: 'Watch the product demo' },
     play: play(PRODUCT),
   },
   start: {
     file: 'getting-started.mp4',
     title: { kicker: 'GETTING STARTED', title: 'Ultimate Spec Explorer', lines: ['Open, read and edit your first spec'] },
     endCard: END_CARD,
+    poster: { file: 'getting-started-poster.png', title: 'Watch: getting started' },
     async setup(s) {
       await s.sidebar(false);
       await s.plainEditor(null);

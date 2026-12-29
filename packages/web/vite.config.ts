@@ -29,7 +29,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    // The app, the demo with sample files at `demo/`, and one demo for each spec framework.
-    rollupOptions: { input: ['index.html', 'demo/index.html', ...DEMOS.map(({ slug }) => `demo/${slug}/index.html`)].map(file) },
+    // The app, the videos of the README, the demo with sample files at `demo/`, and one demo for each spec framework.
+    rollupOptions: { input: ['index.html', 'videos/index.html', 'demo/index.html', ...DEMOS.map(({ slug }) => `demo/${slug}/index.html`)].map(file) },
   },
 });
