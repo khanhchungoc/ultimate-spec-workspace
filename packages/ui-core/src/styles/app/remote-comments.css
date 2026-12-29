@@ -499,4 +499,129 @@
 @media (forced-colors: active) {
   .sb-remote-composer { border-top-color: CanvasText; }
   .sb-remote-comment-img-btn, .sb-remote-image-chip, .sb-remote-lightbox-img { border-color: CanvasText; }
+  .sb-doc-remote-comments { border-top-color: CanvasText; }
+}
+
+/* Bottom-of-spec ticket comments section inside #sb-doc */
+.sb-doc-remote-comments {
+  margin-top: var(--space-32);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--sb-border);
+  color: var(--sb-fg);
+  cursor: default;
+}
+
+.sb-doc-remote-comments[hidden] {
+  display: none;
+}
+
+.sb-doc-remote-comments > .sb-remote-comments,
+.sb-doc-remote-comments > .sb-remote-comments.is-disabled {
+  padding: 0;
+  border-bottom: none;
+}
+
+.sb-doc-remote-comments .sb-comment-thread {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.sb-doc-remote-comments .sb-comment-thread + .sb-comment-thread::before {
+  inset: 0 0 auto;
+}
+
+@media (hover: hover) {
+  .sb-doc-remote-comments .sb-comment-tools {
+    background:
+      linear-gradient(var(--sb-comment-tint, transparent), var(--sb-comment-tint, transparent)),
+      var(--sb-bg);
+  }
+}
+
+/* Shield bottom ticket comments from document.css .sb-doc element selectors */
+.sb-doc-remote-comments .sb-remote-panel-desc,
+.sb-doc-remote-comments .sb-side-empty {
+  margin: 0;
+}
+
+.sb-doc-remote-comments .sb-remote-platform-cli {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sb-muted);
+  font-size: var(--text-2xs);
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body p {
+  margin: 0 0 var(--space-6);
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body > :first-child {
+  margin-top: 0;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body > :last-child,
+.sb-doc-remote-comments .sb-remote-comment-body p:last-child {
+  margin-bottom: 0;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body ul,
+.sb-doc-remote-comments .sb-remote-comment-body ol {
+  margin: var(--space-4) 0;
+  padding-left: var(--space-20);
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body ul {
+  list-style-type: disc;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body ol {
+  list-style-type: decimal;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body li::marker {
+  color: inherit;
+  font-weight: var(--weight-regular);
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body blockquote {
+  margin: var(--space-6) 0;
+  padding: 0 0 0 var(--space-12);
+  border-left: none;
+  color: var(--sb-secondary);
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body code {
+  font-size: var(--text-xs);
+  padding: 1px var(--space-4);
+  border-radius: var(--radius-xs);
+  background: var(--sb-code-bg);
+  color: var(--sb-code-fg);
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  border-radius: 0;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body hr {
+  margin: var(--space-8) 0;
+}
+
+.sb-doc-remote-comments .sb-remote-ticket-link:hover {
+  text-decoration-thickness: auto;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body a:hover {
+  color: var(--sb-accent-hover);
+  text-decoration-thickness: auto;
+}
+
+.sb-doc-remote-comments .sb-remote-comment-body a:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-hair);
 }

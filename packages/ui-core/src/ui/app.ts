@@ -1878,7 +1878,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
   toolbarEl.after(findBar.el);
-  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
+  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, isDocBottomEligible: () => !specPage.hidesFile() && !session.compareSession && !session.isRawDocMode && !activeCodeView, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
   const references = createReferencesFeature(session, { adapter, rightPanelEl, isPanelOpen: () => hasRightPanelContent && isRightPanelOpen(), openReference: (path, line) => void loadFile(path, null, { line }) });
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
@@ -2590,7 +2590,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     requestAnimationFrame(() => {
-      const headings = Array.from(docEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[];
+      const headings = (Array.from(docEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[]).filter((h) => !h.closest('.sb-doc-remote-comments'));
       const match = headings.find((h) => {
         const clone = h.cloneNode(true) as HTMLElement;
         clone.querySelectorAll('.sb-collapse-btn').forEach((b) => b.remove());
@@ -9400,6 +9400,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       nextChildren.push(wrapper);
     }
     pushRemoved(removedAtEnd);
+    const bottomCommentsHost = remoteComments.docHost(!session.compareSession);
+    if (bottomCommentsHost) nextChildren.push(bottomCommentsHost);
 
     const visualLines = isMarkdownFile(session.activePath) ? findSpecVisuals(session.currentText, session.activePath).map((v) => v.line) : [];
     outlineDots.setHeadings(markVisuals(outlineHeadings, visualLines));
@@ -9539,6 +9541,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openCommentsCount = 0;
     commentsController.clearHighlights();
     references.clear();
+    remoteComments.clearDocBottom();
     rightPanelEl.innerHTML = '';
     applyRightPanelLayout();
   }
@@ -9591,6 +9594,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const detailsEl = topEl.querySelector('.sb-doc-details-wrap');
     if (showsFile && !detailsEl && !specPage.isDeferred()) topEl.appendChild(createDetailsAccordion(lastJiraFrontmatter ?? { block: null, blockIdx: -1 }));
     else if (!showsFile) detailsEl?.remove();
+    remoteComments.syncDocBottom();
     mainScrollbar.sync();
     requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); diffOverview.refresh(); mainScrollbar.sync(); });
   }
@@ -10224,7 +10228,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.activePath &&
       !isSpecialView(session.activePath) &&
       target &&
-      !target.closest('.sb-home')
+      !target.closest('.sb-home, .sb-doc-remote-comments')
     ) {
       const headingEl = target.closest('h1, h2, h3, h4, h5, h6, [data-heading-slug]') as HTMLElement | null;
       const blockEl = target.closest('[data-block-index], .sb-block[data-block-idx]') as HTMLElement | null;
@@ -10332,7 +10336,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.isRawDocMode ||
       session.compareSession ||
       target.closest(
-        '.sb-block, .sb-doc-top-accordions, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-home, .sb-floating-bar, .sb-move-menu, .sb-right-panel, button, a, input, textarea, select, summary'
+        '.sb-block, .sb-doc-top-accordions, .sb-doc-remote-comments, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-home, .sb-floating-bar, .sb-move-menu, .sb-right-panel, button, a, input, textarea, select, summary'
       ) ||
       window.getSelection()?.toString().trim()
     ) {
@@ -10366,7 +10370,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // link editor); the "Open in…" bar stays hidden. The block context menu below does the rest.
   docEl.addEventListener('contextmenu', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host')) return;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host, .sb-doc-remote-comments')) return;
     linkController.closeAll();
     const sel = window.getSelection();
     // In the section being edited, the block's menu handler places a cursor instead.
@@ -11715,7 +11719,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       Boolean(docEl.querySelector('.sb-empty-add-wrap')) &&
       docEl.classList.contains('sb-doc-markdown') &&
       docEl.contains(target) &&
-      !target.closest('.sb-block, .sb-doc-top-accordions, .sb-home');
+      !target.closest('.sb-block, .sb-doc-top-accordions, .sb-doc-remote-comments, .sb-home');
     if (
       draft &&
       !draft.el.contains(target) &&
