@@ -1884,7 +1884,7 @@ function bindSpecBrowserWebview(
           }
           const nextRel = normalizeSlashes(rel);
           const nextFsKey = normalizeFsKey(target.resolved);
-          if (customEditorFsKey && !externalFilePath && nextFsKey !== customEditorFsKey && reviewOwner !== webviewPanel) {
+          if (customEditorFsKey && !externalFilePath && nextFsKey !== customEditorFsKey && reviewOwner !== webviewPanel && msg.deferTabSwap !== true) {
             const viewColumn = getPanelViewColumn(webviewPanel) ?? vscode.ViewColumn.Active;
             const panel = vscode.window.createWebviewPanel(
               'baSpecBrowser.panel',

@@ -299,6 +299,20 @@ import { appToolbarHtml } from './appToolbarHtml.ts';
 import { settingsMenuHtml } from './settingsMenuHtml.ts';
 import type { ColumnSearchHost } from './columnSearch.ts';
 import { createFolderBrowser, type FolderBrowser } from './folderBrowser.ts';
+import {
+  buildBinaryPreviewContext,
+  collectDiagramAssetPaths,
+  createDocLoadingIndicator,
+  fetchDocOpenBatch,
+  mountStandaloneMermaidDoc,
+} from './docLoading.ts';
+import { createDeferredTabSwap } from './deferredTabSwap.ts';
+import {
+  applyTableColumnWidthsToDom,
+  measureTableLayoutBatch,
+  premeasureDocumentTables,
+  type TableMeasureResult,
+} from './tableLayoutMeasure.ts';
 import { rootLabel } from './columnModel.ts';
 import { createFolderPane, folderColumnSettings } from './folderPane.ts';
 import { createHostFileList, type AppFileBrowser } from './hostFileList.ts';
@@ -672,6 +686,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   const rootEl = container.querySelector('.sb-root') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
+  const docLoading = createDocLoadingIndicator(docEl);
+  const deferredTabSwap = createDeferredTabSwap(adapter, () => session.activePath);
   const MAX_HOT_MOUNTED_DIAGRAMS = 8;
   const diagramParkHostEl = document.createElement('div');
   diagramParkHostEl.className = 'sb-diagram-park';
@@ -1467,7 +1483,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     if (item.kind === 'dir') {
-      revealFolderPath(item.path);
+      if (!folderBrowser?.open(item.path)) revealFolderPath(item.path);
       return;
     }
     if (!isSpecBrowserFile(item.path) && adapter.openInNewTab) {
@@ -1483,7 +1499,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function handleAddressBarSelectInNewTab(item: SuggestItem) {
     if (item.kind === 'dir') {
-      revealFolderPath(item.path);
+      if (!folderBrowser?.open(item.path)) revealFolderPath(item.path);
       return;
     }
     let relPath = item.path;
@@ -1604,7 +1620,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rows: () => fileBrowser.rows,
     reload: () => fileBrowser.reload(),
     openFile: openFromList,
-    scrollToHeading: scrollToHeadingSlug,
+    scrollToHeading: (slug) => {
+      deferredTabSwap.updateHeading(session.activePath, slug);
+      scrollToHeadingSlug(slug);
+    },
+    onClose: () => queueMicrotask(() => deferredTabSwap.flush()),
     bookmark: addBookmarkFromTree,
     searchInFolder,
     say: flashStatus,
@@ -1878,7 +1898,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
   toolbarEl.after(findBar.el);
-  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
+  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, isDocBottomEligible: () => !specPage.hidesFile() && !session.compareSession && !session.isRawDocMode && !activeCodeView, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
   const references = createReferencesFeature(session, { adapter, rightPanelEl, isPanelOpen: () => hasRightPanelContent && isRightPanelOpen(), openReference: (path, line) => void loadFile(path, null, { line }) });
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
@@ -2222,6 +2242,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specSort: s.specSort ?? session.settings.specSort,
       specView: s.specView ?? session.settings.specView,
       specScope: s.specScope ?? session.settings.specScope,
+      pinnedSpecs: s.pinnedSpecs ?? session.settings.pinnedSpecs,
     };
     fileBrowser.setSpecState?.(session.settings);
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
@@ -2590,7 +2611,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     requestAnimationFrame(() => {
-      const headings = Array.from(docEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[];
+      const headings = (Array.from(docEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[]).filter((h) => !h.closest('.sb-doc-remote-comments'));
       const match = headings.find((h) => {
         const clone = h.cloneNode(true) as HTMLElement;
         clone.querySelectorAll('.sb-collapse-btn').forEach((b) => b.remove());
@@ -3288,6 +3309,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderNotices();
     collapsedHeadings.clear();
     if (!relPath || isSpecialView(relPath)) {
+      deferredTabSwap.set(null);
+      docLoading.clear();
       const isBoard = relPath === BOARD_VIEW_PATH;
       if (isBoard) {
         pendingHeadingSlug = null;
@@ -3324,10 +3347,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateNavUi();
     recordRecentFile(relPath);
     recordFileAccess(relPath, headingSlug);
+    setFilepath(relPath);
+    docLoading.start(loadSeq);
 
-    if (!options?.preloaded?.skipOpenFile) {
-      await adapter.openFile(relPath, { headingSlug, line: options?.line, boardScope: fromBoard, view: options?.view, from: fromPage });
-      if (loadSeq !== activeLoadSeq) return;
+    const dropdownOpen = Boolean(folderBrowser?.isOpen());
+    const openOpts = {
+      headingSlug,
+      line: options?.line,
+      boardScope: fromBoard,
+      view: options?.view,
+      from: fromPage,
+      ...(dropdownOpen ? { deferTabSwap: true } : {}),
+    };
+    deferredTabSwap.set(
+      dropdownOpen && !options?.preloaded?.skipOpenFile
+        ? { path: relPath, headingSlug, line: options?.line, boardScope: fromBoard, view: options?.view, from: fromPage }
+        : null
+    );
+    const notifyHostOpen = () =>
+      options?.preloaded?.skipOpenFile ? Promise.resolve() : adapter.openFile(relPath, openOpts);
+
+    if (isBinaryOrReferencePreview(relPath) || isMermaidFile(relPath)) {
+      await notifyHostOpen();
+      if (loadSeq !== activeLoadSeq) {
+        docLoading.clear(loadSeq);
+        return;
+      }
     }
 
     if (isBinaryOrReferencePreview(relPath)) {
@@ -3346,42 +3391,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
 
-      const handle = await mountCurrentBinaryPreview(docEl, {
-        relativePath: relPath,
-        readBinary: () =>
-          adapter.readBinary
-            ? adapter.readBinary(relPath)
-            : Promise.reject(new Error('Binary file reading is not supported by this adapter.')),
-        readText: () =>
-          adapter.readTextFile ? adapter.readTextFile(relPath) : adapter.readFile(relPath),
-        getAssetUrl: () =>
-          adapter.getAssetUrl ? adapter.getAssetUrl(relPath) : Promise.resolve(''),
-        getFileInfo: () =>
-          adapter.getFileInfo
-            ? adapter.getFileInfo(relPath)
-            : Promise.resolve({ name: getFileBasename(relPath), size: 0, modifiedAt: '' }),
-        onOpenExternal: () => {
-          if (adapter.openExternal) {
-            void adapter.openExternal(relPath);
-          } else {
-            void adapter.openSourceFile?.(relPath);
-          }
-        },
-        onOpenInDefaultTab: adapter.openSourceFile
-          ? () => void adapter.openSourceFile!(relPath, relPath)
-          : undefined,
-        initialReviewMode: session.reviewMode,
-        onQuoteFile: (suffix) => {
-          const isAnchor = suffix?.startsWith('page=') || suffix?.startsWith('section=') || suffix?.startsWith('slide=');
-          const ref = isAnchor ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
-          void adapter.copyToClipboard(ref, isAnchor ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
-        },
-        onTableRendered: () =>
+      const handle = await mountCurrentBinaryPreview(
+        docEl,
+        buildBinaryPreviewContext(relPath, adapter, session.reviewMode, () =>
           requestAnimationFrame(() => {
             applyStickyOffsets();
             updateStickyHeaders();
-          }),
-      }, () => loadSeq === activeLoadSeq);
+          })
+        ),
+        () => loadSeq === activeLoadSeq
+      );
+      docLoading.clear(loadSeq);
       if (!handle) return;
       session.activePreviewHandle = handle;
       if (headingSlug) handle.workbook?.revealCell(headingSlug);
@@ -3395,11 +3415,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       try {
         session.currentText = await adapter.readFile(relPath);
       } catch {
-        if (loadSeq !== activeLoadSeq) return;
+        if (loadSeq !== activeLoadSeq) {
+          docLoading.clear(loadSeq);
+          return;
+        }
         showMissingFile(relPath);
         return;
       }
-      if (loadSeq !== activeLoadSeq) return;
+      if (loadSeq !== activeLoadSeq) {
+        docLoading.clear(loadSeq);
+        return;
+      }
+      docLoading.clear(loadSeq);
       session.savedText = session.currentText;
       session.lastReviewedText = session.currentText;
       diffEntries = [];
@@ -3412,32 +3439,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
 
-      docEl.innerHTML = '';
-      const host = document.createElement('div');
-      host.className = 'sb-standalone-diagram-host';
-      docEl.appendChild(host);
-
-      const handle = mountDiagramCard(
-        host,
-        {
-          kind: 'mermaid',
-          source: 'embed',
-          title: getFileBasename(relPath),
-          path: relPath,
-        },
-        session.currentText,
-        {
-          theme: resolveEffectiveTheme(),
-          standalone: true,
-          onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onDownloadFile: adapter.saveExportedFile
-            ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
-            : undefined,
-          onCopyText: (t) => adapter.copyToClipboard(t),
-          onDirtyChange: () => updateSaveUi(),
-          onSaveMermaidDiagram: (nextMermaid) => saveStandaloneDiagram(relPath, nextMermaid),
-        }
-      );
+      const handle = mountStandaloneMermaidDoc(docEl, relPath, session.currentText, {
+        theme: resolveEffectiveTheme(),
+        standalone: true,
+        onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+        onDownloadFile: adapter.saveExportedFile
+          ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+          : undefined,
+        onCopyText: (t) => adapter.copyToClipboard(t),
+        onDirtyChange: () => updateSaveUi(),
+        onSaveMermaidDiagram: (nextMermaid) => saveStandaloneDiagram(relPath, nextMermaid),
+      });
       session.diagramHandles.push(handle);
       if (isOtherPage) fadeInContent(docEl);
       saveStatusEl.hidden = false;
@@ -3453,38 +3465,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       resetActiveFileMetadata();
     }
-    let diskText: string;
-    let reviewedCopy: string | null;
-    try {
-      [diskText, reviewedCopy] = await Promise.all([
+    const batch = await fetchDocOpenBatch({
+      openFile: notifyHostOpen,
+      readFile: () =>
         options?.preloaded?.text !== undefined ? Promise.resolve(options.preloaded.text) : adapter.readFile(relPath),
+      loadReviewedCopy: () =>
         options?.preloaded?.reviewedCopy !== undefined && isOutsideChangeHighlightsEnabled()
           ? Promise.resolve(options.preloaded.reviewedCopy)
           : isMarkdownFile(relPath) && isOutsideChangeHighlightsEnabled()
             ? loadReviewedCopy(relPath)
             : Promise.resolve(null),
-      ]);
-    } catch {
-      if (loadSeq !== activeLoadSeq) return;
+    });
+    if (loadSeq !== activeLoadSeq) {
+      docLoading.clear(loadSeq);
+      return;
+    }
+    if (batch.openError !== null) {
+      docLoading.clear(loadSeq);
+      throw batch.openError;
+    }
+    if (batch.readFailed || batch.text === undefined) {
       showMissingFile(relPath);
       return;
     }
-    if (loadSeq !== activeLoadSeq) return;
+    const diskText = batch.text;
+    const reviewedCopy = batch.reviewedCopy ?? null;
     session.currentText = diskText;
     session.savedText = session.currentText;
-    // Highlight everything changed since the user last reviewed this file (even while it was closed).
     hasReviewedCopy = reviewedCopy !== null;
     session.lastReviewedText = reviewedCopy ?? session.currentText;
-    // Unsaved edits from before the tab was unloaded come back as the buffer; if the file changed
-    // meanwhile, that is handled like an outside change that arrived while the buffer was dirty.
     const dirtyRestore = decideDirtyRestore(options?.restore ?? null, relPath, diskText, options?.restoreMovedFile);
     if (dirtyRestore.kind === 'reapply') {
       session.currentText = dirtyRestore.text;
       session.isDirty = true;
-      if (
-        dirtyRestore.reviewInSync === true ||
-        (dirtyRestore.reviewInSync === undefined && (reviewedCopy === null || reviewedCopy === diskText))
-      ) {
+      if (dirtyRestore.reviewInSync === true || (dirtyRestore.reviewInSync === undefined && (reviewedCopy === null || reviewedCopy === diskText))) {
         session.lastReviewedText = dirtyRestore.text;
       } else if (dirtyRestore.reviewedText !== undefined) {
         session.lastReviewedText = dirtyRestore.reviewedText;
@@ -3493,11 +3507,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.currentText = dirtyRestore.text;
       session.savedText = dirtyRestore.baseText;
       session.isDirty = true;
-      if (dirtyRestore.reviewInSync === true) {
-        session.lastReviewedText = dirtyRestore.text;
-      } else if (dirtyRestore.reviewedText !== undefined) {
-        session.lastReviewedText = dirtyRestore.reviewedText;
-      }
+      if (dirtyRestore.reviewInSync === true) session.lastReviewedText = dirtyRestore.text;
+      else if (dirtyRestore.reviewedText !== undefined) session.lastReviewedText = dirtyRestore.reviewedText;
       pendingExternal = dirtyRestore.diskText;
       renderNotices();
     }
@@ -3507,6 +3518,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isMarkdownFile(relPath)) reviewedCopyPath = relPath;
 
     if (isPlainTextFile(relPath)) {
+      docLoading.clear(loadSeq);
       htmlDiagrams = {};
       releaseCurrentDiagramsForNavigation();
       lastRenderedPath = '';
@@ -3524,6 +3536,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (!isMarkdownFile(relPath)) {
+      docLoading.clear(loadSeq);
       setReadOnlyBinaryToolbar(true);
       htmlDiagrams = {};
       lastRenderedPath = '';
@@ -3539,22 +3552,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const blocks = getParsedBlocks(session.currentText);
     headingCache.set(relPath, headingsFromBlocks(relPath, blocks));
-    const diagramPaths = blocks
-      .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
-      .map((b) => b.diagramPath as string);
-    const embedDiagramPaths = Array.from(
-      new Set(
-        blocks
-          .filter(
-            (b) =>
-              b.type === 'diagram' &&
-              b.diagram?.source === 'embed' &&
-              b.diagram.kind !== 'mermaid' &&
-              Boolean(b.diagramPath)
-          )
-          .map((b) => b.diagramPath as string)
-      )
-    );
+    const { diagramPaths, embedDiagramPaths } = collectDiagramAssetPaths(blocks);
     htmlDiagrams = diagramPark.peekHtmlDiagrams(relPath) ?? {};
     if (diagramPaths.length > 0) {
       void adapter
@@ -3652,6 +3650,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function showMissingFile(relPath: string) {
+    docLoading.clear();
     setReadOnlyBinaryToolbar(true);
     session.currentText = '';
     session.savedText = '';
@@ -4902,89 +4901,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let closeActiveTableViewMenu: (() => void) | null = null;
 
-  /**
-   * Lays the table out once off-screen with no wrapping, inside `host` so it
-   * picks up the same fonts, to read each column's one-line width and the
-   * width a table has there.
-   */
-  function sampleTableRowsForMeasurement(headers: string[], rows: string[][]): string[][] {
-    if (rows.length <= 60) return rows;
-    const picked = new Set<number>();
-    const headCount = Math.min(20, rows.length);
-    for (let i = 0; i < headCount; i++) picked.add(i);
-    for (let c = 0; c < headers.length; c++) {
-      // Track top 3 longest cell strings per column so natural column width stays accurate.
-      const top: Array<{ idx: number; len: number }> = [];
-      for (let r = 0; r < rows.length; r++) {
-        const len = (rows[r]?.[c] ?? '').length;
-        if (top.length < 3 || len > top[top.length - 1].len) {
-          top.push({ idx: r, len });
-          top.sort((a, b) => b.len - a.len);
-          if (top.length > 3) top.pop();
-        }
-      }
-      for (const item of top) picked.add(item.idx);
-    }
-    return [...picked].sort((a, b) => a - b).map((idx) => rows[idx]);
-  }
-
-  function measureTableLayout(block: SpecBlock, host: HTMLElement): { natural: number[]; available: number } | null {
-    if (!block.table || !host.isConnected || host.clientWidth <= 0) return null;
-    const sampledRows = sampleTableRowsForMeasurement(block.table.headers, block.table.rows);
-    const probe = document.createElement('div');
-    probe.className = 'sb-block';
-    probe.setAttribute('data-block-type', 'table');
-    probe.setAttribute('aria-hidden', 'true');
-    probe.style.cssText = 'height:0;margin:0;overflow:hidden;visibility:hidden;contain:layout paint;';
-    probe.innerHTML = renderBlockHtml({
-      ...block,
-      table: { ...block.table, rows: sampledRows, colWidths: undefined },
-    });
-    const wrapEl = probe.querySelector('.spec-table-wrap') as HTMLElement | null;
-    const tableEl = wrapEl?.querySelector('table') as HTMLTableElement | null;
-    if (!wrapEl || !tableEl) return null;
-    // Span 100% of probe's content box (wrapEl defaults to fit-content) so we read the exact inner width.
-    wrapEl.style.width = '100%';
-    tableEl.style.width = 'max-content';
-    tableEl.querySelectorAll('th, td').forEach((cell) => {
-      (cell as HTMLElement).style.whiteSpace = 'nowrap';
-    });
-    host.appendChild(probe);
-    if (host === docEl) tablesSizedForWidth = getHostInnerWidth(docEl);
-    try {
-      const wrapStyle = typeof getComputedStyle === 'function' ? getComputedStyle(wrapEl) : null;
-      const wrapBorderX = wrapStyle
-        ? (parseFloat(wrapStyle.borderLeftWidth) || 0) + (parseFloat(wrapStyle.borderRightWidth) || 0)
-        : 2;
-      const wrapPadX = wrapStyle
-        ? (parseFloat(wrapStyle.paddingLeft) || 0) + (parseFloat(wrapStyle.paddingRight) || 0)
-        : 0;
-      const wrapRectW = wrapEl.getBoundingClientRect().width;
-      let available: number;
-      if (wrapRectW > 0) {
-        available = Math.floor(wrapRectW - wrapBorderX - wrapPadX);
-      } else {
-        const probeStyle = typeof getComputedStyle === 'function' ? getComputedStyle(probe) : null;
-        const probePadX = probeStyle
-          ? (parseFloat(probeStyle.paddingLeft) || 0) + (parseFloat(probeStyle.paddingRight) || 0)
-          : 0;
-        available = Math.floor(probe.clientWidth - probePadX - (wrapBorderX || 2) - wrapPadX);
-      }
-      if (available <= 0) return null;
-      const natural = Array.from(tableEl.querySelectorAll('thead th')).map(
-        (th) => Math.ceil(th.getBoundingClientRect().width) + 2
-      );
-      return { natural, available };
-    } finally {
-      probe.remove();
-    }
-  }
-
   /** Auto column widths for a diffed table (reserving room for the trailing row-actions column). */
   function resolveDiffTableWidths(
     entry: BlockDiffEntry,
     blocks?: SpecBlock[],
-    blockIdx?: number
+    blockIdx?: number,
+    premeasured?: TableMeasureResult | null
   ): number[] | undefined {
     const td = entry.tableDiff;
     if (!td) return undefined;
@@ -4994,7 +4916,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const available = Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64));
     // Reuse explicit/auto widths from the live table block when column count matches.
     if (blocks && blockIdx !== undefined && blocks[blockIdx]?.table?.headers.length === colCount) {
-      const widths = resolveTableDisplayWidths(blocks, blockIdx, available);
+      const widths = resolveTableDisplayWidths(blocks, blockIdx, available, docEl, premeasured);
       if (widths.length === colCount) return widths;
     }
     const rows = td.rows.map((r) =>
@@ -5017,31 +4939,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
     if (wrappers.length === 0) return;
     const blocks = getParsedBlocks(session.currentText);
+    const entries: Array<{
+      idx: number;
+      block: SpecBlock;
+      tableEl: HTMLTableElement;
+      isDiffTable: boolean;
+      explicit?: number[];
+    }> = [];
     wrappers.forEach((wrapper) => {
       const idx = Number(wrapper.dataset.blockIdx);
       const block = blocks[idx];
       const tableEl = wrapper.querySelector('.spec-table-wrap > table') as HTMLTableElement | null;
       if (!block?.table || !tableEl || String(block.startLine) !== wrapper.dataset.startLine) return;
       const isDiffTable = Boolean(wrapper.querySelector('.sb-diff-table-wrap'));
-      const widths = resolveTableDisplayWidths(
-        blocks,
-        idx,
-        isDiffTable ? Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64)) : undefined,
-        wrapper.parentElement ?? docEl
-      );
-      const cols = tableEl.querySelectorAll('colgroup > col');
-      const ths = tableEl.querySelectorAll('thead th');
-      const expectedCols = isDiffTable ? widths.length + 1 : widths.length;
-      if (expectedCols !== ths.length || cols.length !== ths.length) return;
-      widths.forEach((w, i) => {
-        for (const el of [cols[i], ths[i]] as HTMLElement[]) {
-          el.style.width = `${w}px`;
-          el.style.minWidth = `${w}px`;
-        }
-      });
-      const total = widths.reduce((a, b) => a + b, 0) + (isDiffTable ? 64 : 0);
-      tableEl.style.width = `${total}px`;
+      const explicit = pickTableWidths(getPersonalTableWidths(blocks, idx), block.table.colWidths);
+      entries.push({ idx, block, tableEl, isDiffTable, explicit });
     });
+    const autoEntries = entries.filter((e) => !e.explicit?.length);
+    const measuredList = measureTableLayoutBatch(
+      autoEntries.map((e) => ({ block: e.block })),
+      docEl
+    );
+    const measuredByIdx = new Map<number, TableMeasureResult | null>();
+    autoEntries.forEach((e, pos) => measuredByIdx.set(e.idx, measuredList[pos] ?? null));
+    for (const entry of entries) {
+      const widths = entry.explicit?.length
+        ? entry.explicit
+        : computeAutoWidthsFor(
+            entry.block,
+            docEl,
+            entry.isDiffTable ? Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64)) : undefined,
+            measuredByIdx.get(entry.idx) ?? null
+          );
+      applyTableColumnWidthsToDom(entry.tableEl, widths, entry.isDiffTable ? 64 : 0);
+    }
     // Frozen columns sit at offsets measured from the old widths.
     applyStickyOffsets();
     scheduleStickyUpdate();
@@ -5092,19 +5023,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blocks: SpecBlock[],
     blockIdx: number,
     containerWidth?: number,
-    host: HTMLElement = docEl
+    host: HTMLElement = docEl,
+    premeasured?: TableMeasureResult | null
   ): number[] {
     const block = blocks[blockIdx];
     const explicit = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
     if (explicit?.length) return explicit;
     if (!block.table) return [];
-    return computeAutoWidthsFor(block, host, containerWidth);
+    return computeAutoWidthsFor(block, host, containerWidth, premeasured);
   }
 
   /** Auto column widths for a table block, measured inside `host` so fonts match. */
-  function computeAutoWidthsFor(block: SpecBlock, host: HTMLElement, containerWidth?: number): number[] {
+  function computeAutoWidthsFor(
+    block: SpecBlock,
+    host: HTMLElement,
+    containerWidth?: number,
+    premeasured?: TableMeasureResult | null
+  ): number[] {
     if (!block.table) return [];
-    const measured = measureTableLayout(block, host);
+    const measured = premeasured !== undefined ? premeasured : measureTableLayoutBatch([{ block }], host)[0];
+    if (host === docEl) tablesSizedForWidth = getHostInnerWidth(docEl);
     const available =
       containerWidth ??
       (measured && measured.available > 0
@@ -5119,11 +5057,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function sizePreviewTables(bodyEl: HTMLElement, markdown: string) {
     const blocks = parseSpecBlocks(markdown).filter((b) => b.type === 'table' && b.table);
     const tables = Array.from(bodyEl.querySelectorAll<HTMLTableElement>('.spec-table-wrap > table'));
+    const autoIndices: number[] = [];
+    tables.forEach((_, i) => {
+      const b = blocks[i];
+      if (b?.table && !b.table.colWidths?.length) autoIndices.push(i);
+    });
+    const measuredList = measureTableLayoutBatch(
+      autoIndices.map((i) => ({ block: blocks[i] })),
+      bodyEl
+    );
+    const measuredByIdx = new Map<number, TableMeasureResult | null>();
+    autoIndices.forEach((idx, pos) => measuredByIdx.set(idx, measuredList[pos] ?? null));
     tables.forEach((tableEl, i) => {
       const block = blocks[i];
       if (!block?.table) return;
       const explicit = block.table.colWidths;
-      const widths = explicit?.length ? explicit : computeAutoWidthsFor(block, bodyEl);
+      const widths = explicit?.length ? explicit : computeAutoWidthsFor(block, bodyEl, undefined, measuredByIdx.get(i) ?? null);
       const ths = tableEl.querySelectorAll<HTMLElement>('thead th');
       if (widths.length !== ths.length) return;
       widths.forEach((w, c) => {
@@ -5449,30 +5398,42 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     block: SpecBlock,
     blocks: SpecBlock[],
     blockIdx: number,
-    opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
+    opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement; premeasured?: TableMeasureResult | null } = {}
   ) {
     if (!block.table) return;
-    void tableEditorModule.load();
     if (!opts.isSpotlight) {
       hasDocTablesToFit = true;
       tablesSizedForWidth = getHostInnerWidth(docEl);
     }
-    const pageWidths = resolveTableDisplayWidths(
-      blocks,
-      blockIdx,
-      opts.containerWidth,
-      wrapper.parentElement ?? docEl
-    );
+    const explicit = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table.colWidths);
+    const measured = explicit?.length
+      ? null
+      : opts.premeasured !== undefined
+        ? opts.premeasured
+        : measureTableLayoutBatch([{ block, reuseWrap: true }], wrapper.parentElement ?? docEl)[0];
+    const pageWidths = explicit?.length
+      ? explicit
+      : computeAutoWidthsFor(block, wrapper.parentElement ?? docEl, opts.containerWidth, measured);
     // Spotlight uses the whole window: the page's (narrower) widths are stretched in proportion to fill it.
     const displayWidths =
       opts.isSpotlight && opts.containerWidth && pageWidths.length > 0
         ? computeFitToWidthColumnWidths(pageWidths, opts.containerWidth)
         : pageWidths;
-    const renderBlock =
-      displayWidths.length > 0
-        ? { ...block, table: { ...block.table, colWidths: displayWidths } }
-        : block;
-    wrapper.innerHTML = renderBlockHtml(renderBlock);
+    if (measured?.reusedWrapEl) {
+      if (typeof wrapper.replaceChildren === 'function') wrapper.replaceChildren(measured.reusedWrapEl);
+      else {
+        wrapper.innerHTML = '';
+        wrapper.appendChild(measured.reusedWrapEl);
+      }
+      const tableEl = measured.reusedWrapEl.querySelector('table') as HTMLTableElement | null;
+      if (tableEl && displayWidths.length > 0) applyTableColumnWidthsToDom(tableEl, displayWidths);
+    } else {
+      const renderBlock =
+        displayWidths.length > 0
+          ? { ...block, table: { ...block.table, colWidths: displayWidths } }
+          : block;
+      wrapper.innerHTML = renderBlockHtml(renderBlock);
+    }
 
     if (!opts.isSpotlight) {
       const spotlightBtn = document.createElement('button');
@@ -8305,6 +8266,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   function renderDocument() {
+    docLoading.clear();
     if (!suppressRender) specPage.clear();
     try {
       renderDocumentCore();
@@ -8664,6 +8626,34 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
+    const reuseCounts = sameFile
+      ? new Map(Array.from(reusableBlockPool, ([k, v]) => [k, v.length]))
+      : null;
+    const premeasuredTables = premeasureDocumentTables(blocks, docEl, (block, idx) => {
+      const activeDiff = diffByNewId.get(block.id);
+      if (activeDiff && !activeDiff.isDiagram) {
+        const td = activeDiff.tableDiff;
+        const cols = td ? (td.columns ? td.columns.map((c) => c.header) : td.headers).length : 0;
+        return {
+          needed: cols > 0 && block.table!.headers.length === cols && !hasExplicitTableWidths(blocks, idx),
+          reuseWrap: false,
+        };
+      }
+      if (reuseCounts && !activeDiff && session.editingBlockId !== block.id) {
+        const rk = computeBlockRenderKey({
+          id: block.id, type: block.type, raw: block.raw, startLine: block.startLine, endLine: block.endLine,
+          isCollapsed: collapsedHeadings.has(block.id), hasDiff: false, isEditing: false,
+          extraKey: tableRenderExtraKey(blocks, idx),
+        });
+        const left = reuseCounts.get(rk) ?? 0;
+        if (left > 0) {
+          reuseCounts.set(rk, left - 1);
+          return { needed: false, reuseWrap: false };
+        }
+      }
+      return { needed: !hasExplicitTableWidths(blocks, idx), reuseWrap: true };
+    });
+
     hasDocTablesToFit = false;
     let prevVisibleEndLine = 0;
     let diagramMountOrdinal = 0;
@@ -8797,7 +8787,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           activeDiff,
           renderInlineMarkdown,
           compareDiffUiMode(),
-          resolveDiffTableWidths(activeDiff, blocks, i)
+          resolveDiffTableWidths(activeDiff, blocks, i, premeasuredTables.get(i))
         );
         wireDiffActions(wrapper, activeDiff);
 
@@ -8965,7 +8955,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       } else {
         if (block.type === 'table') {
-          mountInteractiveTable(wrapper, block, blocks, i);
+          mountInteractiveTable(wrapper, block, blocks, i, { premeasured: premeasuredTables.get(i) });
         } else if (block.type === 'code' && isGherkinBlock(block.value ?? '', block.lang)) {
           const parsedGh = parseGherkinToTable(block.value ?? '');
           const isTableMode = gherkinTableBlocks.has(block.id) && parsedGh.scenarios.length > 0;
@@ -9400,6 +9390,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       nextChildren.push(wrapper);
     }
     pushRemoved(removedAtEnd);
+    const bottomCommentsHost = remoteComments.docHost(!session.compareSession);
+    if (bottomCommentsHost) nextChildren.push(bottomCommentsHost);
 
     const visualLines = isMarkdownFile(session.activePath) ? findSpecVisuals(session.currentText, session.activePath).map((v) => v.line) : [];
     outlineDots.setHeadings(markVisuals(outlineHeadings, visualLines));
@@ -9539,6 +9531,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openCommentsCount = 0;
     commentsController.clearHighlights();
     references.clear();
+    remoteComments.clearDocBottom();
     rightPanelEl.innerHTML = '';
     applyRightPanelLayout();
   }
@@ -9591,6 +9584,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const detailsEl = topEl.querySelector('.sb-doc-details-wrap');
     if (showsFile && !detailsEl && !specPage.isDeferred()) topEl.appendChild(createDetailsAccordion(lastJiraFrontmatter ?? { block: null, blockIdx: -1 }));
     else if (!showsFile) detailsEl?.remove();
+    remoteComments.syncDocBottom();
     mainScrollbar.sync();
     requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); diffOverview.refresh(); mainScrollbar.sync(); });
   }
@@ -10224,7 +10218,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.activePath &&
       !isSpecialView(session.activePath) &&
       target &&
-      !target.closest('.sb-home')
+      !target.closest('.sb-home, .sb-doc-remote-comments')
     ) {
       const headingEl = target.closest('h1, h2, h3, h4, h5, h6, [data-heading-slug]') as HTMLElement | null;
       const blockEl = target.closest('[data-block-index], .sb-block[data-block-idx]') as HTMLElement | null;
@@ -10332,7 +10326,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       session.isRawDocMode ||
       session.compareSession ||
       target.closest(
-        '.sb-block, .sb-doc-top-accordions, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-home, .sb-floating-bar, .sb-move-menu, .sb-right-panel, button, a, input, textarea, select, summary'
+        '.sb-block, .sb-doc-top-accordions, .sb-doc-remote-comments, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-home, .sb-floating-bar, .sb-move-menu, .sb-right-panel, button, a, input, textarea, select, summary'
       ) ||
       window.getSelection()?.toString().trim()
     ) {
@@ -10366,7 +10360,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // link editor); the "Open in…" bar stays hidden. The block context menu below does the rest.
   docEl.addEventListener('contextmenu', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host')) return;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host, .sb-doc-remote-comments')) return;
     linkController.closeAll();
     const sel = window.getSelection();
     // In the section being edited, the block's menu handler places a cursor instead.
@@ -11715,7 +11709,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       Boolean(docEl.querySelector('.sb-empty-add-wrap')) &&
       docEl.classList.contains('sb-doc-markdown') &&
       docEl.contains(target) &&
-      !target.closest('.sb-block, .sb-doc-top-accordions, .sb-home');
+      !target.closest('.sb-block, .sb-doc-top-accordions, .sb-doc-remote-comments, .sb-home');
     if (
       draft &&
       !draft.el.contains(target) &&
@@ -12606,6 +12600,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specSort: next.specSort ?? session.settings.specSort,
       specView: next.specView ?? session.settings.specView,
       specScope: next.specScope ?? session.settings.specScope,
+      pinnedSpecs: next.pinnedSpecs ?? session.settings.pinnedSpecs,
     };
     fileBrowser.setSpecState?.(session.settings);
     if (session.activePath === BOARD_VIEW_PATH) board.render();

@@ -37,7 +37,7 @@ Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs*
 - Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed.
 - Chọn thẻ **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ.
 - Nhấn vào một thẻ để đọc story ngay phía trên bảng. Nhấn **Open** để mở toàn trang.
-- Ghim một epic bằng nút **pin** để giữ nó ở đầu. Cả nhóm thấy mục ghim, vì nó được lưu trong `.spec-explorer.yaml`.
+- Ghim một epic bằng nút **pin** để giữ nó ở đầu. Mục ghim là của riêng bạn, cả nhóm không thấy.
 - Tìm theo tên, hoặc sắp xếp theo **Last updated**.
 - Trong menu **…**, chọn **Columns…** để chọn cột cho từng trạng thái. Lựa chọn này chỉ dành cho bạn.
 
@@ -110,7 +110,7 @@ Các loại khác mở bằng trình xem thông thường của trình soạn th
 
 ![Thẻ Comments cạnh đặc tả, với bình luận của ticket từ Jira và từ Azure DevOps](docs/media/readme/feature-tickets.png)
 
-Thẻ **Comments** hiển thị bình luận của ticket gắn với đặc tả. Lần đầu, chọn Jira hoặc Azure DevOps ngay tại đó. Tính năng này chỉ có trong tiện ích của trình soạn thảo, không có trên trình duyệt.
+Bình luận của ticket gắn với đặc tả hiển thị ở cuối đặc tả và trong thẻ **Comments**. Lần đầu, chọn Jira hoặc Azure DevOps ngay tại đó. Tính năng này chỉ có trong tiện ích của trình soạn thảo, không có trên trình duyệt.
 
 - **Azure DevOps** cần Azure CLI (`az`) kèm phần mở rộng `azure-devops`. Đăng nhập bằng `az login`.
 - **Jira** cần Atlassian TWG CLI (`twg`). Đăng nhập bằng `twg login`.

@@ -39,7 +39,7 @@ If your folder holds epics, features or user stories, the **Specs** section show
 - Click an epic to see its stories in three columns: Open, In progress and Closed.
 - Choose the **List** tab to see the same stories as rows, with status, priority and progress.
 - Click a card to read the story over the board. Press **Open** for the full page.
-- Pin an epic with its **pin** button to keep it at the top. Your team sees the pin, because it is saved in `.spec-explorer.yaml`.
+- Pin an epic with its **pin** button to keep it at the top. Your pins are personal: your team does not see them.
 - Search by name, or sort by **Last updated**.
 - In the **…** menu, choose **Columns…** to set the column for each status. This choice is yours alone.
 
@@ -112,7 +112,7 @@ Anything else opens in your editor's usual viewer.
 
 ![The Comments tab beside a spec, with ticket comments from Jira and from Azure DevOps](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/feature-tickets.png)
 
-The **Comments** tab shows the comments of the ticket that belongs to your spec. The first time, choose Jira or Azure DevOps there. This works in the editor extension only, not in the browser.
+The comments of the ticket that belongs to your spec show at the bottom of the spec and in the **Comments** tab. The first time, choose Jira or Azure DevOps there. This works in the editor extension only, not in the browser.
 
 - **Azure DevOps** needs the Azure CLI (`az`) with its `azure-devops` add-on. Sign in with `az login`.
 - **Jira** needs the Atlassian TWG CLI (`twg`). Sign in with `twg login`.

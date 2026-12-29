@@ -23,6 +23,7 @@ export const WORKSPACE_BOOKMARK_KEYS = [
   'specSort',
   'specView',
   'specScope',
+  'pinnedSpecs',
   'remoteComments',
 ] as const;
 

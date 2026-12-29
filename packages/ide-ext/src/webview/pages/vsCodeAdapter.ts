@@ -223,7 +223,14 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
     saveFile: (relativePath, content) => call('saveFile', { relativePath, content }),
     // `opts.line` is not sent: when the file opens in another tab, that page can start at a heading only.
     openFile: (relativePath, opts) =>
-      call('openFile', { relativePath, headingSlug: opts?.headingSlug, boardScope: opts?.boardScope, view: opts?.view, from: opts?.from }),
+      call('openFile', {
+        relativePath,
+        headingSlug: opts?.headingSlug,
+        boardScope: opts?.boardScope,
+        view: opts?.view,
+        from: opts?.from,
+        ...(opts?.deferTabSwap ? { deferTabSwap: true } : {}),
+      }),
     openInNewTab: (relativePath, headingSlug, docRelativePath, view) =>
       call('openInNewTab', { relativePath, headingSlug, docRelativePath, view }),
     consumeInitialHeading: (relativePath) => call('consumeInitialHeading', { relativePath }),
