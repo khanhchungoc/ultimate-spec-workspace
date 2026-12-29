@@ -22,7 +22,10 @@ const URL = 'http://localhost:4179/?project=bmad';
 const CSS = `.ide-shell,.ide-body,.ide-editor{overflow:clip!important}.sb-root.sb-review-mode::after{display:none!important}
 .ide-body{grid-template-columns:44px 250px minmax(0,1fr) 345px!important}
 .clip-no-sidebar .ide-sidebar{display:none!important}.clip-no-sidebar .ide-body{grid-template-columns:44px minmax(0,1fr) 345px!important}
-.clip-no-sidebar #spec-editor-host .sb-link-modal-backdrop{left:44px!important}`;
+.clip-no-sidebar #spec-editor-host .sb-link-modal-backdrop{left:44px!important}
+/* The app keeps the place of a page that it redraws, but only where the window scrolls, as in VS Code and
+   in the browser. Here an inner box scrolls, and the browser's own anchoring would move the page. */
+#spec-editor-host,#spec-editor-host *{overflow-anchor:none!important}`;
 
 async function recordVideo(browser, name) {
   const video = VIDEOS[name];
@@ -52,6 +55,7 @@ async function recordVideo(browser, name) {
     await ctx.close();
   }
   const offset = await compose(browser, { ...stage, title: video.title, endCard: video.endCard }, path.join(OUT, video.file));
+  for (const [i, c] of stage.captions.entries()) console.log(`  caption ${c.step}: ${((stage.captions[i + 1]?.t ?? stage.end) - c.t).toFixed(1)}s  ${c.text}`);
   for (const scene of stage.scenes) console.log(`  ${(scene.t - stage.frames[0].t + offset).toFixed(1).padStart(6)}s  ${scene.name}`);
   fs.rmSync(stage.dir, { recursive: true, force: true });
 }

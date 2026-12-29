@@ -9,6 +9,7 @@ export const FPS = 30;
 const TITLE_SEC = 2.8;
 const END_SEC = 3;
 const FADE_SEC = 0.35;
+const CLICK_SEC = 0.5;
 const ORIGIN = 'http://frames.local/';
 
 const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
@@ -77,7 +78,32 @@ function setup() {
     g.globalAlpha = 1;
   }
 
-  window.draw = async ({ src, rect, caption, captionAlpha, over, overAlpha }) => {
+  /** A dot at the press and a ring that grows to 56 px, the same size at every zoom. */
+  function clickMark({ x, y, p }) {
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, 1920, 972);
+    g.clip();
+    const circle = (radius) => {
+      g.beginPath();
+      g.arc(x, y, radius, 0, Math.PI * 2);
+    };
+    g.globalAlpha = 0.65 * (1 - p * p);
+    g.fillStyle = '#f97316';
+    circle(15);
+    g.fill();
+    g.globalAlpha = 1 - p * p * p;
+    const radius = 16 + 14 * (1 - (1 - p) * (1 - p));
+    for (const [color, width] of [['#fff', 8], ['#ea580c', 5]]) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      circle(radius);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  window.draw = async ({ src, rect, marks, caption, captionAlpha, over, overAlpha }) => {
     if (src) {
       if (loaded.src !== src) {
         loaded.bitmap?.close();
@@ -86,6 +112,7 @@ function setup() {
       const { bitmap } = loaded;
       const [x, y, w, h] = rect;
       g.drawImage(bitmap, x * bitmap.width, y * bitmap.height, w * bitmap.width, h * bitmap.height, 0, 0, 1920, 972);
+      marks.forEach(clickMark);
       strip(caption, captionAlpha);
     }
     if (over) card(over, overAlpha);
@@ -95,10 +122,12 @@ function setup() {
 
 /**
  * `take`: frames [{ file, t }], end, camera [{ t, dur, rect }], captions [{ t, step, text }],
+ * clicks [{ t, x, y }] (in fractions of the page),
  * title and endCard { kicker, title, lines }. All times are the clock of the recording.
  */
 export async function compose(browser, take, outFile) {
-  const { frames, end, camera, captions, title, endCard } = take;
+  const { frames, end, camera, captions, clicks, title, endCard } = take;
+  const seen = [];
   const page = await browser.newPage();
   await page.route(`${ORIGIN}**`, (route) => {
     const name = route.request().url().slice(ORIGIN.length);
@@ -121,9 +150,15 @@ export async function compose(browser, take, outFile) {
     let job;
     if (t < frames[0].t) job = { over: title, overAlpha: 1 };
     else {
+      const rect = cameraAt(camera, t).map((v) => Math.round(v * 1e5) / 1e5);
+      const marks = clicks
+        .filter((c) => t >= c.t && t < c.t + CLICK_SEC)
+        .map((c) => ({ x: ((c.x - rect[0]) / rect[2]) * 1920, y: ((c.y - rect[1]) / rect[3]) * 972, p: (t - c.t) / CLICK_SEC }));
+      for (const c of clicks) if (t >= c.t && !seen[clicks.indexOf(c)]) seen[clicks.indexOf(c)] = { n, ...marks.at(-1) };
       job = {
         src: `${ORIGIN}${index}`,
-        rect: cameraAt(camera, t).map((v) => Math.round(v * 1e5) / 1e5),
+        rect,
+        marks,
         caption,
         captionAlpha: caption ? Math.min(1, Math.round(((t - caption.t) / 0.25) * 20) / 20) : 0,
       };
@@ -138,6 +173,8 @@ export async function compose(browser, take, outFile) {
   const [code] = await closed;
   await page.close();
   if (code !== 0) throw new Error(`ffmpeg failed with code ${code}`);
+  // Lets a check cut the frames around each click out of the video.
+  if (process.env.DEMO_VIDEO_CHECK) fs.writeFileSync(`${outFile}.clicks.json`, JSON.stringify(seen));
   const seconds = total / FPS;
   console.log(`${outFile}  ${seconds.toFixed(1)}s  ${(fs.statSync(outFile).size / 1048576).toFixed(2)} MB`);
   return TITLE_SEC;

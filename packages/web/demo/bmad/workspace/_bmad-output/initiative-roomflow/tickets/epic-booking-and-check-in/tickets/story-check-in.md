@@ -43,14 +43,73 @@ Scenario Outline: Check-in window
 ## Check-in Flow
 
 ```mermaid
-flowchart TD
-  A[Open booking page] --> B{Starts within 10 minutes?}
-  B -- No --> C[Button is hidden]
-  B -- Yes --> D[Show Check in button]
-  D --> E{Checked in before 10:10?}
-  E -- Yes --> F[Status: Checked in]
-  E -- No --> G[Room is released]
-  G --> H[Send email to the employee]
+%%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"nodeSpacing": 12, "rankSpacing": 30, "wrappingWidth": 300, "padding": 10}}}%%
+swimlane-beta LR
+  subgraph Employee
+    A([Open booking])
+    F[Select Check in]
+  end
+  subgraph Page["Booking page"]
+    B{Within<br/>10 min?}
+    C[Hide button]
+    E[Show button]
+    K[Checked in]
+  end
+  subgraph Service["Booking service"]
+    G{Still<br/>valid?}
+    H{On time?}
+    I[Save check-in]
+    L{10:10<br/>passed?}
+    M[Release room]
+  end
+  subgraph Mail["Email sender"]
+    N[No-show email]
+  end
+  A --> B
+  B -- No --> C
+  B -- Yes --> E
+  E --> F
+  F --> G
+  G -- No --> C
+  G -- Yes --> H
+  H -- Yes --> I
+  I --> K
+  H -- No --> L
+  L -- Yes --> M
+  M --> N
+```
+
+## Data Model
+
+```mermaid
+erDiagram
+  EMPLOYEE ||--o{ BOOKING : has
+  ROOM ||--o{ BOOKING : "is booked by"
+  BOOKING ||--o| CHECK_IN : "is confirmed by"
+  BOOKING ||--o{ NOTIFICATION : sends
+  EMPLOYEE {
+    int id PK
+    string name
+  }
+  ROOM {
+    int id PK
+    string name
+    int size
+  }
+  BOOKING {
+    int id PK
+    int room_id FK
+    int employee_id FK
+    string status
+  }
+  CHECK_IN {
+    int booking_id FK
+    datetime at
+  }
+  NOTIFICATION {
+    int booking_id FK
+    string kind
+  }
 ```
 
 ## Check-in Screen

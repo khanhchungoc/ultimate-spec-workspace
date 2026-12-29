@@ -5,9 +5,10 @@ import path from 'node:path';
 import { Stage } from './stage.mjs';
 
 export const VIEW = { width: 1440, height: 729 };
-const LEAD_MS = 1200;
-const STILL_MS = 2000;
-const ZOOM_SEC = 1;
+const LEAD_MS = 700;
+const STILL_MS = 1200;
+export const READ_MS = 1800;
+const ZOOM_SEC = 0.7;
 const MAX_ZOOM = 1.8;
 
 const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
@@ -18,6 +19,7 @@ export class VideoStage extends Stage {
     super(page, name, workDir);
     this.camera = [];
     this.captions = [];
+    this.clicks = [];
     this.scenes = [];
     this.step = 0;
   }
@@ -48,10 +50,10 @@ export class VideoStage extends Stage {
       }
     });
   }
-  async move(x, y, steps) {
+  async move(x, y, steps, duration) {
     await this.raise();
     const [sx, sy] = [this.x, this.y];
-    const ms = steps === 1 ? 0 : Math.min(900, 600 + Math.hypot(x - sx, y - sy) / 4);
+    const ms = steps === 1 ? 0 : (duration ?? Math.min(550, 350 + Math.hypot(x - sx, y - sy) / 4));
     const from = Date.now();
     for (let p = 0; p < 1; ) {
       p = ms ? Math.min(1, (Date.now() - from) / ms) : 1;
@@ -61,6 +63,33 @@ export class VideoStage extends Stage {
       if (p < 1) await this.page.waitForTimeout(16);
     }
     [this.x, this.y] = [x, y];
+  }
+  /** Notes a press for the click mark that compose.mjs draws, and pushes the drawn cursor down. */
+  async pressed() {
+    this.clicks.push({ t: now(), x: this.x / VIEW.width, y: this.y / VIEW.height });
+    await this.page.evaluate(() => {
+      const svg = document.querySelector('#clip-cursor svg');
+      svg.style.transformOrigin = '4px 3px';
+      svg.animate([{ transform: 'scale(1)' }, { transform: 'scale(.72)', offset: 0.35 }, { transform: 'scale(1)' }], 320);
+    });
+  }
+  async click(target, after = 450) {
+    const { x, y } = await this.spot(target);
+    await this.move(x, y);
+    await this.pressed();
+    await this.page.mouse.click(x, y);
+    await this.wait(after);
+  }
+  /** Drags with the button down, from one point of the window to another. */
+  async dragFrom(from, to, duration) {
+    await this.move(from.x, from.y);
+    await this.pressed();
+    await this.page.mouse.down();
+    await this.move(to.x, to.y, undefined, duration);
+    await this.page.mouse.up();
+  }
+  async type(text, delay = 45) {
+    await super.type(text, delay);
   }
   /** Notes where a scene starts, for the report. */
   scene(name) {
