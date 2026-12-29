@@ -658,7 +658,10 @@ export function createCommentsController(
       targetBtn.setAttribute('aria-current', 'true');
     }
     const place = lineText ? `${comment.targetLabel} ${lineText}` : comment.targetLabel;
-    targetBtn.textContent = comment.targetPreview ? `${place} · ${comment.targetPreview}` : place;
+    const placeEl = document.createElement('span');
+    placeEl.className = 'sb-comment-place';
+    placeEl.textContent = place;
+    targetBtn.append(placeEl, comment.targetPreview ? ` · ${comment.targetPreview}` : '');
     targetBtn.title = comment.targetPreview
       ? `Jump to ${comment.targetLabel}: ${comment.targetPreview}`
       : `Jump to ${comment.targetLabel}`;
@@ -690,6 +693,7 @@ export function createCommentsController(
     }
     const { line, tools } = buildCommentLine(document, {
       author: meta?.label ?? 'Comment',
+      neutral: !meta,
       date: meta?.date ? { label: meta.date, title: meta.dateTitle } : undefined,
       badge,
     });
@@ -754,7 +758,7 @@ export function createCommentsController(
         editingReplyKey = null;
         editingCommentId = comment.blockId;
         rerenderPane();
-      }, 'is-quiet sb-comment-edit-btn'));
+      }, 'sb-comment-edit-btn'));
     }
 
     if (comment.replies.length > 0) {
@@ -812,18 +816,18 @@ export function createCommentsController(
           const rText = document.createElement('div');
           rText.className = 'sb-comment-text sb-comment-reply-text';
           rText.textContent = replyText;
-          const reply = buildCommentLine(document, { author: 'Reply' });
+          const reply = buildCommentLine(document, { author: 'Reply', neutral: true });
           reply.tools.append(
             buildCommentTool(document, 'edit', 'Edit reply', () => {
               editingCommentId = null;
               replyingCommentId = null;
               editingReplyKey = replyKey;
               rerenderPane();
-            }, 'is-quiet'),
+            }),
             buildCommentTool(document, 'trash', 'Delete reply', () => {
               editingReplyKey = null;
               callbacks.onDeleteReply(comment.blockId, replyIdx);
-            }, 'is-quiet is-danger')
+            }, 'is-danger')
           );
 
           replyRow.append(reply.line, rText);
@@ -891,8 +895,8 @@ export function createCommentsController(
         rerenderPane();
       }),
       isResolved
-        ? buildCommentTool(document, 'reopen', 'Reopen comment', toggleStatus)
-        : buildCommentTool(document, 'check', 'Resolve comment', toggleStatus),
+        ? buildCommentTool(document, 'reopen', 'Reopen comment', toggleStatus, 'is-success')
+        : buildCommentTool(document, 'check', 'Resolve comment', toggleStatus, 'is-success'),
       buildCommentTool(document, 'trash', 'Delete comment', () => {
         if (hoveredCommentId === comment.blockId) {
           setHoveredComment(null);

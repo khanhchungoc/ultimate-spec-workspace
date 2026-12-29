@@ -202,6 +202,11 @@ tr.sb-comment-hover > th {
   outline-offset: -2px;
 }
 
+/* A little of the text colour keeps the amber readable on the amber tint. */
+.sb-comment-place {
+  color: color-mix(in srgb, var(--sb-comment-text) 85%, var(--sb-fg));
+}
+
 .sb-comment-quote:disabled {
   cursor: default;
 }
@@ -273,12 +278,26 @@ tr.sb-comment-hover > th {
   color: var(--sb-muted);
 }
 
+.sb-cs-count.has-items {
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+  color: var(--sb-link);
+}
+
 .sb-cs-actions {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   flex: none;
   margin-left: auto;
+}
+
+/* The menu button shows on its header only; "+" always shows, and neither one moves. */
+@media (hover: hover) {
+  .sb-cs-header:not(:hover, :has(:focus-visible)) [aria-haspopup='menu']:not([aria-expanded='true']) {
+    opacity: 0;
+  }
 }
 
 .sb-local-comments-slot {

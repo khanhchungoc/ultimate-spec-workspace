@@ -35,7 +35,7 @@ export function buildCommentsSectionHeader(doc: Document, opts: CommentsSectionH
   const meta = make('span', 'sb-cs-meta');
   if (opts.link) meta.appendChild(opts.link);
   if (opts.count !== null) {
-    const count = make('span', 'sb-cs-count', String(opts.count));
+    const count = make('span', `sb-cs-count${opts.count > 0 ? ' has-items' : ''}`, String(opts.count));
     count.setAttribute('aria-label', opts.countLabel);
     meta.appendChild(count);
   }

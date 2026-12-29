@@ -167,6 +167,7 @@ export function buildRemoteCommentRowEl(doc: Document, opts: RemoteCommentRowOpt
   const when = formatWhen(opts.comment.createdAt, opts.now);
   const { line, tools } = buildCommentLine(doc, {
     author: opts.comment.author || 'Unknown author',
+    neutral: !opts.comment.author,
     date: { ...when, iso: opts.comment.createdAt },
   });
   if (opts.onReply) {

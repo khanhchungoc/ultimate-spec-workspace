@@ -542,6 +542,12 @@
   cursor: default;
 }
 
+@media (hover: hover) {
+  .sb-refs-pane:not(:hover) .sb-refs-refresh:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
 .sb-refs-body {
   display: flex;
   flex-direction: column;
@@ -619,6 +625,7 @@
 .sb-refs-file-name {
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
+  color: var(--sb-link);
 }
 
 .sb-refs-file-dir {
