@@ -14,32 +14,39 @@ const columnRow = (s, name) => s.page.locator('.sb-colb .sb-tree-item-label').ge
 
 /** Folder by folder from the path at the top. */
 async function browseTo(s, names) {
-  await s.click('.sb-crumb-root', 500);
+  await s.say('Click the path to browse folders', '.sb-crumb-root', { side: 'above' });
+  await s.click('.sb-crumb-root', 250);
   await s.zoom('.sb-colb-panel', '.sb-addr-bar');
-  for (const name of names) await s.click(columnRow(s, name), 350);
+  for (const [i, name] of names.entries()) {
+    await s.click(columnRow(s, name), 200);
+    if (i === 1) s.hush();
+  }
   await closeColumns(s);
 }
 
 /** The menu stays open over the file that it opened. Escape shows the file. */
 async function closeColumns(s) {
   if (!(await s.page.locator('.sb-colb-drop').isVisible())) return;
-  await s.still(500);
+  await s.still(350);
   await s.page.keyboard.press('Escape');
   await s.page.locator('.sb-colb-drop').waitFor({ state: 'hidden', timeout: 4000 });
 }
 
-async function bookmark(s) {
-  await s.zoom('.sb-addr-bar');
-  await s.hover('.sb-addr-field', 200);
-  await s.click('.sb-addr-bookmark', 500);
+async function bookmark(s, caption) {
+  // The button shows while the pointer is on the address bar.
+  await s.hover('.sb-addr-field', 100);
+  if (caption) await s.say(caption, '.sb-addr-bookmark', { side: 'below' });
+  await s.click('.sb-addr-bookmark', 250);
   await s.expect('.sb-addr-bookmark.is-bookmarked');
 }
 
 async function closeSidebar(s) {
-  await s.click(ACTIVITY, 100);
+  await s.say('No sidebar: more room for spec and AI chat', ACTIVITY, { side: 'right' });
+  await s.click(ACTIVITY, 50);
   await s.sidebar(false);
-  // Long enough to read the caption twice.
-  await s.still(1800);
+  // Long enough to read the bubble and see the wider page.
+  await s.still(1300);
+  s.hush();
 }
 
 /** Selects the text of an element with the mouse. */
@@ -50,102 +57,118 @@ async function selectText(s, locator) {
     const b = range.getClientRects()[0];
     return { x: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2 };
   });
-  await s.dragFrom(r, { x: r.x2, y: r.y });
+  await s.dragFrom(r, { x: r.x2, y: r.y }, 500);
 }
 
 async function note(s, text) {
   await s.expect('.sb-review-textarea');
   await s.type(text);
-  await s.still(300);
-  await s.click('.sb-review-composer .primary', 500);
+  const typed = await s.page.locator('.sb-review-textarea').inputValue();
+  if (typed !== text) throw new Error(`Note reads "${typed}"`);
+  await s.still(200);
+  await s.click('.sb-review-composer .primary', 300);
 }
+
+/** The rectangle of the text itself, which can be much narrower than its element. */
+const textBox = (locator) =>
+  locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x, y, width, height };
+  });
 
 const PRODUCT = [
   async function storyMap(s) {
-    await s.say('Story map: one row for each epic, one tile for each story');
+    const tiles = s.page.locator('.sb-home-map-row').first().locator('.sb-home-sheet');
     await s.zoom('.sb-home-map', '.sb-home-header h1');
-    await s.hover(s.page.locator('.sb-home-map-row').first().locator('.sb-home-sheet').nth(1), 600);
-    await s.hover(s.page.locator('.sb-home-map-row').first().locator('.sb-home-sheet').nth(2), 600);
+    await s.say('One tile for each story', tiles.last(), { side: 'right' });
+    await s.hover(tiles.nth(1), 450);
+    await s.hover(tiles.nth(2), 450);
     await s.expect('.sb-home-map');
-    await s.still(READ_MS);
+    await s.still(READ_MS - 500);
   },
   async function boardAndList(s) {
-    await s.zoom();
-    await s.say('Click an epic to open its board (here: a BMAD project)');
-    await s.click(s.page.locator('.sb-home-map-name', { hasText: 'Booking and Check-in' }), 600);
+    const epic = s.page.locator('.sb-home-map-name', { hasText: 'Booking and Check-in' });
+    await s.say('Click an epic for its board', epic, { side: 'above' });
+    await s.click(epic, 200);
+    s.hush();
     await s.expect('.sb-bp-cover');
     await s.zoom('.sb-bp-head', '[data-bp-tab="board"]', s.page.locator('.sb-bp-cover', { hasText: 'Cancel or change' }));
-    await s.still();
-    await s.say('Or read the same stories as a list');
-    await s.click('[data-bp-tab="list"]', 500);
-    await s.still();
-    await s.say('Also works with AWS AI-DLC, Spec Kit, OpenSpec, Kiro and more');
-    await s.still(2600);
+    const name = s.page.locator('.sb-bp-head').getByText('Booking and Check-in', { exact: true });
+    await s.say('Also works with AWS AI-DLC, Spec Kit, Kiro and more', name, { side: 'right' });
+    await s.still(1500);
+    await s.click('[data-bp-tab="list"]', 300);
+    await s.still(READ_MS);
+    s.hush();
     await s.expect('[data-bp-tab="list"]');
   },
   async function folderColumns(s) {
+    await s.click(s.page.locator('.sb-bp-page, #sb-doc').getByText('Check in to a booking', { exact: true }).first(), 350);
     await s.zoom();
-    await s.click(s.page.locator('#sb-doc').getByText('Check in to a booking', { exact: true }), 700);
-    await s.click(s.page.getByRole('button', { name: 'Open', exact: true }), 600);
+    await s.click(s.page.getByRole('button', { name: 'Open', exact: true }), 300);
     await s.expect(title(s, 'Check in to a booking'));
-    await s.say('Close the sidebar: more room for your spec and AI chat');
     await closeSidebar(s);
-    await s.say('Browse folders from the path at the top');
     await browseTo(s, ['_bmad-output', 'initiative-roomflow', 'prd-roomflow', 'prd-roomflow.md']);
     await s.zoom();
     await s.expect(title(s, 'Product Requirements'));
     await s.still();
   },
   async function search(s) {
-    await s.say('Full search: type a word, then press Enter');
-    await s.click('.sb-addr-field .sb-addr-icon', 350);
+    await s.say('Search all your specs', '.sb-addr-field .sb-addr-icon', { side: 'above' });
+    await s.click('.sb-addr-field .sb-addr-icon', 200);
     await s.zoom('.sb-addr-bar', '.sb-colb-panel');
     await s.type('check in');
-    await s.still(600);
+    await s.still(350);
+    s.hush();
     await s.page.keyboard.press('Enter');
     await s.expect('.sb-sp-hit-row');
     await s.zoom();
-    await s.still(READ_MS);
-    await s.say('Click a match to open the spec at that line');
-    await s.click(s.page.locator('.sb-sp-hit-row', { hasText: 'E01-REQ-03' }), 600);
+    await s.still(600);
+    const hit = s.page.locator('.sb-sp-hit-row', { hasText: 'E01-REQ-03' });
+    const found = hit.locator('mark').last();
+    await s.say('Jump to the exact line', await textBox(found.locator('xpath=..')), { side: 'right' });
+    await s.click(found, 300);
+    s.hush();
     await s.expect(title(s, 'Check in to a booking'));
     await s.still();
   },
   async function bookmarks(s) {
-    await s.say('Bookmark the specs you use often');
-    await bookmark(s);
-    await s.zoom();
-    await s.say('Open a bookmark from the path at the top');
-    await s.click('.sb-crumb-root', 400);
+    await s.zoom('.sb-addr-bar');
+    await bookmark(s, 'Bookmark specs you use often');
+    await s.still();
+    s.hush();
+    await s.click('.sb-crumb-root', 200);
     await s.zoom('.sb-colb-panel', '.sb-addr-bar');
-    await s.click(s.page.locator('.sb-addr-recent-chip', { hasText: 'Architecture' }), 500);
+    await s.click(s.page.locator('.sb-addr-recent-chip', { hasText: 'Architecture' }), 250);
     await closeColumns(s);
     await s.zoom();
     await s.expect(title(s, 'Architecture Spine'));
-    await s.still();
+    await s.still(400);
   },
   async function citeToAi(s) {
-    await s.say('Turn on Cite to AI');
+    await s.say('Cite lines to your AI', '#sb-review-btn', { side: 'below' });
     await s.click('#sb-review-btn', 500);
-    await s.say('Select a sentence and add a note');
     const sentence = s.page.locator('#sb-doc p', { hasText: 'RoomFlow has a web app' }).first();
     await s.zoom(sentence, '#sb-doc h2', '.sb-addr-bar');
+    await s.say('Select text, add a note', await textBox(sentence), { side: 'right' });
     await selectText(s, sentence);
     await note(s, 'Add a mobile app?');
-    await s.say('Or click a table row and add a note');
+    s.hush();
     await s.zoom();
     await s.heading('Core Architectural Decisions');
     const row = s.page.locator('#sb-doc tbody tr', { hasText: 'No-show' });
     await s.zoom(s.page.locator('#sb-doc table', { hasText: 'No-show' }), s.page.locator('#sb-doc h2', { hasText: 'Core Architectural' }));
-    await s.click(row, 500);
+    await s.click(row, 300);
     await note(s, 'Run it every 30 seconds?');
     await s.zoom();
-    await s.say('Paste into your AI chat: file, lines and notes');
-    await s.click('#chat-input', 200);
+    await s.say('Paste: file, lines and notes', '#chat-input', { side: 'above' });
+    await s.click('#chat-input', 150);
     await s.page.evaluate(() => window.__DEMO__.pasteClipboardToChat());
     await s.zoom('.ide-chat .chat-composer', '.ide-chat .chat-msg');
-    await s.still(900);
-    await s.click('#chat-send-btn', 800);
+    await s.still(600);
+    await s.click('#chat-send-btn', 400);
+    s.hush();
     await s.page.evaluate(() => {
       window.__DEMO__.appendAgentReply('Done. The release job now runs every 30 seconds. I added the mobile app as an open question.', 'Edited arch-spine-roomflow.md');
       const box = document.querySelector('#chat-messages');
@@ -154,104 +177,96 @@ const PRODUCT = [
     await s.expect('.chat-msg.assistant');
     await s.still(READ_MS);
     await s.zoom();
-    await s.click('#sb-review-btn', 300);
+    await s.click('#sb-review-btn', 100);
   },
   async function givenWhenThen(s) {
-    await s.click('#sb-nav-back', 500);
+    await s.click('#sb-nav-back', 300);
     await s.expect(title(s, 'Check in to a booking'));
-    await s.say('Given, When and Then steps show in color');
     await s.heading('Acceptance Criteria');
     const block = s.page.locator('#sb-doc .sb-block', { has: s.page.locator('.sb-gherkin-mode-btn') }).first();
     await s.zoom('.sb-gherkin-mode-btn', block.locator('.gh-line').first(), block.locator('.gh-line').nth(8));
-    await s.still();
-    await s.say('Switch to table mode');
-    await s.hover('.sb-gherkin-mode-btn', 200);
-    await s.click('.sb-gherkin-mode-btn', 600);
+    await s.say('Read steps in color or table', '.sb-gherkin-mode-btn', { side: 'left' });
+    await s.still(1100);
+    await s.click('.sb-gherkin-mode-btn', 300);
+    s.hush();
     await s.expect('#sb-doc a[href^="#gh-table:"]');
     await s.zoom(s.page.locator('#sb-doc table', { has: s.page.locator('a[href^="#gh-table:"]') }));
     await s.still(READ_MS);
-    await s.say('Open the Examples table');
-    await s.click('#sb-doc a[href^="#gh-table:"]', 500);
+    await s.click('#sb-doc a[href^="#gh-table:"]', 300);
     await s.expect('.sb-table-spotlight-dialog');
     await s.zoom('.sb-table-spotlight-body table', '.sb-table-spotlight-close');
-    await s.still(READ_MS);
+    await s.still();
     await s.zoom();
-    await s.click('.sb-table-spotlight-close', 400);
+    await s.click('.sb-table-spotlight-close', 200);
   },
   async function mermaid(s) {
-    await s.say('Mermaid: flowcharts with swimlanes');
     await s.heading('Check-in Flow');
     const card = s.page.locator('#sb-doc .sb-diagram-card').first();
+    const chart = card.locator('.sb-diagram-stage svg');
     await s.zoom(card);
-    await s.still();
-    await s.say('Open it full screen, then zoom and drag');
-    const full = card.locator('.sb-diagram-fullscreen-btn');
-    // The button is at the foot of the diagram.
+    // The pointer on the chart also brings up its full screen button.
+    await s.hover(chart, 0);
+    await s.say('Flowcharts with swimlanes', chart, { side: 'below' });
+    await s.still(READ_MS);
+    s.hush();
+    await s.click(card.locator('.sb-diagram-fullscreen-btn'), 100);
     await s.zoom();
-    await full.evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-    await s.wait(500);
-    await s.click(full, 500);
     await s.expect(s.page.getByText('Exit Fullscreen'));
-    await s.still(500);
+    await s.still(600);
     // Three steps make the text of a step readable.
     const zoomIn = s.page.locator('.sb-diagram-fullscreen .sb-diagram-zoom-in-btn');
-    for (let i = 0; i < 3; i++) await s.click(zoomIn, 150);
-    await s.still(600);
-    // Along the flow in two drags. The first also lifts the last lane into view.
-    await s.dragFrom({ x: 1100, y: 440 }, { x: 750, y: 402 }, 1200);
-    await s.still();
-    await s.dragFrom({ x: 1100, y: 420 }, { x: 750, y: 420 }, 1200);
-    await s.still();
+    for (let i = 0; i < 3; i++) await s.click(zoomIn, 80);
+    await s.still(400);
+    // Along the flow in two drags.
+    await s.dragFrom({ x: 1100, y: 450 }, { x: 750, y: 450 }, 900);
+    await s.still(READ_MS);
+    await s.dragFrom({ x: 1100, y: 450 }, { x: 750, y: 450 }, 900);
+    await s.still(READ_MS);
     // Without this the diagram stays dragged to one side in the page.
-    await s.click(s.page.locator('.sb-diagram-fullscreen .sb-diagram-zoom-reset-btn'), 300);
-    await s.click(s.page.getByText('Exit Fullscreen'), 500);
+    await s.click(s.page.locator('.sb-diagram-fullscreen .sb-diagram-zoom-reset-btn'), 150);
+    await s.click(s.page.getByText('Exit Fullscreen'), 300);
   },
   async function dataModel(s) {
-    await s.say('Data models too');
     const erd = s.page.locator('#sb-doc .sb-diagram-card').nth(1);
     await erd.evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'end' }));
-    await s.wait(800);
+    await s.wait(500);
     await s.zoom(erd);
-    await s.still(2600);
-    await s.zoom();
+    await s.say('Data models too', s.page.locator('#sb-doc h2', { hasText: 'Data Model' }), { side: 'right' });
+    await s.still(1800);
+    s.hush();
   },
   async function wireframe(s) {
-    await s.say('A screen typed as text shows as a sketch');
-    await s.heading('Check-in Screen', 'start');
-    const doc = s.page.locator('#sb-doc');
-    const block = s.page.locator('#sb-doc .sb-block', { has: s.page.getByRole('button', { name: 'ASCII' }) }).last();
-    await s.zoom(
-      s.page.locator('#sb-doc h2', { hasText: 'Check-in Screen' }),
-      doc.getByRole('button', { name: 'ASCII' }),
-      '#sb-doc h2:has-text("Verification")'
-    );
-    await s.still();
-    await s.say('Switch between the sketch and its text');
-    await s.hover(block, 150);
-    await s.click(doc.getByRole('button', { name: 'ASCII' }), 500);
-    await s.still(READ_MS);
-    await s.click(doc.getByRole('button', { name: 'Preview' }), 500);
-    await s.expect(doc.getByRole('button', { name: 'ASCII' }));
-    await s.still();
     await s.zoom();
+    await s.heading('Check-in Screen');
+    const doc = s.page.locator('#sb-doc');
+    const ascii = doc.getByRole('button', { name: 'ASCII' });
+    await s.zoom(s.page.locator('#sb-doc h2', { hasText: 'Check-in Screen' }), ascii, '#sb-doc h2:has-text("Verification")');
+    await s.say('Text wireframes show as sketches', doc.locator('svg[aria-label="ASCII wireframe preview"]'), { side: 'right' });
+    await s.still(1000);
+    await s.click(ascii, 200);
+    s.hush();
+    await s.still(READ_MS);
+    await s.click(doc.getByRole('button', { name: 'Preview' }), 300);
+    await s.expect(ascii);
+    await s.still(400);
   },
 ];
 
 const START = [
   async function twoWaysToOpen(s) {
-    await s.say('Open it from the icon in the left bar');
+    await s.say('Open it from the left bar', ACTIVITY, { side: 'right' });
     await s.ring(ACTIVITY);
-    await s.still(400);
     await s.click(ACTIVITY, 100);
     await s.sidebar(true);
     await s.ring();
     await s.expect('#spec-sidebar-host .sb-tree-item');
-    await s.still();
-    await s.say('Or from "Spec Browser" in the bottom bar');
+    await s.still(1100);
     await s.zoom('.ide-status-spec', '.ide-activity');
+    await s.say('Or from the bottom bar', '.ide-status-spec', { side: 'right' });
     await s.ring('.ide-status-spec');
     await s.still(400);
     await s.click('.ide-status-spec', 100);
+    s.hush();
     await s.plainEditor(false);
     await s.ring();
     await s.zoom();
@@ -259,24 +274,20 @@ const START = [
     await s.still(READ_MS);
   },
   async function pickSpec(s) {
-    await s.say('Home: pick a story from the story map');
     await s.zoom('.sb-home-map', '.sb-home-header h1');
-    await s.click(s.page.locator('.sb-home-map-row').first().locator('.sb-home-sheet').nth(1), 300);
+    await s.click(s.page.locator('.sb-home-map-row').first().locator('.sb-home-sheet').nth(1), 200);
     await s.zoom();
     await s.expect(title(s, 'Book a room'));
     await s.still();
   },
   async function folderColumns(s) {
-    await s.say('Close the sidebar: more room for your spec and AI chat');
     await closeSidebar(s);
-    await s.say('Go to another spec from the path at the top');
     await browseTo(s, ['_bmad-output', 'initiative-roomflow', 'prd-roomflow', 'prd-roomflow.md']);
     await s.zoom();
     await s.expect(title(s, 'Product Requirements'));
     await s.still();
   },
   async function editAndSave(s) {
-    await s.say('Click in the text and change a word');
     const para = s.page.locator('#sb-doc p', { hasText: 'RoomFlow lets' }).first();
     await s.zoom(para, '#sb-doc h1', '.sb-addr-bar');
     const word = await para.evaluate((el) => {
@@ -287,20 +298,22 @@ const START = [
       const b = range.getBoundingClientRect();
       return { x: b.left + 2, x2: b.right - 1, y: b.top + b.height / 2 };
     });
-    await s.dragFrom(word, { x: word.x2, y: word.y });
-    await s.still(500);
+    await s.say('Click the text to edit it', { x: word.x, y: word.y - 10, width: word.x2 - word.x, height: 20 }, { side: 'below' });
+    await s.dragFrom(word, { x: word.x2, y: word.y }, 400);
+    await s.still(300);
     await s.type('staff');
-    await s.still(700);
-    await s.zoom();
-    await s.say('Save: only the lines you changed go to the file');
-    await s.zoom('#sb-save-btn', '.sb-addr-bar');
-    await s.click('#sb-save-btn', 600);
-    await s.page.waitForFunction(() => document.getElementById('status-sync').textContent.startsWith('Saved'));
-    await s.zoom();
+    await s.expect(s.page.locator('#sb-doc', { hasText: 'RoomFlow lets staff search' }));
     await s.still();
+    s.hush();
+    await s.zoom('#sb-save-btn', '.sb-addr-bar');
+    await s.say('Only changed lines are saved', '#sb-save-btn', { side: 'below' });
+    await s.click('#sb-save-btn', 300);
+    await s.page.waitForFunction(() => document.getElementById('status-sync').textContent.startsWith('Saved'));
+    await s.still();
+    s.hush();
   },
   async function bookmarkIt(s) {
-    await s.say('Bookmark the spec to find it again');
+    await s.zoom('.sb-addr-bar');
     await bookmark(s);
     await s.still(READ_MS);
     await s.zoom();
@@ -309,7 +322,7 @@ const START = [
 
 /** Runs the scenes in order, each noted by its name. */
 const play = (scenes) => async (s) => {
-  await s.still(300);
+  await s.still(200);
   for (const scene of scenes) {
     s.scene(scene.name);
     await scene(s);

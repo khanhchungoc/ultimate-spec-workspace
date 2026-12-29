@@ -1,14 +1,18 @@
-// The scene tools of the MP4 videos: human-paced cursor, captions and camera moves that are only
-// written down here (compose.mjs draws them), and a sharp 2x screencast.
+// The scene tools of the MP4 videos: human-paced cursor, and caption bubbles and camera moves that are
+// only written down here (compose.mjs draws them), and a sharp 2x screencast.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Stage } from './stage.mjs';
 
-export const VIEW = { width: 1440, height: 729 };
-const LEAD_MS = 700;
-const STILL_MS = 1200;
-export const READ_MS = 1800;
-const ZOOM_SEC = 0.7;
+// 16:9, so the app fills the 1920x1080 video.
+export const VIEW = { width: 1440, height: 810 };
+// The bubble is on screen this long before the mouse starts.
+const LEAD_MS = 350;
+const STILL_MS = 800;
+export const READ_MS = 1500;
+const ZOOM_SEC = 0.5;
+// The first click waits until the bubble has been up this long, so it is read before the page changes.
+const READ_BUBBLE_SEC = 1.2;
 const MAX_ZOOM = 1.8;
 
 const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
@@ -21,7 +25,10 @@ export class VideoStage extends Stage {
     this.captions = [];
     this.clicks = [];
     this.scenes = [];
-    this.step = 0;
+  }
+  /** Every frame is recorded here, so a still page needs no forced repaint. */
+  async wait(ms) {
+    await this.page.waitForTimeout(ms);
   }
   async record() {
     this.cdp = await this.page.context().newCDPSession(this.page);
@@ -53,7 +60,7 @@ export class VideoStage extends Stage {
   async move(x, y, steps, duration) {
     await this.raise();
     const [sx, sy] = [this.x, this.y];
-    const ms = steps === 1 ? 0 : (duration ?? Math.min(550, 350 + Math.hypot(x - sx, y - sy) / 4));
+    const ms = steps === 1 ? 0 : (duration ?? Math.min(400, 250 + Math.hypot(x - sx, y - sy) / 6));
     const from = Date.now();
     for (let p = 0; p < 1; ) {
       p = ms ? Math.min(1, (Date.now() - from) / ms) : 1;
@@ -66,6 +73,9 @@ export class VideoStage extends Stage {
   }
   /** Notes a press for the click mark that compose.mjs draws, and pushes the drawn cursor down. */
   async pressed() {
+    // The screencast runs behind the page: wait, or the mark shows before the cursor has arrived.
+    await this.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await this.wait(120);
     this.clicks.push({ t: now(), x: this.x / VIEW.width, y: this.y / VIEW.height });
     await this.page.evaluate(() => {
       const svg = document.querySelector('#clip-cursor svg');
@@ -73,12 +83,15 @@ export class VideoStage extends Stage {
       svg.animate([{ transform: 'scale(1)' }, { transform: 'scale(.72)', offset: 0.35 }, { transform: 'scale(1)' }], 320);
     });
   }
-  async click(target, after = 450) {
+  async click(target, after = 250) {
     const { x, y } = await this.spot(target);
     await this.move(x, y);
+    const bubble = this.captions.at(-1);
+    if (bubble && !bubble.end) await this.wait(Math.max(0, (bubble.t + READ_BUBBLE_SEC - now()) * 1000));
     await this.pressed();
     await this.page.mouse.click(x, y);
-    await this.wait(after);
+    // Less the time that `pressed` already waited.
+    await this.wait(Math.max(0, after - 150));
   }
   /** Drags with the button down, from one point of the window to another. */
   async dragFrom(from, to, duration) {
@@ -88,22 +101,53 @@ export class VideoStage extends Stage {
     await this.move(to.x, to.y, undefined, duration);
     await this.page.mouse.up();
   }
-  async type(text, delay = 45) {
-    await super.type(text, delay);
+  async type(text, delay = 30) {
+    // The editor redraws on the first key over a selection, and loses a key that comes too soon.
+    await super.type(text[0], delay);
+    await this.wait(150);
+    await super.type(text.slice(1), delay);
+  }
+  async heading(text, block = 'start') {
+    await this.page.evaluate(
+      ([t, b]) => {
+        const el = [...document.querySelectorAll('#sb-doc h1, #sb-doc h2, #sb-doc h3')].find((h) => h.textContent.includes(t));
+        el.style.scrollMarginTop = '60px'; // clear of the toolbar
+        el.scrollIntoView({ behavior: 'smooth', block: b });
+      },
+      [text, block]
+    );
+    await this.wait(500);
   }
   /** Notes where a scene starts, for the report. */
   scene(name) {
     this.scenes.push({ name, t: now() });
   }
-  /** The caption comes first: the action starts after the reader had time to see it. */
-  async say(text) {
-    this.captions.push({ t: now(), step: ++this.step, text });
+  /**
+   * A caption bubble beside `target`, where the viewer looks next. `side` (below, right, above, left)
+   * overrides the automatic choice; `clear` lists what else the bubble must not cover. A target is a
+   * locator, a selector, or a rectangle of the page.
+   */
+  async say(text, target, { side, clear = [] } = {}) {
+    const fraction = async (of) => {
+      const b = of.width === undefined ? (await this.spot(of)).b : of;
+      return [b.x / VIEW.width, b.y / VIEW.height, b.width / VIEW.width, b.height / VIEW.height];
+    };
+    const boxes = [];
+    for (const of of [target, ...clear]) boxes.push(await fraction(of));
+    this.captions.push({ t: now(), text, side, box: boxes[0], clear: boxes.slice(1) });
     await this.wait(LEAD_MS);
+  }
+  /** Fades the bubble out now, for when the result of a click shows elsewhere. */
+  hush() {
+    this.captions.at(-1).end ??= now() + 0.2;
   }
   async still(ms = STILL_MS) {
     await this.wait(ms);
   }
-  /** Eases the camera to the area around the targets. No target shows the whole window again. */
+  /**
+   * Eases the camera to the area around the targets. No target shows the whole window again. It returns
+   * shortly before the camera stops, so the mouse starts while the move ends.
+   */
   async zoom(...targets) {
     const boxes = [];
     for (const target of targets) boxes.push((await this.spot(target)).b);
@@ -119,7 +163,7 @@ export class VideoStage extends Stage {
       rect = [place((left + right) / 2, VIEW.width), place((top + bottom) / 2, VIEW.height), size, size];
     }
     this.camera.push({ t: now(), dur: ZOOM_SEC, rect });
-    await this.wait(ZOOM_SEC * 1000 + 150);
+    await this.wait(ZOOM_SEC * 1000 - 150);
   }
   /** Stops the scene if what it should end on is not on screen. */
   async expect(target) {

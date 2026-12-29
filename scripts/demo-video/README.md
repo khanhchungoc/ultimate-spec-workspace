@@ -8,7 +8,7 @@ Automated Playwright + FFmpeg pipeline that records **Ultimate Spec Explorer** r
 
 ## Product demo and getting-started videos
 
-`record-videos.mjs` records two MP4 files (1920x1080, captions below the app, eased zoom) on the BMAD sample of the web demo: `product-demo.mp4` and `getting-started.mp4`.
+`record-videos.mjs` records two MP4 files (1920x1080, caption bubbles beside the action, eased zoom) on the BMAD sample of the web demo: `product-demo.mp4` and `getting-started.mp4`.
 
 ```bash
 npm run build --workspace=packages/ui-core
