@@ -116,7 +116,14 @@ export interface StorageAdapter {
    */
   openFile(
     relativePath: string,
-    opts?: { headingSlug?: string | null; line?: number; boardScope?: string; view?: SpecPageView; from?: SpecPageSpot }
+    opts?: {
+      headingSlug?: string | null;
+      line?: number;
+      boardScope?: string;
+      view?: SpecPageView;
+      from?: SpecPageSpot;
+      deferTabSwap?: boolean;
+    }
   ): Promise<void>;
   /** With `BOARD_VIEW_PATH`, opens a spec board, and `headingSlug` is its scope. */
   openInNewTab?(

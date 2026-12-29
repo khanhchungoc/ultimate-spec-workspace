@@ -22,11 +22,15 @@ export interface FolderBrowserDeps extends ColumnHostDeps {
   search: ColumnSearchHost;
   /** Home can show its columns now: draw it again. */
   updateHome(): void;
+  /** Called after the dropdown closes (or docks into the pinned pane). */
+  onClose?(): void;
 }
 
 export interface FolderBrowser {
   /** The columns at this folder, with the cursor in their search box. False: there is no place for them. */
   open(dir: string): boolean;
+  /** True while the floating folder dropdown is open. */
+  isOpen(): boolean;
   /** The files changed (`reread`), or only their change marks. */
   refresh(reread: boolean): void;
   pathMenu(path: string, isDir: boolean, event: MouseEvent, opener: HTMLElement): void;
@@ -102,6 +106,7 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
   }
 
   function destroy(): void {
+    const wasOpen = Boolean(stop);
     stop?.();
     stop = null;
     search?.destroy();
@@ -109,6 +114,7 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
     browser?.destroy();
     browser = null;
     followed = '';
+    if (wasOpen) deps.onClose?.();
   }
 
   /** Closes the dropdown. */
@@ -179,6 +185,7 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
 
   /** The dropdown becomes the content of the pane, with its place, selection and widths. */
   function dock(): void {
+    const wasOpen = Boolean(stop);
     stop?.();
     stop = null;
     browser!.el.classList.remove('sb-colb-drop');
@@ -191,6 +198,7 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
       el.scrollTop = top;
     }
     browser!.refresh(false);
+    if (wasOpen) deps.onClose?.();
   }
 
   function follow(): void {
@@ -252,6 +260,7 @@ export function createFolderBrowser(session: AppSession, deps: FolderBrowserDeps
     togglePinned,
     sync,
     follow,
+    isOpen: () => Boolean(stop),
     home(shown) {
       if (!shown || !treeRead) {
         if (!homeBrowser) return null;

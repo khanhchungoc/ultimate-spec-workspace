@@ -135,7 +135,7 @@ export interface SpecCalls extends CommonCalls {
   openExternal: Call<FileArgs>;
   openExternalUrl: Call<{ url: string }>;
   saveFile: Call<{ relativePath: string; content: string }>;
-  openFile: Call<{ relativePath: string; headingSlug?: string | null; boardScope?: string; view?: SpecPageView; from?: SpecPageSpot }>;
+  openFile: Call<{ relativePath: string; headingSlug?: string | null; boardScope?: string; view?: SpecPageView; from?: SpecPageSpot; deferTabSwap?: boolean }>;
   openInNewTab: Call<FileArgs & { headingSlug?: string | null; view?: SpecPageView }>;
   consumeInitialHeading: Call<{ relativePath: string }, string | null>;
   openSourceFile: Call<FileArgs>;

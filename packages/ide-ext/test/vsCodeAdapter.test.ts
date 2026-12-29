@@ -91,6 +91,15 @@ test('openFile sends the heading and the board', async () => {
   assert.deepEqual(sent, { type: 'openFile', relativePath: 'a.md', headingSlug: 'goals', boardScope: ':all', view: undefined, from: undefined });
 });
 
+test('openFile forwards deferTabSwap when true and omits it otherwise', async () => {
+  const page = open({ openFile: undefined });
+  await page.adapter.openFile('a.md', { deferTabSwap: true });
+  await page.adapter.openFile('b.md', { headingSlug: 'intro' });
+  const [first, second] = page.ofType('openFile');
+  assert.equal(first.deferTabSwap, true);
+  assert.equal('deferTabSwap' in second, false);
+});
+
 test('the tab of a spec page goes to the host, for this tab and for a new one', async () => {
   const page = open({ openFile: undefined, openInNewTab: undefined });
   const from = { path: 'e.md', headingSlug: null, view: 'board' as const };

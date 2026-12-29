@@ -56,6 +56,18 @@
   box-sizing: border-box;
 }
 
+.sb-table-measure-batch .spec-table-wrap {
+  width: 100%;
+}
+
+.sb-table-measure-batch .spec-table-wrap > table {
+  width: max-content;
+}
+
+.sb-table-measure-batch .spec-table-wrap :is(th, td) {
+  white-space: nowrap;
+}
+
 .sb-table-spotlight-btn {
   position: absolute;
   top: -26px !important;
