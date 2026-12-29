@@ -162,6 +162,9 @@
 .sb-bp-extras { display: flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; margin: 0 calc(-1 * var(--space-6)); }
 .sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4) var(--space-8); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
+/* The ticket mark keeps the height of its line. */
+.sb-bp .sb-bp-ticket { margin-block: calc(-1 * var(--space-2)); color: var(--sb-muted); }
+.sb-bp .sb-bp-ticket:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-bp-high { color: var(--sb-spec-high); }
 .sb-bp-medium { color: var(--sb-spec-medium); }
 .sb-bp-low { color: var(--sb-spec-low); }

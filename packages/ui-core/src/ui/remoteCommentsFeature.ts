@@ -52,6 +52,22 @@ function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
 }
 
+/** The files beside a spec that can name its ticket. */
+export function siblingSpecPaths(knownFiles: readonly string[], specPath: string): string[] {
+  const dir = parentFolderOf(specPath);
+  if (!dir) return [];
+  const prefix = `${dir}/`;
+  return knownFiles
+    .filter((p) => p !== specPath && p.startsWith(prefix) && !p.slice(prefix.length).includes('/') && isMarkdownPath(p))
+    .slice(0, 8);
+}
+
+/** Opens a ticket, or a link of its comments, outside the app. */
+export function openRemoteUrl(adapter: StorageAdapter, url: string): void {
+  if (adapter.openExternalUrl) void adapter.openExternalUrl(url);
+  else window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 function formatBadgeCount(count: number): string {
   return count > 99 ? '99+' : String(count);
 }
@@ -158,10 +174,7 @@ export function createRemoteCommentsFeature(
       runAction: (platform, action) => remote.runAction(platform, action),
       ...(remote.fetchImage ? { fetchImage: (req) => remote.fetchImage!(req) } : {}),
       ...(remote.postComment ? { postComment: (payload) => remote.postComment!(payload) } : {}),
-      openExternalUrl: (url) => {
-        if (adapter.openExternalUrl) void adapter.openExternalUrl(url);
-        else window.open(url, '_blank', 'noopener,noreferrer');
-      },
+      openExternalUrl: (url) => openRemoteUrl(adapter, url),
       citeToAi: (text, specPath) => {
         void adapter.copyToClipboard(text, 'Remote comment');
         if (session.canSendToChat && adapter.sendToChat) {
@@ -209,12 +222,7 @@ export function createRemoteCommentsFeature(
   }
 
   async function collectSiblings(activePath: string): Promise<{ path: string; content: string }[]> {
-    const dir = parentFolderOf(activePath);
-    if (!dir) return [];
-    const prefix = `${dir}/`;
-    const candidatePaths = session.knownFiles
-      .filter((p) => p !== activePath && p.startsWith(prefix) && !p.slice(prefix.length).includes('/') && isMarkdownPath(p))
-      .slice(0, 8);
+    const candidatePaths = siblingSpecPaths(session.knownFiles, activePath);
     if (candidatePaths.length === 0) return [];
 
     const out: { path: string; content: string }[] = [];
