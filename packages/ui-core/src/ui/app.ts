@@ -1483,7 +1483,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     if (item.kind === 'dir') {
-      revealFolderPath(item.path);
+      if (!folderBrowser?.open(item.path)) revealFolderPath(item.path);
       return;
     }
     if (!isSpecBrowserFile(item.path) && adapter.openInNewTab) {
@@ -1499,7 +1499,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function handleAddressBarSelectInNewTab(item: SuggestItem) {
     if (item.kind === 'dir') {
-      revealFolderPath(item.path);
+      if (!folderBrowser?.open(item.path)) revealFolderPath(item.path);
       return;
     }
     let relPath = item.path;
