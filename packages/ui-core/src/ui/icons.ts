@@ -17,6 +17,7 @@ export type IconName =
   | 'trash'
   | 'more'
   | 'copy'
+  | 'tabs'
   | 'bold'
   | 'italic'
   | 'code'
@@ -148,6 +149,7 @@ const ICON_PATHS: Record<IconName, string> = {
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   copy:
     '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  tabs: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M2 10h20"/><path d="M10 4v6"/>',
   bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
   italic:
     '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
