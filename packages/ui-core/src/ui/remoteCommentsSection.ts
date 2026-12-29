@@ -216,12 +216,13 @@ function buildRemoteHeaderEl(doc: Document, opts: {
     spinner.setAttribute('aria-label', 'Loading');
     actions.push(spinner);
   }
-  if (opts.onAdd) actions.push(remoteIconBtn(doc, 'plus', 'Add comment', opts.onAdd));
   if (opts.platform) {
     const moreBtn = remoteIconBtn(doc, 'more', 'More actions', (btn) => opts.onOpenOverflowMenu(btn));
     moreBtn.setAttribute('aria-haspopup', 'menu'); moreBtn.setAttribute('aria-expanded', 'false');
     actions.push(moreBtn);
   }
+  // Last, so it stays at the edge while the menu button is hidden.
+  if (opts.onAdd) actions.push(remoteIconBtn(doc, 'plus', 'Add comment', opts.onAdd));
   return buildCommentsSectionHeader(doc, {
     label: remotePlatformLabel(opts.platform), collapsed: opts.collapsed, count: opts.commentCount,
     countLabel: `${opts.commentCount} remote comments`, onToggle: opts.onToggleCollapse, link, actions,
