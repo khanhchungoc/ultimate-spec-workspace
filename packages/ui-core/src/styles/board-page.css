@@ -164,7 +164,7 @@
 .sb-bp-mark { display: inline-flex; }
 /* The ticket mark keeps the height of its line. */
 .sb-bp .sb-bp-ticket { margin-block: calc(-1 * var(--space-2)); color: var(--sb-muted); }
-.sb-bp .sb-bp-ticket:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
+.sb-bp .sb-bp-ticket:hover { background: var(--sb-action-hover); color: var(--sb-accent); }
 .sb-bp-high { color: var(--sb-spec-high); }
 .sb-bp-medium { color: var(--sb-spec-medium); }
 .sb-bp-low { color: var(--sb-spec-low); }

@@ -147,7 +147,7 @@ export function ticketHtml(marks: BoardPageMarks, item: SpecItem | null): string
   const name = ticket.platform === 'jira' ? 'Jira' : 'ADO';
   const text = ticket.url ? `Linked to ${name}` : `Several ${ticket.mixed ? 'Jira/ADO' : name} tickets. Open the spec to choose.`;
   const action = ticket.url ? 'data-bp-ticket' : 'data-bp-peek';
-  return `<button type="button" class="sb-bp-ticket sb-icon-btn is-sm" ${action}="${escapeHtml(item.key)}" title="${text}" aria-label="${text}">${iconSvg(`tracker-${ticket.platform}`, 14)}</button>`;
+  return `<button type="button" class="sb-bp-ticket sb-icon-btn is-sm" ${action}="${escapeHtml(item.key)}" title="${text}" aria-label="${text}">${iconSvg('external', 14)}</button>`;
 }
 
 /** The pin button of a parent, on a card or a list row. A deleted item has none. */

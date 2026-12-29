@@ -30,8 +30,6 @@ export type IconName =
   | 'maximize'
   | 'minimize'
   | 'external'
-  | 'tracker-jira'
-  | 'tracker-ado'
   | 'image'
   | 'check'
   | 'edit'
@@ -171,8 +169,6 @@ const ICON_PATHS: Record<IconName, string> = {
     '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>',
   external:
     '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
-  'tracker-jira': '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/><path d="m12 8.5 3.5 3.5-3.5 3.5L8.5 12Z"/>',
-  'tracker-ado': '<path d="M3 8.5 8 4.5 15 6V2.5l6 3.5v11.5l-5 4-12.5-2.5 11.5 1V8L8.5 10v7L3 15Z"/>',
   image:
     '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
