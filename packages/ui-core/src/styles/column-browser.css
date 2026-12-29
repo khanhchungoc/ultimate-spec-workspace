@@ -379,7 +379,7 @@
   --sb-colb-tint: var(--sb-hover);
 }
 
-.sb-colb .sb-colb-row.is-on-path {
+.sb-colb .sb-colb-row:is(.is-on-path, .is-open) {
   --sb-colb-tint: color-mix(in srgb, var(--sb-colb-accent) 22%, transparent);
 }
 
@@ -387,7 +387,7 @@
   --sb-colb-tint: color-mix(in srgb, var(--sb-colb-accent) 36%, transparent);
 }
 
-.sb-colb .sb-colb-row:is(:hover, .is-on-path, .is-selected) {
+.sb-colb .sb-colb-row:is(:hover, .is-on-path, .is-open, .is-selected) {
   background: var(--sb-colb-tint);
 }
 
@@ -396,7 +396,7 @@
  * use the text colour, which each theme keeps clear of its background.
  * A border, not a background: forced colours remove backgrounds.
  */
-.sb-colb .sb-colb-row:is(.is-on-path, .is-selected)::before {
+.sb-colb .sb-colb-row:is(.is-on-path, .is-open, .is-selected)::before {
   content: '';
   position: absolute;
   inset-block: var(--space-4);
