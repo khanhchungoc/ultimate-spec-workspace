@@ -47,6 +47,7 @@ test('isolates bookmark settings per workspace while sharing global preferences'
     bookmarksOpen: true,
     bookmarksHeight: 240,
     collapsedBookmarkFolders: ['f-a'],
+    pinnedSpecs: ['epics/a.md'],
   });
 
   const readA = readMergedSettings(globalState, wsA, SETTINGS_KEY, DEFAULTS, { ideTheme: 'dark' });
@@ -57,6 +58,7 @@ test('isolates bookmark settings per workspace while sharing global preferences'
   assert.equal((readA.bookmarks as unknown[]).length, 1);
   assert.equal(readA.bookmarksOpen, true);
   assert.equal(readA.bookmarksHeight, 240);
+  assert.deepEqual(readA.pinnedSpecs, ['epics/a.md']);
 
   // Workspace B inherits global preferences, not Workspace A's bookmarks.
   const readB = readMergedSettings(globalState, wsB, SETTINGS_KEY, DEFAULTS);
@@ -69,6 +71,7 @@ test('isolates bookmark settings per workspace while sharing global preferences'
   assert.equal(readB.bookmarksOpen, undefined);
   assert.equal(readB.bookmarksHeight, undefined);
   assert.equal(readB.collapsedBookmarkFolders, undefined);
+  assert.equal(readB.pinnedSpecs, undefined);
 
   // Saving bookmarks in Workspace B does not affect Workspace A.
   await saveSplitSettings(globalState, wsB, SETTINGS_KEY, {

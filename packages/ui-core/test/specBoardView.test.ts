@@ -182,14 +182,14 @@ test('the empty board tells about linked folders outside the workspace, and foll
   board.destroyPage();
 });
 
-test('a change of the team file from outside shows the new pins', async () => {
-  let team = 'pinned:\n  - a.md\n';
+test('pins come from personal workspace settings and ignore the team file', async () => {
+  const team = `pinned:\n  - ${keyOf(EPIC)}\n`;
   const { session, board } = openWorkspace({ adapter: { readTextFile: async () => team } });
   session.knownPaths = new Set(['.spec-explorer.yaml']);
+  session.settings = { ...session.settings, pinnedSpecs: ['personal.md'] };
   await board.refresh();
-  assert.deepEqual([...board.model()!.pinned], ['a.md']);
-  team = `pinned:\n  - ${keyOf(EPIC)}\n`;
+  assert.deepEqual([...board.model()!.pinned], ['personal.md']);
   board.noteChanges(['.spec-explorer.yaml']);
   await new Promise((resolve) => setTimeout(resolve, 350));
-  assert.deepEqual([...board.model()!.pinned], [keyOf(EPIC)]);
+  assert.deepEqual([...board.model()!.pinned], ['personal.md']);
 });

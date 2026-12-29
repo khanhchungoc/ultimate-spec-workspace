@@ -2,7 +2,6 @@
 import { serializeSpecConfigYaml } from '../../../shared/src/specConfigYaml.ts';
 import { MARKDOWN_RE, SPEC_FOLDERS_VIEW_PATH, type SpecFolderSetup, type SpecLevelsMode } from '../../../shared/src/specs.ts';
 import type { StorageAdapter, UserSettings } from '../adapter.ts';
-import { parsePinnedSpecs, setPinnedSpecs } from '../../../shared/src/specPins.ts';
 import { underRoots, type SpecItem } from '../specBoard.ts';
 import { levelRows, mergeLevels } from '../specClues.ts';
 import { addLinkRows, outsideLinkAt, resolveSpecLinks, specAlias } from '../specLinks.ts';
@@ -175,9 +174,8 @@ export function createSpecFoldersView(session: AppSession, deps: SpecFoldersView
           specFolders: nextSetup,
           ...(picked ? { specsOpen: true } : {}),
         });
-        // The pins of the file stay.
         void deps.configFile
-          .update((old) => setPinnedSpecs(serializeSpecConfigYaml(nextSetup), parsePinnedSpecs(old)))
+          .update(() => serializeSpecConfigYaml(nextSetup))
           .catch(() => undefined);
         deps.showInFileList();
         await deps.refresh();

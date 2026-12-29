@@ -711,7 +711,7 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await expect(host.getByRole('group', { name: 'Details of notes.txt' })).toContainText(/Last updated by\s*Mai Nguyen/);
   });
 
-  test('@viewer with two workspace folders, an epic is pinned in the file of its own folder', async ({ page }) => {
+  test('@viewer with two workspace folders, pinning an epic stays personal and does not write .spec-explorer.yaml', async ({ page }) => {
     // Gives the demo host two workspace folders: every path starts with the folder name.
     await page.route('**/demoMain.ts*', async (route) => {
       const response = await route.fetch();
@@ -723,12 +723,6 @@ test.describe('Ultimate Spec Explorer E2E', () => {
         const plainTree = adapter.listTree;
         adapter.listTree = async () => (await plainTree()).map((node) => ({ ...node, workspaceRoot: true }));
         adapter.readMarkdownFiles = async (paths) => paths.map((path) => ({ path, text: files.get(path)?.content ?? '' }));
-        // As the extension: a name is looked up next to its document only.
-        adapter.readTextFile = async (name, doc) => {
-          const text = files.get(doc.slice(0, doc.lastIndexOf('/') + 1) + name)?.content;
-          if (text === undefined) throw new Error('File not found: ' + name);
-          return text;
-        };
         window.__PINS__ = { openBoard: [], saved: () => [...files].filter(([path]) => path.endsWith('.yaml')).map(([path, file]) => [path, file.content]) };
         adapter.onOpenBoard = (cb) => window.__PINS__.openBoard.push(cb);
         mountSpecBrowser(editorHost, adapter);`;
@@ -747,8 +741,7 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await page.getByRole('button', { name: 'Pin Zeta epic to the top' }).click();
     await expect(cards.first()).toContainText('Zeta epic');
     await expect(page.getByRole('button', { name: 'Unpin Zeta epic' })).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => host((h) => h.saved().map(([path]) => path))).toEqual(['web app/.spec-explorer.yaml']);
-    expect((await host((h) => h.saved()))[0][1]).toContain('  - epics/zeta.epic.md');
+    expect(await host((h) => h.saved())).toEqual([]);
   });
 
   test('@viewer the board shows saved specs before it reads the files, then adds the visuals', async ({ page }) => {

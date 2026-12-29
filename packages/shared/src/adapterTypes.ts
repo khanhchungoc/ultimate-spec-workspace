@@ -109,6 +109,8 @@ export interface UserSettings {
   specSort?: SpecSort;
   specView?: SpecView;
   specScope?: string;
+  /** Spec board, saved per workspace (personal, not in the repo): item keys pinned to the top. */
+  pinnedSpecs?: string[];
 }
 
 export type AuthorUncertaintyReason =

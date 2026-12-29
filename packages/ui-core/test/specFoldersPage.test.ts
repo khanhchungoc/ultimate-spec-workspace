@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePinnedSpecs } from '../../shared/src/specPins.ts';
 import type { StorageAdapter } from '../src/adapter.ts';
 import type { SpecItem } from '../src/specBoard.ts';
 import type { LevelChoices, LevelRow } from '../src/specClues.ts';
@@ -425,7 +424,7 @@ test('Allow keeps the choices on the page, and the preview is made again', async
   ctrl.destroy();
 });
 
-test('a save of Spec folders keeps the pins of the team file', async () => {
+test('a save of Spec folders does not store pins in the team file', async () => {
   const doc = new FakeDoc();
   const docEl = doc.createElement('div');
   let file = 'autoDetect: true\npinned:\n  - epics/a.md\n';
@@ -457,5 +456,5 @@ test('a save of Spec folders keeps the pins of the team file', async () => {
   await settle(400);
   view.destroy();
   assert.match(file, /^# Ultimate Spec Explorer/, 'the setup was written');
-  assert.deepEqual(parsePinnedSpecs(file), ['epics/a.md']);
+  assert.doesNotMatch(file, /pinned:/, 'pinned specs are not stored in the shared file');
 });
