@@ -2,7 +2,7 @@
 
 **Ngôn ngữ:** [English](README.md) · Tiếng Việt
 
-**Được tạo bởi một BA, dành cho BA (và tất cả những người khác).**
+**Được tạo bởi BA, dành cho BA**
 
 Đọc, xem xét và chỉnh sửa đặc tả của bạn như một tài liệu thực sự, với trợ lý AI ngay bên cạnh. Các tệp của bạn vẫn là Markdown thuần, nên các công cụ AI và Git tiếp tục hoạt động như trước.
 
@@ -10,11 +10,40 @@
 
 Hoạt động trên VS Code, Cursor, Kiro và Antigravity.
 
-![Giới thiệu nhanh: dán ghi chú vào khung chat AI, chỉnh sửa của AI được đánh dấu trong đặc tả, và bảng user story](docs/media/ultimate-spec-explorer-teaser.gif)
+[![Phát video giới thiệu sản phẩm](docs/media/product-demo-poster.png)](https://khanhchungoc.github.io/ultimate-spec-workspace/videos/#product-demo)
 
-## Demo
+## Bắt đầu
 
-Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một dự án mẫu nhỏ, bạn sửa thoải mái và tải lại trang để về bản gốc.
+[![Phát video: cách bắt đầu](docs/media/getting-started-poster.png)](https://khanhchungoc.github.io/ultimate-spec-workspace/videos/#getting-started)
+
+1. Cài tiện ích từ kho tiện ích của trình soạn thảo bạn dùng: VS Code, Cursor, Kiro hoặc Antigravity. Ba trình soạn thảo sau dùng Open VSX.
+2. Mở thư mục chứa các đặc tả của bạn.
+3. Mở Spec Explorer bằng một trong các nút sau:
+   - Biểu tượng **Ultimate Spec Explorer** trên thanh ngoài cùng bên trái hiện danh sách tệp của bạn.
+   - Nút **Spec Browser** ở thanh dưới cùng mở tệp bạn đang xem, hoặc trang **Home**.
+   - Biểu tượng **Ultimate Spec Explorer** ở góc trên bên phải của một tab tệp mở tệp đó.
+4. Chọn một đặc tả, hoặc bắt đầu từ trang **Home**. Home có ô tìm kiếm, bản đồ story, đặc tả vừa thay đổi, tệp gần đây và các mục đánh dấu.
+
+Tệp Markdown tự động mở tại đây. Để xem văn bản thô, chọn **⋯ → View raw**.
+
+Nếu Spec Explorer không hiển thị được tệp đang mở, chẳng hạn mã nguồn, hai nút cuối sẽ mở trang **Home**. Liên kết đến một dòng, ví dụ `spec.md#L70` trong khung chat AI, mở tại đây đúng dòng đó. Muốn giữ trình soạn thảo văn bản, hãy tắt thiết lập VS Code `baSpecBrowser.openLineLinksInViewer`.
+
+## Xem đặc tả trên bảng hoặc danh sách
+
+![Bảng epic với các cột Open, In progress và Closed cho BMAD Method, bên dưới là các bảng nhỏ của AWS AI-DLC, Spec Kit và Kiro](docs/media/readme/feature-board.png)
+
+Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs** hiển thị chúng dưới dạng cây.
+
+- Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed.
+- Chọn thẻ **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ.
+- Nhấn vào một thẻ để đọc story ngay phía trên bảng. Nhấn **Open** để mở toàn trang.
+- Ghim một epic bằng nút **pin** để giữ nó ở đầu. Mục ghim là của riêng bạn, cả nhóm không thấy.
+- Tìm theo tên, hoặc sắp xếp theo **Last updated**.
+- Trong menu **…**, chọn **Columns…** để chọn cột cho từng trạng thái. Lựa chọn này chỉ dành cho bạn.
+
+Bảng đọc các tệp Markdown của bạn và không bao giờ thay đổi chúng. Tệp nằm sau một liên kết tượng trưng (symbolic link) chỉ hiển thị một lần. Thư mục được liên kết nằm ngoài workspace chỉ được đọc sau khi bạn cho phép. Tiện ích cũng tìm đặc tả sau khi khởi động, và thanh trạng thái hiển thị số đặc tả tìm được.
+
+Bảng hỗ trợ các định dạng dưới đây. Mở demo trên trình duyệt, không cần cài đặt. Bạn sửa thoải mái, tải lại trang để về bản gốc.
 
 | Định dạng | Demo | Nội dung |
 |---|---|---|
@@ -28,159 +57,144 @@ Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một d
 | GSD | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/gsd/) | Các phase và plan trong `.planning` |
 | Backlog.md | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/backlog-md/) | Milestone, task và subtask |
 
-## Bắt đầu
+## Xem toàn cảnh trên Home
 
-![Nhấn biểu tượng Ultimate Spec Explorer được làm nổi bật ở thanh bên trái, chọn một đặc tả trong danh sách, hoặc tìm kiếm](docs/media/readme/01-get-started.gif)
+![Trang Home có bản đồ story: mỗi epic một hàng, mỗi story một ô](docs/media/readme/feature-story-map.png)
 
-1. **Cài đặt** tiện ích từ Visual Studio Marketplace.
-2. **Mở thư mục** chứa các đặc tả của bạn.
-3. **Nhấn biểu tượng Ultimate Spec Explorer** trên thanh ngoài cùng bên trái. Các tệp của bạn hiện trong danh sách bên cạnh.
-4. **Chọn một đặc tả**, hoặc bắt đầu từ trang **Home**: ô tìm kiếm, bản đồ các epic và story, đặc tả vừa thay đổi, tệp gần đây và các mục đánh dấu.
+Bản đồ story trên **Home** hiển thị mỗi epic một hàng và mỗi story một ô nhỏ. Bạn thấy tình trạng công việc trước khi mở tệp nào.
 
-Tệp Markdown tự động mở tại đây. Để xem văn bản thô, chọn **⋯ → View raw**.
+## Tiết kiệm chỗ: duyệt tệp không cần thanh bên
 
-## Mở từ bất kỳ đâu trong VS Code
+![Một đặc tả mở cạnh khung chat AI, thanh tệp bên trái đã đóng. Các cột thư mục mở ra từ đường dẫn ở trên cùng và kết thúc bằng các tiêu đề của tệp](docs/media/readme/feature-folder-columns.png)
 
-![Ba nút mở Spec Explorer, lần lượt được làm nổi bật: thanh bên trái, thanh dưới cùng, và phía trên tệp đang mở](docs/media/readme/01-open-anywhere.gif)
+Bạn không cần thanh tệp bên trái, nên đặc tả vừa vặn ở chế độ chia đôi cạnh khung chat AI.
 
-| Nút | Vị trí | Mở ra |
-|---|---|---|
-| Biểu tượng **Ultimate Spec Explorer** | Thanh ngoài cùng bên trái | Danh sách tệp của bạn |
-| Nút **Spec Browser** | Thanh dưới cùng | Tệp bạn đang mở, hoặc trang **Home** nếu không có tệp nào đang mở |
-| Biểu tượng **Ultimate Spec Explorer** | Góc trên bên phải, khi có một tab tệp đang mở | Tệp trong tab đó |
+- Nhấn vào một thư mục hoặc tệp trên đường dẫn ở trên cùng. Các thư mục mở theo dạng cột, tới tận tiêu đề của tệp.
+- Hoặc bấm `Ctrl+L` để tìm trong thư mục bạn đang chọn.
+- Kéo một tệp hoặc thư mục vào thư mục khác để di chuyển.
+- Nhấn nút cạnh ô tìm kiếm để giữ các cột mở phía trên đặc tả.
 
-Nếu Spec Explorer không hiển thị được tệp đang mở, chẳng hạn mã nguồn, hai nút cuối sẽ mở trang **Home**.
+## Cite to AI
 
-Liên kết đến một dòng trong tệp Markdown, ví dụ `spec.md#L70` trong khung chat AI, sẽ mở tại đây đúng dòng đó. Muốn giữ trình soạn thảo văn bản, hãy tắt thiết lập VS Code `baSpecBrowser.openLineLinksInViewer`.
+![Một câu và một hàng bảng được chọn trong đặc tả, và khung chat AI đã dán tên tệp, số dòng và ghi chú](docs/media/readme/feature-cite.png)
 
-## Tìm bất kỳ đặc tả nào trong vài giây
-
-![Gõ một từ rồi nhấn Enter để mở trang kết quả đầy đủ; nhấn vào một kết quả để mở đặc tả đúng vị trí đó](docs/media/readme/02-search.gif)
-
-Gõ vào ô tìm kiếm ở trên cùng rồi nhấn **Enter**. **Trang tìm kiếm** hiển thị mọi kết quả trong thư mục: mục đánh dấu, thư mục, tệp, tiêu đề và nội dung. Mỗi kết quả nội dung cho biết nó nằm dưới tiêu đề nào, nên bạn phân biệt được các kết quả trước khi mở.
-
-Tìm kiếm đọc các đặc tả và tệp dữ liệu. Bật **All files** để tìm cả trong mã nguồn. Nhấn vào thanh địa chỉ, hoặc bấm `Ctrl+L`, để mở các thư mục theo dạng cột kèm ô tìm kiếm. Việc tìm kiếm chỉ trong thư mục bạn đang chọn. Mục đầu tiên của đường dẫn là chính workspace. Bạn cũng có thể nhấn chuột phải vào một thư mục và chọn **Search in This Folder**.
-
-Nhấn vào một thư mục trong đường dẫn ở trên cùng để duyệt theo **cột**, tới tận các tiêu đề của tệp, mà không rời đặc tả đang đọc. Tệp không có tiêu đề hiển thị thời điểm sửa lần cuối và, nếu dùng Git, người đã sửa. Kéo một tệp hoặc thư mục thả vào thư mục khác để di chuyển. Nhấn nút cạnh ô tìm kiếm để giữ các cột mở phía trên đặc tả. Nếu thư mục của bạn chưa có đặc tả, trang Home cũng hiển thị các cột.
-
-Nhấn **biểu tượng đánh dấu** trong ô tìm kiếm để lưu lại một đặc tả, hoặc một mục riêng trong đó. Nhóm các mục đánh dấu vào thư mục, ví dụ mỗi bản phát hành một thư mục.
-
-## Làm việc với hai thư mục cạnh nhau
-
-![Mở một thư mục ở chế độ chia đôi, kéo một đặc tả vào đó và cập nhật các liên kết đến đặc tả](docs/media/readme/03-split-folders.gif)
-
-Nhấn chuột phải vào một thư mục và chọn **Open in Split View**. Danh sách tệp sẽ hiển thị hai nơi cùng lúc, để bạn so sánh hoặc kéo đặc tả từ nơi này sang nơi kia.
-
-Khi bạn di chuyển hoặc đổi tên một đặc tả, các liên kết đến nó từ đặc tả khác được cập nhật cho bạn. Bạn thấy những tệp nào sẽ thay đổi trước khi có gì di chuyển.
-
-## Xem epic và story trên một bảng
-
-![Mở một epic từ mục Specs dưới dạng bảng, chuyển sang dạng danh sách và mở một story từ thẻ của nó](docs/media/readme/04-board.gif)
-
-Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs** bên dưới danh sách tệp sẽ hiển thị chúng dưới dạng cây. Trỏ vào một epic để xem bao nhiêu story của nó đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Nhấn vào một thẻ để đọc story ngay phía trên bảng, hoặc nhấn vào tiêu đề của thẻ để mở toàn trang. Nếu một epic, feature hoặc story có thư mục riêng, các tệp khác trong đó hiển thị cùng với nó, và khi nhấn vào, tệp mở ra phía trên bảng. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ. Tìm theo tên epic, feature hoặc story để tập trung vào một phần, hoặc sắp xếp theo **Last updated** để xem các thay đổi mới nhất trước. Nhấn **Columns** để chọn cột cho từng trạng thái, ví dụ để chuyển trạng thái riêng "QA Passed" sang Closed. Lựa chọn này chỉ dành cho bạn và không bao giờ thay đổi tệp.
-
-Ghim một epic hoặc một mục cha khác bằng nút **pin** để giữ nó ở đầu bảng, danh sách và Home. Các mục ghim là thiết lập cá nhân cho workspace của bạn và không được lưu trong `.spec-explorer.yaml`.
-
-Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổi chúng. Tệp nằm sau một liên kết tượng trưng (symbolic link) chỉ hiển thị một lần. Thư mục được liên kết nằm ngoài workspace chỉ được đọc sau khi bạn cho phép, ngay trên bảng hoặc trên trang Spec folders. Lựa chọn này chỉ có hiệu lực trên máy của bạn. Trong VS Code, tiện ích cũng tìm đặc tả ở chế độ nền sau khi khởi động. Thanh trạng thái hiển thị số đặc tả tìm được, và một thông báo cho bạn biết một lần cho mỗi dự án. [Dùng thử với đặc tả mẫu](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
-
-## Phản hồi chính xác cho AI của bạn
-
-![Chọn văn bản và một hàng bảng, thêm ghi chú cho từng mục, rồi dán vào khung chat AI](docs/media/readme/05-cite-for-chat.gif)
-
-Bật **Cite to AI**, rồi chỉ vào phần cần chỉnh sửa:
+Bật **Cite to AI**, rồi chỉ vào phần cần sửa:
 
 - chọn một câu,
 - nhấn vào một hàng bảng,
-- kéo một khung qua hình ảnh hoặc sơ đồ,
+- kéo một khung trên hình ảnh hoặc sơ đồ,
 - hoặc thêm ghi chú cho cả tệp hay thư mục từ danh sách tệp.
 
-Viết một ghi chú ngắn cho mỗi mục. Mọi thứ được sao chép trong một lần. Dán vào khung chat AI, và AI sẽ nhận được tên tệp, đúng các dòng và ghi chú của bạn.
+Viết một ghi chú ngắn cho mỗi mục. Mọi thứ được sao chép trong một lần. Dán vào khung chat AI, và AI nhận được tên tệp, đúng các dòng và ghi chú của bạn.
 
-## Xem chính xác AI đã thay đổi gì (Beta)
+## Đọc tệp Word, Excel và PDF
 
-![Bật đánh dấu thay đổi trong Settings, sau đó chỉnh sửa của AI được đánh dấu trong bảng và được chấp nhận](docs/media/readme/06-review-changes.gif)
+![Tài liệu Word, tệp PDF và trang tính Excel hiển thị trong Spec Explorer](docs/media/readme/feature-previews.png)
 
-Tính năng này tắt cho đến khi bạn bật: mở **⋯ → Settings** và đặt **Outside change highlights** thành **On**.
+Tệp Word hiển thị theo từng trang, tệp Excel hiển thị theo từng trang tính, và tệp PDF hiển thị theo trang.
 
-Từ đó, khi một trợ lý AI hoặc đồng nghiệp chỉnh sửa đặc tả, các thay đổi được đánh dấu ngay tại vị trí xảy ra. Từ bị xóa có màu đỏ, từ được thêm có màu xanh lá, và ô trong bảng hiển thị cũ → mới.
+Với **Cite to AI**, bạn có thể thêm ghi chú cho cả một tệp Word, Excel hoặc PDF từ danh sách tệp.
 
-- **Chấp nhận hoặc từ chối** từng thay đổi, hoặc cả tệp một lần.
-- Danh sách **Changes** ở góc màn hình hiển thị mọi đặc tả đã thay đổi kể từ lần bạn xem lần cuối. Các tệp đến qua Git, chẳng hạn khi pull, không được liệt kê.
+Spec Explorer còn hiển thị:
+
+- tệp Mermaid (`.mmd`, `.mermaid`) và trang HTML,
+- hình ảnh, slide PowerPoint (`.pptx`), và tệp CSV hoặc TSV,
+- email (`.eml`, `.msg`),
+- tệp văn bản, log, JSON, YAML, TOML, INI và XML,
+- JSON Lines (`.jsonl`, `.ndjson`) và JSON có chú thích (`.jsonc`),
+- kiểm thử Gherkin (`.feature`) và tệp SQL.
+
+Các loại khác mở bằng trình xem thông thường của trình soạn thảo.
+
+## Xem bình luận Jira và Azure DevOps ngay cạnh đặc tả
+
+![Thẻ Comments cạnh đặc tả, với bình luận của ticket từ Jira và từ Azure DevOps](docs/media/readme/feature-tickets.png)
+
+Bình luận của ticket gắn với đặc tả hiển thị ở cuối đặc tả và trong thẻ **Comments**. Lần đầu, chọn Jira hoặc Azure DevOps ngay tại đó. Tính năng này chỉ có trong tiện ích của trình soạn thảo, không có trên trình duyệt.
+
+- **Azure DevOps** cần Azure CLI (`az`) kèm phần mở rộng `azure-devops`. Đăng nhập bằng `az login`.
+- **Jira** cần Atlassian TWG CLI (`twg`). Đăng nhập bằng `twg login`.
+
+Spec Explorer tìm ticket từ liên kết hoặc mã số trong đặc tả. Nếu không tìm thấy, bạn dán liên kết ticket một lần. Sau đó nó học cách các đặc tả của bạn ghi tên ticket.
+
+Bạn có thể thêm bình luận, trả lời, và gửi một bình luận cho AI bằng **Cite to AI**. Mỗi câu trả lời đính kèm tối đa 4 ảnh, mỗi ảnh tối đa 5 MB. Một số trang Jira chặn tải ảnh lên.
+
+## Đọc Given / When / Then
+
+![Các bước Given, When, Then có màu kèm bảng Examples, và hai kịch bản đó ở dạng bảng](docs/media/readme/feature-gherkin.png)
+
+Các bước được tô màu. Nhấn **Table** để xem mỗi kịch bản trên một hàng, kèm bảng **Examples**, và sửa ngay tại đó. Tệp vẫn giữ định dạng gốc.
+
+## Vẽ bằng Mermaid
+
+![Sơ đồ luồng có làn bơi với một bước đang được bấm và các đường nối của nó được tô nổi, bên dưới là sơ đồ mô hình dữ liệu](docs/media/readme/feature-mermaid.png)
+
+Văn bản Mermaid trong đặc tả hiển thị thành hình: sơ đồ luồng, sơ đồ tuần tự và sơ đồ trạng thái, mô hình dữ liệu, use case, C4 và Gantt. Các nhóm trong sơ đồ luồng hiển thị thành làn bơi (swimlane).
+
+- Ở một dòng mới, gõ `/` và chọn **Diagram**. Trình vẽ toàn màn hình mở ra. Nhấn **Done** để lưu.
+- Bấm vào sơ đồ để di chuyển và phóng to. Kéo thanh nắm bên dưới để đổi chiều cao.
+- Mở toàn màn hình, hoặc nhấn **Edit** rồi lưu lại.
+- Trong sơ đồ luồng, bấm vào một bước để lần theo các đường nối của nó.
+
+Sơ đồ và trang HTML hiển thị như trong trình duyệt. Để giúp AI vẽ chúng, mở Command Palette và chạy **Ultimate Spec Explorer: Install Ultimate Diagram Skill**.
+
+## Xem wireframe bằng ký tự
+
+![Một màn hình viết bằng ký tự, và chính màn hình đó ở dạng bản phác thảo vẽ tay](docs/media/readme/feature-wireframe.png)
+
+Các màn hình AI vẽ bằng ký tự hiển thị thành bản phác thảo vẽ tay. Nhấn **ASCII** để xem văn bản.
+
+## Tìm kiếm
+
+![Trang tìm kiếm với các kết quả trong nội dung cho từ khóa "check in" ở nhiều tệp](docs/media/readme/feature-search.png)
+
+Gõ vào ô tìm kiếm ở trên cùng rồi nhấn **Enter**. Trang tìm kiếm hiển thị mọi kết quả trong mục đánh dấu, thư mục, tệp, tiêu đề và nội dung. Mỗi kết quả nội dung cho biết nó nằm dưới tiêu đề nào.
+
+Tìm kiếm đọc các đặc tả và tệp dữ liệu. Bật **All files** để tìm cả mã nguồn. Để tìm trong một thư mục, nhấn chuột phải vào nó và chọn **Search in This Folder**.
+
+## Đánh dấu để mở lại
+
+![Mục Bookmarks dưới danh sách tệp, và đặc tả mở đúng phần đã đánh dấu](docs/media/readme/feature-bookmarks.png)
+
+Nhấn biểu tượng đánh dấu trong ô tìm kiếm để lưu một đặc tả, hoặc một phần của nó. Xếp các mục đánh dấu vào thư mục, ví dụ mỗi bản phát hành một thư mục.
+
+## Làm việc với hai thư mục cạnh nhau
+
+![Danh sách tệp ở chế độ chia đôi, và câu hỏi cập nhật liên kết trước khi một đặc tả được di chuyển](docs/media/readme/feature-split.png)
+
+Nhấn chuột phải vào một thư mục và chọn **Open in Split View**. Bạn có thể so sánh hai thư mục hoặc kéo đặc tả từ bên này sang bên kia. Khi bạn di chuyển hoặc đổi tên một đặc tả, liên kết đến nó trong đặc tả khác được cập nhật. Bạn thấy tệp nào sẽ thay đổi trước khi có gì di chuyển.
+
+Để đưa tệp từ máy tính vào, hãy sao chép tệp, nhấn vào một thư mục trong danh sách, rồi bấm **Ctrl+V** (**Cmd+V** trên Mac). Bạn cũng có thể kéo thả. Trong VS Code, giữ **Shift** khi thả.
 
 ## Chỉnh sửa như một tài liệu
 
-![Gõ vào một ô của bảng, mở menu cột và xem bảng toàn màn hình](docs/media/readme/07-tables.gif)
+![Một bảng trong trình xem với menu cột đang mở, và nút Save sau khi sửa](docs/media/readme/feature-edit.png)
 
-Nhấn vào bất kỳ đâu và gõ. Thêm tiêu đề, danh sách, khối ghi chú, hộp kiểm, liên kết và mã từ thanh công cụ. Văn bản, bảng và hình ảnh bạn dán từ Word, Excel hoặc trang web được chuyển thành Markdown gọn gàng.
+Nhấn vào bất kỳ đâu và gõ. Thêm tiêu đề, danh sách, khối ghi chú, hộp kiểm, liên kết và mã từ thanh công cụ. Văn bản, bảng và hình ảnh dán từ Word, Excel hoặc trang web được chuyển thành Markdown gọn gàng.
 
-Bảng hoạt động như bảng tính:
+Bảng hoạt động như bảng tính. Bạn có thể di chuyển và đổi kích thước hàng và cột, cố định các cột đầu, sao chép dưới dạng CSV hoặc Markdown, và mở bảng toàn màn hình.
 
-- chèn, di chuyển và đổi kích thước hàng và cột;
-- cố định các cột đầu khi cuộn ngang;
-- sao chép dưới dạng CSV hoặc Markdown;
-- mở một bảng rộng toàn màn hình.
-
-Khi lưu, chỉ những dòng bạn đã sửa được thay đổi, nên người đánh giá thấy các khác biệt nhỏ và gọn gàng. Nếu lỡ hủy các chỉnh sửa, bạn có vài giây để nhấn **Undo** và lấy lại chúng.
-
-### Tiêu chí chấp nhận dưới dạng bảng
-
-![Các bước Given / When / Then có màu, được chuyển thành bảng với mỗi kịch bản một hàng](docs/media/readme/08-acceptance-criteria.gif)
-
-Các bước Given / When / Then được tô màu để dễ đọc. Nhấn **Table** để xem mỗi kịch bản trên một hàng và chỉnh sửa ngay tại đó. Tệp vẫn giữ định dạng gốc.
-
-## Sơ đồ và wireframe ngay trong đặc tả
-
-![Sơ đồ luồng đăng ký được viết bằng văn bản, hiển thị thành sơ đồ và mở toàn màn hình](docs/media/readme/09-diagrams.gif)
-
-Sơ đồ Mermaid viết trong đặc tả sẽ hiển thị thành hình: sơ đồ luồng, sơ đồ tuần tự, sơ đồ trạng thái, mô hình dữ liệu, use case, C4 và Gantt. Bấm vào sơ đồ để di chuyển và phóng to, kéo thanh nắm bên dưới để đổi chiều cao. Bạn cũng có thể mở toàn màn hình, hoặc bấm **Edit** để chỉnh sửa rồi lưu lại.
-
-![Một màn hình vẽ bằng ký tự, hiển thị thành bản phác thảo vẽ tay](docs/media/readme/10-wireframes.gif)
-
-Các màn hình mà AI vẽ bằng ký tự sẽ hiển thị thành bản phác thảo vẽ tay. Nhấn **ASCII** để xem văn bản gốc.
-
-Trang và sơ đồ HTML hiển thị như trong trình duyệt. Kỹ năng **Ultimate Diagram** đi kèm giúp trợ lý AI vẽ chúng. Để thêm kỹ năng này, mở Command Palette và chạy **Ultimate Spec Explorer: Install Ultimate Diagram Skill**.
-
-## Thảo luận với người đánh giá
-
-![Trả lời một bình luận trên một câu, rồi đánh dấu đã giải quyết](docs/media/readme/11-comments.gif)
-
-Bình luận trên một câu, một hàng bảng hoặc cả một phần. Trả lời, đánh dấu đã giải quyết, và xem ai đã viết gì sau khi tệp được lưu vào Git. Bình luận được lưu bên trong đặc tả, nên đi cùng đặc tả.
+Khi lưu, chỉ những dòng bạn đã sửa được thay đổi. Nếu lỡ hủy các chỉnh sửa, bạn có vài giây để nhấn **Undo** và lấy lại.
 
 ## Xem lịch sử của một đặc tả
 
-![Chọn một phiên bản trong File info, History; các từ mà phiên bản đó thay đổi được đánh dấu trong đặc tả](docs/media/readme/12-history.gif)
+![Một phiên bản được chọn trong History, giá trị cũ và mới được đánh dấu trong bảng, kèm nút khôi phục phiên bản](docs/media/readme/feature-history.png)
 
-Mở thanh bên phải và xem mục **File info → History**. Chọn một phiên bản để xem phiên bản đó đã thay đổi gì, được đánh dấu ngay trong đặc tả. **Restore this version** đưa văn bản cũ trở lại dưới dạng một chỉnh sửa chưa lưu để bạn kiểm tra trước.
+Mở thanh bên phải và xem mục **File info → History**. Chọn một phiên bản để xem thay đổi của nó. **Restore this version** đưa văn bản cũ trở lại dưới dạng một chỉnh sửa chưa lưu để bạn kiểm tra trước.
 
-Lịch sử cần thư mục được quản lý bằng Git, công cụ mà hầu hết các nhóm đã sử dụng. Nếu thư mục của bạn chưa có, nhấn chuột phải vào thư mục và chọn **Show More → Turn on Version History**.
+Lịch sử cần thư mục được quản lý bằng Git. Nếu chưa có, nhấn chuột phải vào thư mục và chọn **Show More → Turn on Version History**.
 
-## Lưu và chia sẻ công việc bằng Git
+## Theo dõi đặc tả được liên kết
 
-![Thẻ Changes liệt kê ba tệp; Commit & Push hỏi nội dung mô tả rồi gửi chúng đi](docs/media/readme/13-commit-and-push.gif)
+![Thẻ References liệt kê đặc tả có liên kết đến đặc tả đang mở](docs/media/readme/feature-references.png)
 
-Thẻ **Changes** phía trên danh sách tệp hiển thị các tệp bạn chưa commit. Nhấn **Commit & Push**, kiểm tra nội dung mô tả, và thay đổi của bạn được gửi đến cả nhóm. Bạn cũng có thể hủy những thay đổi không cần.
+Thẻ **References** hiển thị các đặc tả có liên kết đến đặc tả đang mở. Nhấn vào một liên kết trong đặc tả để đọc đặc tả kia trong khung xem trước phủ lên trang. Đóng lại để tiếp tục ở vị trí cũ, hoặc chọn **Open in Tab**.
 
-## Theo dõi liên kết mà không mất vị trí
+## Ngoài ra còn có
 
-![Nhấn vào liên kết đến một đặc tả khác để xem nó phủ lên trang; đóng lại để trở về đúng vị trí cũ](docs/media/readme/14-linked-specs.gif)
-
-Nhấn vào liên kết đến một đặc tả khác để đọc nó trong khung xem trước phủ lên trang của bạn. Đóng lại để tiếp tục ở vị trí cũ, hoặc chọn **Open in Tab** khi bạn cần xem thêm. Liên kết web mở trong trình duyệt.
-
-## Mở được nhiều hơn Markdown
-
-Ngoài đặc tả, Ultimate Spec Explorer còn hiển thị:
-
-- tệp Mermaid (`.mmd`, `.mermaid`) và trang HTML;
-- hình ảnh và PDF;
-- tệp Word (`.docx`), theo từng trang như trong Word;
-- slide PowerPoint (`.pptx`);
-- bảng tính Excel (`.xlsx`) và tệp CSV / TSV;
-- email (`.eml`, `.msg`);
-- tệp văn bản, log, JSON, YAML, TOML, INI và XML;
-- JSON Lines (`.jsonl`, `.ndjson`) và JSON có chú thích (`.jsonc`);
-- kiểm thử Gherkin (`.feature`) và tệp SQL.
-
-Các loại khác sẽ mở bằng trình xem thông thường của trình soạn thảo.
+- **Xem lại thay đổi của AI (Beta).** Mở **⋯ → Settings** và đặt **Outside change highlights** thành **On**. Thay đổi của trợ lý AI hoặc đồng nghiệp sẽ được đánh dấu. Bạn chấp nhận hoặc từ chối từng thay đổi. Các tệp đến qua Git không được liệt kê.
+- **Bình luận trong tệp.** Bình luận trên một câu, một hàng bảng hoặc một phần. Bình luận được lưu trong đặc tả, nên đi cùng đặc tả.
+- **Commit & Push.** Thẻ **Changes** hiển thị các tệp chưa commit. Nhấn **Commit & Push** để gửi cho cả nhóm, hoặc hủy những thay đổi không cần.
 
 ## Hai cách sử dụng
 
@@ -220,7 +234,7 @@ Lớp dùng chung nằm trong `packages/ui-core`. Tiện ích IDE và ứng dụ
 
 README tiếng Việt (`README.vi.md`) là bản dịch thủ công và không được đồng bộ tự động. Khi thay đổi `README.md`, hãy cập nhật cả bản này.
 
-Các đoạn video ngắn trong README được quay bằng `node scripts/demo-video/record-readme-clips.mjs` (cách cài đặt: [scripts/demo-video](scripts/demo-video/README.md)).
+Các ảnh trong README được tạo bằng `node scripts/demo-video/capture-readme-shots.mjs <name>` (cách cài đặt: [scripts/demo-video](scripts/demo-video/README.md)).
 
 <details>
 <summary>Xuất bản và ghi chú phát hành</summary>

@@ -2,8 +2,9 @@
 // Runs the demo app in `?shots` mode (bookmarks, comments, history and search fixtures).
 //
 //   npm run build --workspace=packages/ui-core
-//   node scripts/demo-video/capture-readme-shots.mjs
+//   node scripts/demo-video/capture-readme-shots.mjs [shot names]
 //
+// The `feature-*` pictures are in capture-readme-features.mjs.
 // Writes PNGs to docs/media/readme/ (override with README_SHOTS_OUT).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -11,11 +12,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DESIGN_BOARD } from './designBoard.mjs';
+import { ANNOTATION } from './annotation-style.mjs';
+import { readmeFeatures } from './capture-readme-features.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const OUT = path.resolve(process.env.README_SHOTS_OUT || path.join(REPO_ROOT, 'docs', 'media', 'readme'));
 const URL = 'http://localhost:4179/';
+const IDE_PORT = 4192;
+const WEB_PORT = 4193;
 
 // Same lookup as record-demo.mjs: local playwright-core, DEMO_VIDEO_TOOLS_DIR, then a global playwright.
 async function loadChromium() {
@@ -30,9 +35,10 @@ async function loadChromium() {
   return (await import(pathToFileURL(fallback).href)).chromium;
 }
 
-function startVite() {
+function startVite(args = ['--config', path.join(__dirname, 'vite.demo.config.mjs')], port = 4179) {
   const viteBin = path.join(REPO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-  const child = spawn(process.execPath, [viteBin, '--config', path.join(__dirname, 'vite.demo.config.mjs')], {
+  // `--bypass-lock`: another dev server for this repository may run on its own port.
+  const child = spawn(process.execPath, [viteBin, ...args, '--port', String(port), '--strictPort', '--bypass-lock'], {
     cwd: REPO_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -40,7 +46,7 @@ function startVite() {
     let out = '';
     child.stdout.on('data', (d) => {
       out += d.toString();
-      if (out.includes('4179')) resolve(child);
+      if (out.includes(String(port))) resolve(child);
     });
     child.stderr.on('data', (d) => (out += d.toString()));
     child.on('exit', (code) => reject(new Error(`Vite exited early (${code}): ${out}`)));
@@ -49,7 +55,7 @@ function startVite() {
 }
 
 /**
- * Draws guide marks over the page: an orange ring around each target and a large label near it.
+ * Draws guide marks over the page: an coloured ring around each target and a large label near it.
  * A mark finds its target by `selector`, optionally the first match containing `text`.
  * Each label is placed automatically: of many spots around its target, it takes the closest one
  * that stays inside `clip` and hides no visible text, no other target and no other label
@@ -57,11 +63,12 @@ function startVite() {
  */
 async function annotate(page, marks, clip) {
   await page.evaluate(
-    ([list, c]) => {
+    ([list, c, colour]) => {
       document.querySelectorAll('.readme-mark').forEach((el) => el.remove());
       const add = (el) => {
         el.classList.add('readme-mark');
-        document.body.appendChild(el);
+        // A full-screen element covers the page, so a mark goes inside it.
+        (document.fullscreenElement ?? document.body).appendChild(el);
         return el;
       };
       const overlap = (a, b) =>
@@ -122,8 +129,8 @@ async function annotate(page, marks, clip) {
             position: 'fixed', zIndex: 99999, pointerEvents: 'none',
             left: `${r.left - pad}px`, top: `${r.top - pad}px`,
             width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px`,
-            border: '3px solid #f97316', borderRadius: `${m.radius ?? 10}px`,
-            boxShadow: '0 0 0 5px rgba(249,115,22,0.2)',
+            border: `3px solid ${colour.border}`, borderRadius: `${m.radius ?? 10}px`,
+            boxShadow: `0 0 0 5px ${colour.fill}99`,
           });
         }
         if (!m.label) continue;
@@ -132,11 +139,11 @@ async function annotate(page, marks, clip) {
         tag.classList.add('readme-label');
         tag.innerHTML =
           (m.step
-            ? `<b style="display:inline-grid;place-items:center;width:${size + 9}px;height:${size + 9}px;border-radius:50%;background:#fff;color:#c2410c;margin-right:10px;font-size:${size - 3}px;flex:none">${m.step}</b>`
+            ? `<b style="display:inline-grid;place-items:center;width:${size + 9}px;height:${size + 9}px;border-radius:50%;background:${colour.text};color:${colour.fill};margin-right:10px;font-size:${size - 3}px;flex:none">${m.step}</b>`
             : '') + `<span>${m.label}</span>`;
         Object.assign(tag.style, {
           position: 'fixed', zIndex: 100000, pointerEvents: 'none', left: '0px', top: '0px',
-          background: '#ea580c', color: '#fff', font: `700 ${size}px/1.25 Inter, system-ui, sans-serif`,
+          background: colour.fill, color: colour.text, border: `2px solid ${colour.border}`, font: `700 ${size}px/1.25 Inter, system-ui, sans-serif`,
           padding: '10px 16px', borderRadius: '12px', maxWidth: `${m.maxWidth ?? 420}px`,
           boxShadow: '0 8px 24px rgba(15,23,42,0.28)', display: 'flex', alignItems: 'center',
         });
@@ -194,11 +201,11 @@ async function annotate(page, marks, clip) {
           const [sx, sy, ex, ey] = connector(r, pad, best.box, cx, cy);
           const svg = add(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
           Object.assign(svg.style, { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', zIndex: 99998, pointerEvents: 'none' });
-          svg.innerHTML = `<path d="M${sx} ${sy} L ${ex} ${ey}" stroke="#ea580c" stroke-width="3" fill="none" stroke-dasharray="7 5"/>`;
+          svg.innerHTML = `<path d="M${sx} ${sy} L ${ex} ${ey}" stroke="${colour.border}" stroke-width="3" fill="none" stroke-dasharray="7 5"/>`;
         }
       }
     },
-    [marks, clip]
+    [marks, clip, ANNOTATION]
   );
 }
 
@@ -487,15 +494,35 @@ const SHOTS = {
 
 const only = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
-const vite = await startVite();
 const chromium = await loadChromium();
 const browser = await chromium.launch(process.env.DEMO_BROWSER_PATH ? { executablePath: process.env.DEMO_BROWSER_PATH } : {});
+// Shots that build on each other share a page; the rest start fresh.
+const groups = [['start', 'find'], ['review'], ['history'], ['cite'], ['comments', 'tables', 'diagrams', 'linked', 'external']]
+  // A name on the command line re-captures that shot's whole group.
+  .filter((group) => !only.length || group.some((n) => only.includes(n)));
+let vite;
 try {
-  // Shots that build on each other share a page; the rest start fresh.
-  const groups = [['start', 'find'], ['review'], ['history'], ['cite'], ['comments', 'tables', 'diagrams', 'linked', 'external']];
+  const features = readmeFeatures({ OUT, WEB_PORT, IDE_PORT, annotate, shot, checkLabels });
+  const servers = { web: () => startVite(['packages/web'], WEB_PORT), ide: () => startVite(undefined, IDE_PORT) };
+  for (const [host, shots] of Object.entries(features)) {
+    const picked = Object.entries(shots).filter(([name]) => !only.length || only.includes(name));
+    if (!picked.length) continue;
+    vite = await servers[host]();
+    for (const [name, capture] of picked) {
+      // One failed picture does not stop the others, and the run still ends with an error.
+      try {
+        await capture(browser);
+        console.log(`  ${name}`);
+      } catch (error) {
+        console.error(`  ! ${name}: ${error.message.split('\n').slice(0, 4).join(' ')}`);
+        process.exitCode = 1;
+        await Promise.all(browser.contexts().map((context) => context.close()));
+      }
+    }
+    vite.kill();
+  }
+  if (groups.length) vite = await startVite();
   for (const group of groups) {
-    // A name on the command line re-captures that shot's whole group.
-    if (only.length && !group.some((n) => only.includes(n))) continue;
     const page = await fresh(browser);
     for (const name of group) {
       await SHOTS[name](page);
@@ -505,5 +532,5 @@ try {
   }
 } finally {
   await browser.close();
-  vite.kill();
+  vite?.kill();
 }

@@ -6,6 +6,19 @@ Automated Playwright + FFmpeg pipeline that records **Ultimate Spec Explorer** r
 2. `ultimate-spec-explorer-demo-mobile.mp4` — Mobile-friendly 720p zoom-follow version that smoothly zooms in and follows cursor actions.
 3. `ultimate-spec-explorer-teaser.gif` — A teaser cut from the demo video. The README uses the teaser from `record-readme-clips.mjs` instead (see below), so do not copy this one.
 
+## Product demo and getting-started videos
+
+`record-videos.mjs` records two MP4 files (1920x1080, caption bubbles beside the action in the colours of `annotation-style.mjs`, eased zoom) on the BMAD sample of the web demo: `product-demo.mp4` and `getting-started.mp4`.
+
+```bash
+npm run build --workspace=packages/ui-core
+node scripts/demo-video/record-videos.mjs          # both videos
+node scripts/demo-video/record-videos.mjs product  # or: start
+node scripts/demo-video/record-videos.mjs --posters # also the two *-poster.png in docs/media/
+```
+
+Outputs are written to `scripts/demo-video/.out/videos/` unless `DEMO_VIDEO_OUT` is set. The scenes are in `video-scenes.mjs`. `stage.mjs` holds what this script shares with `record-readme-clips.mjs`.
+
 ## Prerequisites
 
 - Built UI core: `npm run build --workspace=packages/ui-core`
