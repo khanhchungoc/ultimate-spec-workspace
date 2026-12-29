@@ -283,9 +283,9 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story 7.');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp h1')).toContainText('Reports and exports');
-    // A folder that is no item shows in the files.
+    // A folder that is no item opens in the columns.
     await search('user-stories', /^Expand user-stories/);
-    await expect(page.locator('#app .sb-tree [data-open-path="user-stories/us-1.us.md"]')).toBeVisible();
+    await expect(page.locator('.sb-colb').getByRole('option', { name: 'us-1.us.md' })).toBeVisible();
   });
 
   test('an epic without stories is a card, and its items open inside it', async ({ page }) => {
