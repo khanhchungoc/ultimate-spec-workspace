@@ -42,6 +42,7 @@ export interface RemoteInlineImageHydrateOpts {
   ticket: RemoteTicketRef;
   comment: RemoteCommentItem;
   cache: Map<string, string | null>;
+  inFlight?: Map<string, Promise<string | null>>;
   fetchImage?: (req: RemoteImageFetchRequest) => Promise<RemoteImageFetchResult>;
   openExternalUrl: (url: string) => void;
 }
@@ -83,7 +84,7 @@ function mountInlineImageButton(
 }
 
 export function hydrateRemoteInlineImages(opts: RemoteInlineImageHydrateOpts): void {
-  const { bodyEl, ticket, comment, cache, fetchImage, openExternalUrl } = opts;
+  const { bodyEl, ticket, comment, cache, inFlight, fetchImage, openExternalUrl } = opts;
   if (!fetchImage || !comment.images?.length) return;
 
   const byToken = new Map<string, RemoteImageAttachment>();
@@ -102,29 +103,36 @@ export function hydrateRemoteInlineImages(opts: RemoteInlineImageHydrateOpts): v
       return;
     }
 
-    placeholder.classList.add('sb-remote-inline-img-loading');
-    void fetchImage({
-      platform: ticket.platform,
-      ticket,
-      ...(img.url ? { imageUrl: img.url } : {}),
-      ...(img.attachmentId ? { attachmentId: img.attachmentId } : {}),
-    }).then(
-      (res) => {
-        placeholder.classList.remove('sb-remote-inline-img-loading');
-        if (!res.ok || !res.dataUrl) {
+    let reqPromise = inFlight?.get(key);
+    if (!reqPromise) {
+      reqPromise = fetchImage({
+        platform: ticket.platform,
+        ticket,
+        ...(img.url ? { imageUrl: img.url } : {}),
+        ...(img.attachmentId ? { attachmentId: img.attachmentId } : {}),
+      }).then(
+        (res) => {
+          const val = res.ok && res.dataUrl ? res.dataUrl : null;
+          cache.set(key, val);
+          return val;
+        },
+        () => {
           cache.set(key, null);
-          return;
+          return null;
         }
-        cache.set(key, res.dataUrl);
-        if (placeholder.isConnected) {
-          mountInlineImageButton(placeholder, res.dataUrl, img, ticket, openExternalUrl);
-        }
-      },
-      () => {
-        placeholder.classList.remove('sb-remote-inline-img-loading');
-        cache.set(key, null);
+      ).finally(() => {
+        inFlight?.delete(key);
+      });
+      inFlight?.set(key, reqPromise);
+    }
+
+    placeholder.classList.add('sb-remote-inline-img-loading');
+    void reqPromise.then((dataUrl) => {
+      placeholder.classList.remove('sb-remote-inline-img-loading');
+      if (dataUrl && placeholder.isConnected) {
+        mountInlineImageButton(placeholder, dataUrl, img, ticket, openExternalUrl);
       }
-    );
+    });
   });
 }
 
@@ -152,6 +160,7 @@ export interface RemoteCommentRowOpts {
   now: number;
   isReply: boolean;
   imageCache: Map<string, string | null>;
+  inFlightImages?: Map<string, Promise<string | null>>;
   fetchImage?: (req: RemoteImageFetchRequest) => Promise<RemoteImageFetchResult>;
   onOpenExternal: (url: string) => void;
   onCiteToAi: (text: string, specPath: string) => void;
@@ -187,7 +196,7 @@ export function buildRemoteCommentRowEl(doc: Document, opts: RemoteCommentRowOpt
   });
   hydrateRemoteInlineImages({
     bodyEl: body, ticket: opts.ticket, comment: opts.comment,
-    cache: opts.imageCache, fetchImage: opts.fetchImage, openExternalUrl: opts.onOpenExternal,
+    cache: opts.imageCache, inFlight: opts.inFlightImages, fetchImage: opts.fetchImage, openExternalUrl: opts.onOpenExternal,
   });
 
   entry.append(line, body);
