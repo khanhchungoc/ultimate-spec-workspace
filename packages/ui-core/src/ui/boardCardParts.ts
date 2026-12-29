@@ -4,6 +4,7 @@ import type { SpecVisual } from '../markdown/specVisuals.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { canPin } from '../specView.ts';
 import type { SpecModel, SpecNode } from '../specView.ts';
+import type { BoardTicket } from './boardTickets.ts';
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg, treeFileIconHtml } from './icons.ts';
@@ -17,6 +18,8 @@ export interface BoardPageMarks {
   changes?: ReadonlyMap<string, FileChangeState>;
   /** Wireframes, diagrams and images of each spec. */
   visuals?: ReadonlyMap<string, readonly SpecVisual[]>;
+  /** The Jira issue or ADO work item of each spec. */
+  tickets?: ReadonlyMap<string, BoardTicket>;
   /** The other files in the folder of each item. */
   files?: SpecFiles;
   /** This workspace can save pins. */
@@ -128,13 +131,23 @@ function fileHtml(folder: string, path: string): string {
 /** What a click does with an item: `data-bp-peek` shows its spec in the sheet, `data-bp-scope` opens its board. */
 type OpenAttribute = 'data-bp-peek' | 'data-bp-scope';
 
-/** The mark of the item's own file, then a dot if something below it changed. */
+/** One mark: that of the item's own file, or a dot if only something below it changed. */
 export function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNode, opens: OpenAttribute = 'data-bp-peek', isBelow = Boolean(node && hasChangeBelow(marks, node))): string {
   if (!marks.changes?.size) return '';
   const own = changeMarkerHtml(false, changeOf(marks, item) ?? null);
-  const below = changeMarkerHtml(true, isBelow ? { updating: false } : null);
+  const below = changeMarkerHtml(true, isBelow && !own.html ? { updating: false } : null);
   if (!own.html && !below.html) return '';
   return `<span class="sb-bp-change${own.cls}"${item?.path ? ` ${opens}="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
+}
+
+/** The mark of a spec with a ticket. A click opens the ticket, or the spec if it names several. No ticket number. */
+export function ticketHtml(marks: BoardPageMarks, item: SpecItem | null): string {
+  const ticket = item && marks.tickets?.get(item.key);
+  if (!ticket || changeOf(marks, item)?.kind === 'deleted') return '';
+  const name = ticket.platform === 'jira' ? 'Jira' : 'ADO';
+  const text = ticket.url ? `Linked to ${name}` : `Several ${ticket.mixed ? 'Jira/ADO' : name} tickets. Open the spec to choose.`;
+  const action = ticket.url ? 'data-bp-ticket' : 'data-bp-peek';
+  return `<button type="button" class="sb-bp-ticket sb-icon-btn is-sm" ${action}="${escapeHtml(item.key)}" title="${text}" aria-label="${text}">${iconSvg('external', 11)}</button>`;
 }
 
 /** The pin button of a parent, on a card or a list row. A deleted item has none. */

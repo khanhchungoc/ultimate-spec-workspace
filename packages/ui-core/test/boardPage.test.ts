@@ -97,6 +97,9 @@ test('new and changed files have the mark of the file list, and parents have a d
   const own = render({ ...d, view: 'list', changes: new Map([[epic.key, { kind: 'changed', updating: false }]]) });
   assert.ok(own.includes('title="Updated"'));
   assert.equal(own.includes('data-kind="folder"'), false);
+  // The epic file and a story of it changed: still one mark.
+  const both = render({ ...d, view: 'list', changes: new Map([...changes, [epic.key, { kind: 'changed', updating: false }]]) });
+  assert.equal(count(both, 'data-kind="folder"'), 0, 'the row of the epic has its own mark only');
 });
 
 test('visuals: the names in the hint, and the mark of a changed wireframe', () => {

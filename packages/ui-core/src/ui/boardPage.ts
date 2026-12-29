@@ -5,7 +5,7 @@ import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../spec
 import { statusKey } from '../specStatus.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs, specCrumbLabel } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
-import { changeHtml, changeOf, filesButtonHtml, filesHtml, filesKey, filesOf, fileParts, hasChangeBelow, hidden, itemsHtml, itemsKey, mark, pinHtml, visualChangeOf, visualsHtml, type BoardPageMarks } from './boardCardParts.ts';
+import { changeHtml, changeOf, filesButtonHtml, filesHtml, filesKey, filesOf, fileParts, hasChangeBelow, hidden, itemsHtml, itemsKey, mark, pinHtml, ticketHtml, visualChangeOf, visualsHtml, type BoardPageMarks } from './boardCardParts.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuEntry, type ContextMenuItem } from './contextMenu.ts';
 import { parentDir } from './fileManage.ts';
 import { iconSvg, treeChevronHtml, TREE_SPACER_HTML, type IconName } from './icons.ts';
@@ -42,6 +42,7 @@ export interface BoardPageData extends BoardPageMarks {
 export interface BoardPageHost {
   /** Shows a file that belongs to an item over the board. */
   previewFile(path: string): void;
+  openTicket?(url: string): void;
   /** Shows the wireframes, diagrams and images of a spec over the board. */
   openVisuals(key: string): void;
   /**
@@ -87,7 +88,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-pin', 'data-bp-copy', 'data-bp-tab', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
+const FOCUS_KEYS = ['data-bp-pin', 'data-bp-ticket', 'data-bp-copy', 'data-bp-tab', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
 
 /** The priority as an icon and a word. */
 const priorityHtml = (priority: PriorityLevel): string => renderPriorityBadgeHtml(priority);
@@ -209,7 +210,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item, isReadable && !isStory));
-  meta.push(kindHtml(item));
+  meta.push(kindHtml(item), ticketHtml(marks, item));
   // The column title already says a status with the same name.
   if (isStory && item.status.trim() && statusKey(item.status) !== statusKey(COLUMN_NAMES[column ?? 'none'])) {
     meta.push(`<span class="sb-bp-state sb-truncate" title="${escapeHtml(item.status)}">${hidden('Status: ')}${escapeHtml(item.status)}</span>`);
@@ -288,7 +289,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${pinHtml(marks, item)}${copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek', isBelow)}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${ticketHtml(marks, item)}${pinHtml(marks, item)}${copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek', isBelow)}</div></td>` +
       `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
       `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
@@ -636,7 +637,7 @@ export function createBoardPage(
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
     const hit = event.target as Element;
-    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-all-folders],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-ticket],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-all-folders],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
       rowTarget(hit);
     if (!el) return;
     const peek = el.getAttribute('data-bp-peek');
@@ -649,10 +650,13 @@ export function createBoardPage(
     const file = el.getAttribute('data-bp-file');
     const copy = el.getAttribute('data-bp-copy');
     const pin = el.getAttribute('data-bp-pin');
+    const ticket = el.getAttribute('data-bp-ticket');
     if (el.getAttribute('data-bp-all-folders') !== null) {
       host.showAllFolders?.();
     } else if (pin !== null) {
       host.togglePin?.(pin);
+    } else if (ticket !== null) {
+      host.openTicket?.(current.tickets!.get(ticket)!.url!);
     } else if (copy !== null) {
       host.copyPath?.(copy);
       el.innerHTML = iconSvg('check', 14);
@@ -754,7 +758,7 @@ export function createBoardPage(
       const focused = container.ownerDocument?.activeElement;
       const focus = focused && container.contains(focused) ? FOCUS_KEYS.find((name) => focused.hasAttribute(name)) : undefined;
       const sameScope = next.scope === current.scope;
-      if (sameScope && next.model === current.model && next.sort === current.sort && next.times === current.times && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.files === current.files && next.widths === current.widths && next.failed === current.failed && next.about?.summary === current.about?.summary && next.page?.tabs === current.page?.tabs) return;
+      if (sameScope && next.model === current.model && next.sort === current.sort && next.times === current.times && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.tickets === current.tickets && next.files === current.files && next.widths === current.widths && next.failed === current.failed && next.about?.summary === current.about?.summary && next.page?.tabs === current.page?.tabs) return;
       const keepTools = sameScope && next.view === current.view && hasTools(current) && hasTools(next);
       const scrollTop = scroller.scrollTop;
       current = next;
