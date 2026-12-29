@@ -17,6 +17,7 @@ export interface RemoteCommentsFeatureDeps {
   rightPanelEl: HTMLElement;
   getSpecModel: () => SpecModel | null;
   readSiblingText: (path: string) => string | null;
+  isDocBottomEligible?: () => boolean;
   saveSettings: () => void;
   showStatus: (message: string) => void;
 }
@@ -24,6 +25,12 @@ export interface RemoteCommentsFeatureDeps {
 export interface RemoteCommentsFeature {
   /** Prepares the Comments pane with a Remote Comments host above the local Markdown comments host. */
   mountHosts(paneEl: HTMLElement): void;
+  /** Returns the stable bottom-of-document host element when in Spec mode and eligible, else null. */
+  docHost(canShow: boolean): HTMLElement | null;
+  /** Syncs visibility and mounting of the doc-bottom host when switching Spec/Board/List/Files tabs. */
+  syncDocBottom(): void;
+  /** Detaches active remote comment hosts when the document view or right panel is cleared. */
+  clearDocBottom(): void;
   /** Updates local Markdown comments in their host and syncs remote comments for Spec mode. */
   syncWithLocal(
     updateLocal: (host: HTMLElement | null) => void,
@@ -57,10 +64,12 @@ export function createRemoteCommentsFeature(
   const supported = Boolean(adapter.capabilities.remoteComments && adapter.remoteComments);
 
   let remoteHostEl: HTMLElement | null = null;
+  let docBottomEl: HTMLElement | null = null;
   let localHeaderEl: HTMLElement | null = null;
   let localHostEl: HTMLElement | null = null;
   let section: RemoteCommentsSectionController | null = null;
   let syncSeq = 0;
+  let lastSyncedPath = '';
   let localCount = 0;
   let localTotal = 0;
   let remoteCount = 0;
@@ -191,6 +200,14 @@ export function createRemoteCommentsFeature(
     return specFilePath(model, path).length > 0;
   }
 
+  function isDocBottomVisible(path: string): boolean {
+    return (
+      Boolean(docBottomEl && docBottomEl.isConnected) &&
+      isInSpecMode(path) &&
+      (deps.isDocBottomEligible?.() ?? true)
+    );
+  }
+
   async function collectSiblings(activePath: string): Promise<{ path: string; content: string }[]> {
     const dir = parentFolderOf(activePath);
     if (!dir) return [];
@@ -243,6 +260,30 @@ export function createRemoteCommentsFeature(
     remoteHostEl = rHost;
     localHeaderEl = localLabel;
     localHostEl = lHost;
+    section?.setHost('panel', rHost, lastSyncedPath === session.activePath);
+  }
+
+  function docHost(canShow: boolean): HTMLElement | null {
+    if (!supported || !canShow || !isInSpecMode(session.activePath)) return null;
+    if (!docBottomEl) {
+      docBottomEl = document.createElement('div');
+      docBottomEl.className = 'sb-doc-remote-comments';
+    }
+    return docBottomEl;
+  }
+
+  function syncDocBottom(): void {
+    if (!supported || !section) return;
+    const showBottom = isDocBottomVisible(session.activePath);
+    if (docBottomEl) docBottomEl.hidden = !showBottom;
+    section.setHost('doc-bottom', showBottom ? docBottomEl : null);
+  }
+
+  function clearDocBottom(): void {
+    if (!supported || !section) return;
+    if (docBottomEl) docBottomEl.hidden = true;
+    section.setHost('doc-bottom', null);
+    section.setHost('panel', null);
   }
 
   function syncWithLocal(
@@ -262,23 +303,30 @@ export function createRemoteCommentsFeature(
     const activePath = session.activePath;
     const specContent = session.currentText;
     if (!isInSpecMode(activePath)) {
+      lastSyncedPath = '';
       if (localHeaderEl) localHeaderEl.hidden = true;
       renderLocalHeader();
       remoteCount = 0;
-      section.clear();
+      if (docBottomEl) docBottomEl.hidden = true;
+      section.setHost('doc-bottom', null);
+      section.setContext(null);
       remoteHostEl.innerHTML = '';
       syncCommentBadges();
       return;
     }
+    lastSyncedPath = activePath;
     if (localHeaderEl) localHeaderEl.hidden = false;
     renderLocalHeader();
     syncCommentBadges();
     const seq = ++syncSeq;
-    const host = remoteHostEl;
-    section.update(host, { specPath: activePath, specContent, siblingFiles: [] });
+    const showBottom = isDocBottomVisible(activePath);
+    if (docBottomEl) docBottomEl.hidden = !showBottom;
+    section.setHost('panel', remoteHostEl, false);
+    section.setHost('doc-bottom', showBottom ? docBottomEl : null, false);
+    section.setContext({ specPath: activePath, specContent, siblingFiles: [] });
     void collectSiblings(activePath).then((siblingFiles) => {
       if (seq !== syncSeq || session.activePath !== activePath || siblingFiles.length === 0) return;
-      section?.update(host, { specPath: activePath, specContent: session.currentText, siblingFiles });
+      section?.setContext({ specPath: activePath, specContent: session.currentText, siblingFiles });
     });
   }
 
@@ -289,5 +337,5 @@ export function createRemoteCommentsFeature(
     section?.clear();
   }
 
-  return { mountHosts, syncWithLocal, revealLocal, destroy };
+  return { mountHosts, docHost, syncDocBottom, clearDocBottom, syncWithLocal, revealLocal, destroy };
 }
