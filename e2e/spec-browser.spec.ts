@@ -711,6 +711,46 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await expect(host.getByRole('group', { name: 'Details of notes.txt' })).toContainText(/Last updated by\s*Mai Nguyen/);
   });
 
+  test('@viewer with two workspace folders, an epic is pinned in the file of its own folder', async ({ page }) => {
+    // Gives the demo host two workspace folders: every path starts with the folder name.
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const setup = `
+        files.clear();
+        for (const [folder, id, title] of [['web app', 3, 'Zeta'], ['mobile', 1, 'Alpha'], ['mobile', 2, 'Beta']]) {
+          files.set(folder + '/epics/' + title.toLowerCase() + '.epic.md', { modifiedAt: '2026-12-01T00:00:00Z', content: '---\\nid: EP-' + id + '\\ntitle: ' + title + ' epic\\nstatus: Draft\\n---\\n# ' + title + ' epic\\n' });
+        }
+        const plainTree = adapter.listTree;
+        adapter.listTree = async () => (await plainTree()).map((node) => ({ ...node, workspaceRoot: true }));
+        adapter.readMarkdownFiles = async (paths) => paths.map((path) => ({ path, text: files.get(path)?.content ?? '' }));
+        // As the extension: a name is looked up next to its document only.
+        adapter.readTextFile = async (name, doc) => {
+          const text = files.get(doc.slice(0, doc.lastIndexOf('/') + 1) + name)?.content;
+          if (text === undefined) throw new Error('File not found: ' + name);
+          return text;
+        };
+        window.__PINS__ = { openBoard: [], saved: () => [...files].filter(([path]) => path.endsWith('.yaml')).map(([path, file]) => [path, file.content]) };
+        adapter.onOpenBoard = (cb) => window.__PINS__.openBoard.push(cb);
+        mountSpecBrowser(editorHost, adapter);`;
+      const body = (await response.text()).replace('mountSpecBrowser(editorHost, adapter);', () => setup);
+      await route.fulfill({ response, body });
+    });
+    type Pins = { openBoard: ((scope: string) => void)[]; saved(): [string, string][] };
+    const host = <T>(run: (h: Pins) => T) => page.evaluate(`(${run})(window.__PINS__)`) as Promise<T>;
+    await page.goto('/?home');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-root`)).toBeVisible();
+    await host((h) => h.openBoard.forEach((cb) => cb('')));
+    const cards = page.locator(`${HOST_SELECTOR} [data-bp-col="open"] .sb-bp-cover`);
+    await expect(cards).toHaveCount(3);
+    await expect(cards.last()).toContainText('Zeta epic');
+    await cards.last().hover();
+    await page.getByRole('button', { name: 'Pin Zeta epic to the top' }).click();
+    await expect(cards.first()).toContainText('Zeta epic');
+    await expect(page.getByRole('button', { name: 'Unpin Zeta epic' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => host((h) => h.saved().map(([path]) => path))).toEqual(['web app/.spec-explorer.yaml']);
+    expect((await host((h) => h.saved()))[0][1]).toContain('  - epics/zeta.epic.md');
+  });
+
   test('@viewer the board shows saved specs before it reads the files, then adds the visuals', async ({ page }) => {
     await page.route('**/demoMain.ts*', async (route) => {
       const response = await route.fetch();

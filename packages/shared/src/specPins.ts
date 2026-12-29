@@ -12,6 +12,10 @@ const HEADER = [
 const KEY = /^\uFEFF?pinned[ \t]*:(.*)$/;
 const ITEM = /^[ \t]*-(?:[ \t]+(.*))?$/;
 
+/** The workspace folder that holds the item: '' without prefixes, null if none of `folders` holds it. */
+export const pinOwner = (key: string, folders: readonly string[]): string | null =>
+  folders.length ? folders.find((folder) => key.startsWith(`${folder}/`)) ?? null : '';
+
 /** Without a trailing comment. A `#` inside quotes, or inside a path, is not one. */
 function withoutComment(value: string): string {
   const quoted = /^\s*("(?:\\.|[^"\\])*"|'(?:''|[^'])*')/.exec(value);

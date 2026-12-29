@@ -988,10 +988,11 @@ test.describe('@web spec board', () => {
     await page.getByRole('menuitem', { name: 'Open as Specs' }).click();
     await expect(page.locator('.sb-fb-specs-folder')).toHaveText('epics');
     await allSpecs(page).click();
-    await expect(page.locator('.sb-bp-folder')).toContainText('Folder: epics');
+    await expect(page.locator('.sb-bp')).toBeVisible();
+    await expect(page.locator('.sb-bp')).not.toContainText('Show all specs');
     await page.getByRole('button', { name: 'Specs actions' }).click();
     await page.getByRole('menuitem', { name: 'Bookmark folder' }).click();
-    await page.locator('.sb-bp-folder').getByRole('button', { name: 'Show all specs' }).click();
+    await page.locator('.sb-fb-specs').getByRole('button', { name: 'Show all specs' }).click();
     await expect(page.locator('.sb-fb-specs-folder')).toBeHidden();
     const bookmark = page.locator('.sb-fb-bookmarks .sb-bm-item', { hasText: 'epics' });
     await expect(bookmark).toContainText('Specs');
@@ -999,6 +1000,27 @@ test.describe('@web spec board', () => {
     if ((await bookmarksToggle.getAttribute('aria-expanded')) === 'false') await bookmarksToggle.click();
     await bookmark.click();
     await expect(page.locator('.sb-fb-specs-folder')).toHaveText('epics');
+  });
+
+  test('a picked folder without specs any more: the board says so, and leads back to all specs', async ({ page }) => {
+    const epic = '---\nid: EP-1\ntitle: Room booking\nstatus: Draft\n---\n# Room booking\n';
+    await openFolder(page, { 'a/epics/a.epic.md': epic, 'a/notes.txt': 'Notes', 'b/epics/b.epic.md': epic.replace('EP-1', 'EP-2') });
+    await page.locator('#app .sb-tree-dir[data-toggle-dir="a"]').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open as Specs' }).click();
+    await expect(page.locator('.sb-fb-specs-folder')).toHaveText('a');
+    await allSpecs(page).click();
+    const board = page.locator('.sb-bp');
+    await expect(board.locator('.sb-bp-card')).toHaveCount(1);
+    await page.evaluate(async (folder) => {
+      const a = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(folder)).getDirectoryHandle('a');
+      await a.removeEntry('epics', { recursive: true });
+      window.dispatchEvent(new Event('focus'));
+    }, FOLDER);
+    // The deleted card stays for some seconds first.
+    await expect(board).toContainText('No specs found in a', { timeout: 20_000 });
+    await board.getByRole('button', { name: 'Show all specs' }).click();
+    await expect(board.locator('.sb-bp-card')).toContainText('EP-2');
+    await expect(page.locator('.sb-fb-specs-folder')).toBeHidden();
   });
 
   test('story map on Home: the latest change first, arrow keys, and a story or an epic to open', async ({ page }) => {

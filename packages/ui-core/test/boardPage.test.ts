@@ -147,7 +147,9 @@ test('empty, loading and unknown-scope states', () => {
   assert.ok(scoped.includes('Clear search') && scoped.includes('Search all specs'));
   assert.equal(render(data([story]), { query: 'zzz' }).includes('Search all specs'), false);
   assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id', view: 'board' }).includes('Reading specs…'));
-  assert.ok(render(data([])).includes('No specs found'));
+  assert.ok(render(data([])).includes('No specs found in this workspace'));
+  const oneFolder = render({ ...data([]), folder: 'a<b' });
+  assert.ok(oneFolder.includes('No specs found in a&lt;b') && oneFolder.includes('Show all specs'));
   assert.ok(render(data([epic], epic.key)).includes('No stories yet'), 'its own board has no cards');
   assert.ok(render(data([story], 'gone.md')).includes('<span class="sb-bp-title">All specs</span>'));
 });
@@ -366,6 +368,7 @@ test('controller: search, open, more, sort, scope change', () => {
     previewFile: (path) => calls.push(`preview ${path}`),
     openVisuals: (path) => calls.push(`visuals ${path}`),
     openScope: (scope) => calls.push(`scope ${scope}`),
+    showAllFolders: () => calls.push('all folders'),
     onSortChange: (sort) => calls.push(`sort ${sort}`),
     onViewChange: (view) => calls.push(`view ${view}`),
   }, { scrollTop: 40 });
@@ -377,6 +380,8 @@ test('controller: search, open, more, sort, scope change', () => {
   assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article'), 1);
   assert.equal(dom.parts.get('.sb-bp-live')!.textContent, '1 story found');
   dom.click({ 'data-bp-clear': 'query' });
+  dom.click({ 'data-bp-all-folders': '' });
+  assert.equal(calls.pop(), 'all folders');
   dom.click({ 'data-bp-more': 'open' });
   assert.equal(count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article'), 16);
 

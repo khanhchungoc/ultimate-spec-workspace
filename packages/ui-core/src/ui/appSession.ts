@@ -34,6 +34,8 @@ export interface AppSession {
   knownLinks: SpecLinks;
   /** The workspace has more than one folder. */
   multiRoot: boolean;
+  /** The path prefixes of those folders. Empty with one folder. */
+  rootFolders: readonly string[];
 
   /** The open inline editor, and the block it edits. */
   activeEditor: { el: HTMLElement; handle: EditorHandle } | null;
@@ -69,6 +71,7 @@ export function createAppSession(): AppSession {
     knownLazyDirs: [],
     knownLinks: new Map(),
     multiRoot: false,
+    rootFolders: [],
     activeEditor: null,
     activeEditorDirty: false,
     editingBlockId: null,
