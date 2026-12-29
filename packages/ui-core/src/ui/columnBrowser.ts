@@ -268,7 +268,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     };
     const scrollLeft = cols.scrollLeft;
     // A column that still loads has no place to keep.
-    for (const c of columns()) if (rowsIn(c).length) savedScrolls.set(scrollKey(c, renderedHeadingsOf), c.scrollTop);
+    for (const c of columns()) if (!c.querySelectorAll('.sb-search-spinner').length) savedScrolls.set(scrollKey(c, renderedHeadingsOf), c.scrollTop);
 
     narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
     el.classList.toggle('is-narrow', narrow);
