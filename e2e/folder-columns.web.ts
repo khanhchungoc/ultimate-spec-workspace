@@ -163,6 +163,37 @@ test.describe('@web folder columns', () => {
     await expect(columns(page)).toHaveCount(0);
   });
 
+  test('the dropdown opens already at the open file, and no line follows the last column', async ({ page }) => {
+    const files = Array.from({ length: 80 }, (_, i) => [`docs/file-${String(i).padStart(2, '0')}.md`, `# File ${i}\n`]);
+    await open(page, Object.fromEntries(files), 'docs/file-60.md');
+    // Read in the same step as the click: a wait would hide a list that scrolls after it opens.
+    // Found and clicked in one step too: the path bar draws again while the file list loads.
+    const seen = await page.evaluate(async () => {
+      const openRow = () => document.querySelector('.sb-colb-drop .sb-colb-row.is-open')!;
+      const scroller = () => openRow().closest('.sb-colb-col')!;
+      // Told in the same task as the drawing, before the next frame.
+      const drawn = new Promise<void>((done) => {
+        const watch = new MutationObserver(() => {
+          if (openRow()) done(watch.disconnect());
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+      });
+      [...document.querySelectorAll<HTMLElement>('#app .sb-addr-field .sb-crumb')].find((c) => c.textContent!.trim() === 'docs')!.click();
+      await drawn;
+      const row = openRow().getBoundingClientRect();
+      const box = scroller().getBoundingClientRect();
+      const first = scroller().scrollTop;
+      for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame);
+      const line = document.querySelector('.sb-colb-drop .sb-colb-wrap:last-child > .sb-colb-resize')!;
+      return {
+        inside: row.top >= box.top && row.bottom <= box.bottom,
+        moved: scroller().scrollTop - first,
+        line: getComputedStyle(line).backgroundImage,
+      };
+    });
+    expect(seen).toEqual({ inside: true, moved: 0, line: 'none' });
+  });
+
   test('one click on a folder of the path ends the typing and opens the columns', async ({ page }) => {
     await open(page);
     const paragraph = page.locator('#app .sb-doc p', { hasText: 'First paragraph.' });

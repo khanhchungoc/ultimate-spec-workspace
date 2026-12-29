@@ -303,6 +303,11 @@
   background-size: 2px 100%;
 }
 
+/* Nothing follows the last column: its edge shows only under the pointer, to resize it. */
+.sb-colb-wrap:last-child > .sb-colb-resize:not(:hover, :active) {
+  background-image: none;
+}
+
 /* Overlay scrollbars (ui/columnScrollbars.ts). Colours and states: those of the file list. */
 .sb-colb-bar-y {
   /* Beside the resize grip. */

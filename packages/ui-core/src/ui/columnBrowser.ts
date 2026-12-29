@@ -117,6 +117,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   /** On the way to the newest column. Ends there, or when the user takes over. */
   let revealing = false;
   let revealTimer: ReturnType<typeof setTimeout> | null = null;
+  /** From the first drawing until the user takes over: the columns are in place without a slide. */
+  let opening = false;
   let typed = '';
   let typedTimer: ReturnType<typeof setTimeout> | null = null;
   let previewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -265,7 +267,8 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       return key === HEADINGS_KEY ? `${HEADINGS_KEY}:${file}` : key;
     };
     const scrollLeft = cols.scrollLeft;
-    for (const c of columns()) savedScrolls.set(scrollKey(c, renderedHeadingsOf), c.scrollTop);
+    // A column that still loads has no place to keep.
+    for (const c of columns()) if (!c.querySelectorAll('.sb-search-spinner').length) savedScrolls.set(scrollKey(c, renderedHeadingsOf), c.scrollTop);
 
     narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
     el.classList.toggle('is-narrow', narrow);
@@ -283,16 +286,23 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
     for (const c of columns()) c.scrollTop = savedScrolls.get(scrollKey(c, renderedHeadingsOf)) ?? 0;
     cols.scrollLeft = scrollLeft;
     bars.draw();
+    // A column drawn for the first time starts at the open file, unless it has a selection to show.
+    for (const c of columns()) {
+      if (savedScrolls.has(scrollKey(c, renderedHeadingsOf)) || c.querySelector('.is-selected, .is-on-path')) continue;
+      const row = c.querySelector('.is-open');
+      if (row) centreRow(c, row);
+    }
     if (refocus) (slug ? cols.querySelector<HTMLElement>(`[data-colb-slug="${CSS.escape(slug)}"]`) : null)?.focus({ preventScroll: true }) ?? focusCursor();
     // Drawing again stopped the scroll to a new column.
-    if (revealing) reveal();
+    if (revealing || opening) reveal();
   }
 
   /** Each column needs one row that Tab can reach, also when the selection is elsewhere. */
   function ensureTabStop(): void {
     if (cols.querySelector('.sb-colb-row[tabindex="0"]:not(.sb-colb-heading)')) return;
     const last = columns().filter((c) => c.dataset.dirChildren !== undefined).pop();
-    const first = last?.querySelector<HTMLElement>('.sb-colb-row');
+    // The open file first: the focus must not scroll away from it.
+    const first = last?.querySelector<HTMLElement>('.sb-colb-row.is-open') ?? last?.querySelector<HTMLElement>('.sb-colb-row');
     if (first) first.tabIndex = 0;
   }
 
@@ -304,12 +314,23 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
 
   const atEnd = (): boolean => cols.scrollLeft + cols.clientWidth >= cols.scrollWidth - 1;
 
+  function centreRow(column: HTMLElement, row: Element): void {
+    const at = row.getBoundingClientRect();
+    const box = column.getBoundingClientRect();
+    column.scrollTop += at.top - box.top - (box.height - at.height) / 2;
+  }
+
   /** The newest column is the one to see. Call it last: any other scroll of the columns stops it. */
   function reveal(): void {
     for (const c of columns()) {
-      const row = c.querySelector('.is-selected, .is-on-path')?.getBoundingClientRect();
+      const row = c.querySelector('.is-selected, .is-on-path');
+      const at = row?.getBoundingClientRect();
       const box = c.getBoundingClientRect();
-      if (row && (row.top < box.top || row.bottom > box.bottom)) c.scrollTop += row.top - box.top - (box.height - row.height) / 2;
+      if (at && (at.top < box.top || at.bottom > box.bottom)) centreRow(c, row!);
+    }
+    if (opening) {
+      cols.scrollLeft = cols.scrollWidth;
+      return;
     }
     revealing = !atEnd();
     cols.scrollTo?.({ left: cols.scrollWidth, behavior: jumpBehavior(cols) });
@@ -517,7 +538,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       if (atEnd()) revealing = false;
     }, { passive: true });
     for (const type of ['wheel', 'pointerdown', 'keydown']) {
-      view.addEventListener(type, () => (revealing = false), { passive: true, capture: true });
+      view.addEventListener(type, () => (revealing = opening = false), { passive: true, capture: true });
     }
     back.addEventListener('click', goBack);
     el.querySelector('.sb-colb-close')?.addEventListener('click', () => host.close?.());
@@ -729,6 +750,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
   return {
     el,
     show(folder) {
+      opening = !cols.firstChild;
       narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
       dir = folder;
       cursor = folder;
@@ -738,6 +760,7 @@ export function createColumnBrowser(doc: Document, host: ColumnBrowserHost): Col
       reveal();
     },
     showFile(path) {
+      opening = false;
       forgetFocus();
       if (cursor === path && headingsOf === path) return;
       narrow = el.clientWidth > 0 && el.clientWidth < NARROW;
