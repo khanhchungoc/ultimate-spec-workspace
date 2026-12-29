@@ -134,18 +134,78 @@ test('runs background scan only when right sidebar is open and starts immediatel
 
   assert.equal(h.rightPanelEl.tabBtn.spinnerCount, 0);
   assert.equal(h.rightPanelEl.tabBtn.badgeText, '1');
-  assert.match(h.paneEl.innerHTML, /1 reference in 1 file/);
+  assert.match(h.paneEl.innerHTML, /Files that link here/);
   assert.match(h.paneEl.innerHTML, /intro\.md/);
   assert.match(h.paneEl.innerHTML, />docs</);
-  assert.match(h.paneEl.innerHTML, />L12</);
-  assert.match(h.paneEl.innerHTML, /#flow/);
+  assert.match(h.paneEl.innerHTML, /data-ref-line="12"/);
 });
 
-test('caps tab count badge at 99+ and hides badge when totalMatches is 0', async () => {
+test('lists one row for each file, at its lowest line, and the badge counts files', async () => {
+  const h = createHarness(async () => ({
+    groups: [
+      { path: 'docs/a.md', matches: [{ line: 30, snippet: 'x' }, { line: 4, snippet: 'y' }, { line: 9, snippet: 'z' }] },
+      { path: 'b.md', matches: [{ line: 2, snippet: 'x' }] },
+    ],
+    totalMatches: 4,
+  }));
+  h.feature.sync();
+  await flushMicrotasks();
+  assert.equal(h.paneEl.innerHTML.match(/class="sb-refs-file"/g)?.length, 2);
+  assert.match(h.paneEl.innerHTML, /data-ref-path="docs\/a\.md" data-ref-line="4"/);
+  assert.equal(h.rightPanelEl.tabBtn.badgeText, '2');
+});
+
+test('keeps the old list on screen while it scans again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending: Array<ReturnType<typeof deferred<FindReferencesResult>>> = [];
+  const h = createHarness(async () => {
+    const d = deferred<FindReferencesResult>();
+    pending.push(d);
+    return d.promise;
+  });
+  h.feature.sync();
+  pending[0].resolve({ groups: [{ path: 'old.md', matches: [{ line: 1, snippet: 'x' }] }], totalMatches: 1 });
+  await flushMicrotasks();
+
+  h.feature.invalidate(['docs/other.md']);
+  t.mock.timers.tick(450);
+  assert.equal(pending.length, 2);
+  assert.match(h.paneEl.innerHTML, /old\.md/);
+  assert.doesNotMatch(h.paneEl.innerHTML, /Scanning files/);
+  assert.equal(h.rightPanelEl.tabBtn.badgeText, '1');
+});
+
+test('scans again when the file list changes, and not when it is the same', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let scans = 0;
+  const h = createHarness(async () => {
+    scans++;
+    return { groups: [], totalMatches: 0 };
+  });
+  h.feature.sync();
+  await flushMicrotasks();
+
+  h.feature.invalidateTree(['specs/auth.md', 'a.md'], ['a.md', 'specs/auth.md']);
+  t.mock.timers.tick(500);
+  await flushMicrotasks();
+  assert.equal(scans, 1);
+
+  h.feature.invalidateTree(['specs/auth.md'], ['specs/auth.md', 'new.md']);
+  t.mock.timers.tick(450);
+  await flushMicrotasks();
+  assert.equal(scans, 2);
+
+  h.feature.invalidateTree(['specs/auth.md', 'new.md'], ['specs/auth.md']);
+  t.mock.timers.tick(450);
+  await flushMicrotasks();
+  assert.equal(scans, 3);
+});
+
+test('caps tab count badge at 99+ and hides it when no file links here', async () => {
   const h = createHarness(async (relPath) => {
     if (relPath === 'specs/many.md') {
       return {
-        groups: [{ path: 'docs/a.md', matches: [{ line: 1, snippet: 'ref' }] }],
+        groups: Array.from({ length: 120 }, (_, i) => ({ path: `docs/${i}.md`, matches: [{ line: 1, snippet: 'ref' }] })),
         totalMatches: 120,
       };
     }
@@ -163,7 +223,7 @@ test('caps tab count badge at 99+ and hides badge when totalMatches is 0', async
   await flushMicrotasks();
   assert.equal(h.rightPanelEl.tabBtn.badgeText, null);
   assert.equal(h.feature.tabBadgeHtml(), '');
-  assert.match(h.paneEl.innerHTML, /No incoming references found/);
+  assert.match(h.paneEl.innerHTML, /No files link here yet/);
 });
 
 test('cancels in-flight scan on file switch or sidebar close and ignores stale responses', async () => {

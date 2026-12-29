@@ -295,6 +295,8 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await page.locator('#sb-rp-tab-comments').click();
     const resolveBtn = page.locator(`${HOST_SELECTOR} [aria-label="Resolve comment"]`).first();
     await expect(resolveBtn).toBeVisible();
+    // The icons of a comment show, and take a click, only while the pointer is on it.
+    await page.locator(`${HOST_SELECTOR} .sb-comment-entry`).first().hover();
     await resolveBtn.click();
 
     await expect(page.locator(`${HOST_SELECTOR} .sb-comments-all-resolved`)).toBeVisible();

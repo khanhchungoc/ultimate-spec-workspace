@@ -583,6 +583,28 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
   });
 
+  test('the sidebar of a spec opens on Board and shows its comment, which leads to the text', async ({ page }) => {
+    const filler = 'Filler paragraph about rooms.\n\n'.repeat(30);
+    await openFolder(page, {
+      ...SPECS,
+      'epics/room-booking/room-booking.epic.md': `---\nid: EP-1\ntitle: Room booking\nstatus: In Progress\n---\n# Room booking\n\n${filler}<!-- @comment[open]: Are recurring bookings in scope? -->\nPeople pick a date and see free rooms.\n`,
+    });
+    await allSpecs(page).click();
+    await expect(page.locator('#sb-right-panel-btn')).toBeHidden();
+    await openEpic(page, 'Room booking');
+    await expect(page.getByRole('tab', { name: 'Board', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const panel = page.locator('#sb-right-panel');
+    await expect(panel).toBeVisible();
+    await page.locator('#sb-rp-tab-comments').click();
+    await expect(panel).toContainText('Are recurring bookings in scope?');
+    await panel.getByRole('button', { name: /People pick a date/ }).click();
+    await expect(page.getByRole('tab', { name: 'Spec', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#sb-doc').getByText('People pick a date and see free rooms.')).toBeInViewport();
+    await allSpecs(page).click();
+    await expect(page.locator('#sb-right-panel-btn')).toBeHidden();
+    await expect(panel).toBeHidden();
+  });
+
   test('the summary of an epic, and its whole text on the Spec tab', async ({ page }) => {
     await openFolder(page, {
       ...SPECS,
