@@ -30,13 +30,19 @@ type ActivityKind = 'created' | 'changed' | 'deleted';
 
 // One scenario (readmeFixtures.ts) for the README screenshots and the demo video: a product spec
 // set with bookmarks, a comment thread, version history and search.
-const WORKSPACE = README_WORKSPACE;
+// `?project=bmad` loads the BMAD sample of the web demo instead (record-videos.mjs).
+const BMAD = new URLSearchParams(location.search).get('project') === 'bmad';
+const BMAD_DIR = '../../../packages/web/demo/bmad/workspace/';
+const BMAD_TEXTS = import.meta.glob<string>('../../../packages/web/demo/bmad/workspace/**/*', { query: '?raw', import: 'default', eager: true, exhaustive: true });
+const WORKSPACE = BMAD ? 'roomflow' : README_WORKSPACE;
 const WORKSPACE_ROOT = `/work/${WORKSPACE}`;
 const IMAGE = { match: 'login-screens', svg: README_SCREENS_SVG, width: 1680, height: 800 };
 
 const files = new Map<string, { content: string; modifiedAt: string }>();
-for (const [p, entry] of Object.entries(README_FILES)) {
-  files.set(p, { ...entry });
+if (BMAD) {
+  for (const [p, content] of Object.entries(BMAD_TEXTS)) files.set(p.slice(BMAD_DIR.length), { content, modifiedAt: '2026-12-01T09:00:00Z' });
+} else {
+  for (const [p, entry] of Object.entries(README_FILES)) files.set(p, { ...entry });
 }
 
 const reviewed = new Map([...files].map(([p, e]) => [p, e.content]));
@@ -74,7 +80,7 @@ async function prepareScreensPng(): Promise<void> {
 const pngReady = prepareScreensPng();
 
 // `?home` starts on the Home page, with no file open.
-let activePath = new URLSearchParams(location.search).has('home') ? '' : README_ACTIVE_PATH;
+let activePath = BMAD || new URLSearchParams(location.search).has('home') ? '' : README_ACTIVE_PATH;
 let settings: UserSettings = {
   fontSize: 'medium',
   fontFamily: 'inter',
@@ -103,6 +109,35 @@ let settings: UserSettings = {
     recentFiles: ['specs/sign-up-and-login.md', 'specs/password-rules.md', 'specs/release-notes.md', 'specs/reference/glossary.md'],
     bookmarksOpen: true,
   };
+}
+if (BMAD) {
+  const tickets = '_bmad-output/initiative-roomflow';
+  const t = Date.parse('2026-12-01T09:00:00Z');
+  const marked = [
+    [`${tickets}/initiative-roomflow.md`, 'Initiative'],
+    [`${tickets}/arch-spine-roomflow/arch-spine-roomflow.md`, 'Architecture'],
+  ];
+  settings = {
+    ...settings,
+    expandedDirs: [],
+    rightPanelCollapsed: true,
+    bookmarkFolders: [],
+    bookmarks: marked.map(([p, label], i) => ({ id: `bm-${i}`, absPath: `${WORKSPACE_ROOT}/${p}`, kind: 'file', label, createdAt: t + i })),
+    recentBookmarks: ['bm-0', 'bm-1'],
+    recentFiles: [
+      `${tickets}/tickets/epic-booking-and-check-in/tickets/story-book-a-room.md`,
+      `${tickets}/prd-roomflow/prd-roomflow.md`,
+      `${tickets}/arch-spine-roomflow/arch-spine-roomflow.md`,
+      'docs/project-context.md',
+    ],
+  };
+  // The mock window names the README sample: rename it.
+  document.querySelectorAll('.ide-title-center span, .ide-pane-header span, .ide-status-group span').forEach((el) => {
+    if (el.textContent === README_WORKSPACE) el.textContent = WORKSPACE;
+  });
+  // No file is open at the start: one tab, without a file name.
+  document.getElementById('ide-active-tab-name')!.textContent = 'Ultimate Spec Explorer';
+  document.querySelectorAll<HTMLElement>('.ide-tab')[1].style.display = 'none';
 }
 const settingsListeners = new Set<(s: UserSettings) => void>();
 let reviewState: ReviewSyncState = { active: false, counts: {} };
@@ -190,6 +225,10 @@ const adapter: StorageAdapter = {
     const resolved = resolvePath(relativePath, docRelativePath ?? activePath);
     return files.get(resolved)?.content ?? '';
   },
+  // Only the BMAD sample shows specs: the README sample stays as e2e knows it.
+  readMarkdownFiles: BMAD
+    ? async (paths: string[]) => paths.map((path) => ({ path, text: files.get(path)?.content ?? '', modifiedAt: files.get(path)?.modifiedAt ?? '' }))
+    : undefined,
   async readBinary(relativePath: string) {
     await pngReady;
     if (relativePath.includes(IMAGE.match)) {
@@ -545,7 +584,7 @@ mountSpecBrowser(editorHost, adapter);
 
 {
   const prompt = document.querySelector('#chat-messages .chat-msg-body');
-  if (prompt) prompt.textContent = README_CHAT_PROMPT;
+  if (prompt) prompt.textContent = BMAD ? 'Help me review the RoomFlow specs.' : README_CHAT_PROMPT;
 }
 
 // Chat box interactions

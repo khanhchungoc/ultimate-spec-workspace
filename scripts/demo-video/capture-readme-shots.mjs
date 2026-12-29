@@ -2,8 +2,9 @@
 // Runs the demo app in `?shots` mode (bookmarks, comments, history and search fixtures).
 //
 //   npm run build --workspace=packages/ui-core
-//   node scripts/demo-video/capture-readme-shots.mjs
+//   node scripts/demo-video/capture-readme-shots.mjs [shot names]
 //
+// `feature-board` uses the web demos, `feature-folder-columns` the mock IDE.
 // Writes PNGs to docs/media/readme/ (override with README_SHOTS_OUT).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -16,6 +17,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const OUT = path.resolve(process.env.README_SHOTS_OUT || path.join(REPO_ROOT, 'docs', 'media', 'readme'));
 const URL = 'http://localhost:4179/';
+const IDE_PORT = 4192;
+const WEB_PORT = 4193;
 
 // Same lookup as record-demo.mjs: local playwright-core, DEMO_VIDEO_TOOLS_DIR, then a global playwright.
 async function loadChromium() {
@@ -30,9 +33,10 @@ async function loadChromium() {
   return (await import(pathToFileURL(fallback).href)).chromium;
 }
 
-function startVite() {
+function startVite(args = ['--config', path.join(__dirname, 'vite.demo.config.mjs')], port = 4179) {
   const viteBin = path.join(REPO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-  const child = spawn(process.execPath, [viteBin, '--config', path.join(__dirname, 'vite.demo.config.mjs')], {
+  // `--bypass-lock`: another dev server for this repository may run on its own port.
+  const child = spawn(process.execPath, [viteBin, ...args, '--port', String(port), '--strictPort', '--bypass-lock'], {
     cwd: REPO_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -40,7 +44,7 @@ function startVite() {
     let out = '';
     child.stdout.on('data', (d) => {
       out += d.toString();
-      if (out.includes('4179')) resolve(child);
+      if (out.includes(String(port))) resolve(child);
     });
     child.stderr.on('data', (d) => (out += d.toString()));
     child.on('exit', (code) => reject(new Error(`Vite exited early (${code}): ${out}`)));
@@ -485,17 +489,111 @@ const SHOTS = {
   },
 };
 
+/** A web demo at its "All specs" board, with the file sidebar and the right panel closed. */
+async function openBoard(browser, demo, viewport) {
+  const page = await (await browser.newContext({ viewport, deviceScaleFactor: 2 })).newPage();
+  await page.goto(`http://localhost:${WEB_PORT}/demo/${demo}/`);
+  await page.locator('.sb-tree-item[data-open-path=":specs/%3Aall"]').click();
+  await page.waitForSelector('.sb-bp-card');
+  return page;
+}
+
+async function closeSidebar(page) {
+  await page.click('#sb-drawer-btn');
+  await page.waitForTimeout(800);
+}
+
+/** Shots of the features in README.md: each starts its own server and browser pages. */
+const FEATURES = {
+  // One large BMAD board with labels, above three small boards of other frameworks.
+  'feature-board': {
+    server: () => startVite(['packages/web'], WEB_PORT),
+    async capture(browser) {
+      const page = await openBoard(browser, 'bmad', { width: 1100, height: 640 });
+      await page.locator('.sb-fb-specs .sb-tree-item', { hasText: 'RoomFlow' }).first().click();
+      await page.waitForSelector('[data-bp-col]');
+      await closeSidebar(page);
+      const panel = page.locator('#sb-right-panel-btn[aria-expanded="true"], #sb-right-panel-btn[aria-pressed="true"], #sb-right-panel-btn.active');
+      if (await panel.count()) await panel.click();
+      const card = page.locator('[data-bp-col="in-progress"] .sb-bp-card, [data-bp-col="progress"] .sb-bp-card').first();
+      await card.hover();
+      await page.waitForTimeout(400);
+      const clip = { x: 0, y: 44, width: 1100, height: 464 };
+      await annotate(page, [{ selector: '.sb-bp-card:hover [data-bp-pin]', label: 'Pin to the top', at: [790, 420], size: 22, pad: 3 }], clip);
+      await checkLabels(page, 'feature-board', clip);
+      const big = await page.screenshot({ clip });
+      await page.context().close();
+
+      const small = [];
+      for (const [demo, name] of [['ai-dlc', 'AWS AI-DLC'], ['spec-kit', 'Spec Kit'], ['kiro', 'Kiro']]) {
+        const p = await openBoard(browser, demo, { width: 780, height: 640 });
+        await closeSidebar(p);
+        await p.mouse.move(1, 639);
+        small.push({ name, png: await p.screenshot({ clip: { x: 0, y: 44, width: 780, height: 480 } }) });
+        await p.context().close();
+      }
+
+      const src = (png) => `data:image/png;base64,${png.toString('base64')}`;
+      const sheet = await (await browser.newContext({ viewport: { width: 1132, height: 400 }, deviceScaleFactor: 2 })).newPage();
+      await sheet.setContent(`<style>
+        body { margin: 0; padding: 16px; background: #eef1f6; font: 700 22px/1.3 Inter, system-ui, sans-serif; color: #0f172a; }
+        img { display: block; width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; }
+        .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+        figure { margin: 0; text-align: center; } figcaption { margin-bottom: 8px; }
+        </style><figure><figcaption>BMAD Method</figcaption><img src="${src(big)}"></figure>
+        <div class="row">${small.map((s) => `<figure><figcaption>${s.name}</figcaption><img src="${src(s.png)}"></figure>`).join('')}</div>`);
+      await sheet.screenshot({ path: path.join(OUT, 'feature-board.png'), fullPage: true });
+      await sheet.context().close();
+    },
+  },
+
+  // The mock IDE without its file sidebar: the spec, the folder columns and the AI chat.
+  'feature-folder-columns': {
+    server: () => startVite(undefined, IDE_PORT),
+    async capture(browser) {
+      const page = await (await browser.newContext({ viewport: { width: 1180, height: 640 }, deviceScaleFactor: 2 })).newPage();
+      await page.goto(`http://localhost:${IDE_PORT}/`);
+      await page.waitForSelector('#sb-doc');
+      await page.waitForTimeout(2200);
+      await page.addStyleTag({ content: '.clip-no-sidebar .ide-sidebar{display:none!important}.clip-no-sidebar .ide-body{grid-template-columns:44px minmax(0,1fr) 300px!important}' });
+      await page.evaluate(() => document.querySelector('.ide-shell').classList.add('clip-no-sidebar'));
+      await page.click('#sb-right-panel-btn');
+      await page.waitForTimeout(500);
+      await page.locator('.sb-crumb-file').click();
+      await page.locator('.sb-colb-row', { hasText: 'sign-up-and-login.md' }).click();
+      await page.waitForTimeout(1200);
+      await page.mouse.move(1, 639);
+      const clip = { x: 0, y: 0, width: 1180, height: 640 };
+      await annotate(page, [
+        { selector: '.sb-addr-crumbs .sb-crumb-row', label: 'Click the path to browse', pad: 3, at: [472, 30] },
+        // A benefit, not a control: inside its target and without a ring, so no line is drawn.
+        { selector: '.sb-colb-panel', ring: false, label: 'No sidebar: more room for spec and AI chat', maxWidth: 260, at: [600, 270] },
+      ], clip);
+      await shot(page, 'feature-folder-columns', clip, false);
+      await page.context().close();
+    },
+  },
+};
+
 const only = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
-const vite = await startVite();
 const chromium = await loadChromium();
 const browser = await chromium.launch(process.env.DEMO_BROWSER_PATH ? { executablePath: process.env.DEMO_BROWSER_PATH } : {});
+// Shots that build on each other share a page; the rest start fresh.
+const groups = [['start', 'find'], ['review'], ['history'], ['cite'], ['comments', 'tables', 'diagrams', 'linked', 'external']]
+  // A name on the command line re-captures that shot's whole group.
+  .filter((group) => !only.length || group.some((n) => only.includes(n)));
+let vite;
 try {
-  // Shots that build on each other share a page; the rest start fresh.
-  const groups = [['start', 'find'], ['review'], ['history'], ['cite'], ['comments', 'tables', 'diagrams', 'linked', 'external']];
+  for (const [name, feature] of Object.entries(FEATURES)) {
+    if (only.length && !only.includes(name)) continue;
+    vite = await feature.server();
+    await feature.capture(browser);
+    console.log(`  ${name}`);
+    vite.kill();
+  }
+  if (groups.length) vite = await startVite();
   for (const group of groups) {
-    // A name on the command line re-captures that shot's whole group.
-    if (only.length && !group.some((n) => only.includes(n))) continue;
     const page = await fresh(browser);
     for (const name of group) {
       await SHOTS[name](page);
@@ -505,5 +603,5 @@ try {
   }
 } finally {
   await browser.close();
-  vite.kill();
+  vite?.kill();
 }
