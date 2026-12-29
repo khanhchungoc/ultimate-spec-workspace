@@ -2,7 +2,6 @@
  * What the sidebar's Specs tree and the board page both show: the hierarchy with its groups,
  * short IDs, progress and sort order. Pure, like `specBoard.ts`.
  */
-import { pinOwner } from '../../shared/src/specPins.ts';
 import { SPEC_LEVELS, columnOf, openDependencies } from './specBoard.ts';
 import type { BoardColumn, SpecItem, SpecLevel, StatusSetup } from './specBoard.ts';
 import type { SpecSort } from '../../shared/src/specs.ts';
@@ -47,8 +46,6 @@ export interface SpecModel {
   unmarked: ReadonlySet<string>;
   /** Item keys that are pinned to the top. A key can be of an item that does not exist now. */
   pinned: ReadonlySet<string>;
-  /** Path prefixes of the workspace folders, if there are several. An item outside all of them cannot be pinned. */
-  pinFolders?: readonly string[];
 }
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -285,7 +282,6 @@ export function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): 
 
 /** A parent can be pinned. A pinned item always can, to unpin it. */
 export function canPin(model: SpecModel, item: SpecItem): boolean {
-  if (pinOwner(item.key, model.pinFolders ?? []) === null) return false;
   if (model.pinned.has(item.key)) return true;
   if (item.level === 'story') return false;
   return item.level === 'initiative' || item.level === 'epic' || (model.nodes.get(item.key)?.children.length ?? 0) > 0;

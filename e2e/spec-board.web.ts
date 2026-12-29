@@ -1544,10 +1544,15 @@ test.describe('@web pinned parents', () => {
     const names = page.locator('.sb-bp-list tbody .sb-bp-name');
     const rows = page.locator('.sb-home-map-title');
     const home = page.locator('#app').getByRole('button', { name: /^Home/ }).first();
-    const teamFile = () =>
+    const hasTeamFile = () =>
       page.evaluate(async (folder) => {
         const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
-        return (await (await root.getFileHandle('.spec-explorer.yaml')).getFile()).text();
+        try {
+          await root.getFileHandle('.spec-explorer.yaml');
+          return true;
+        } catch {
+          return false;
+        }
       }, FOLDER);
 
     await allSpecs(page).click();
@@ -1558,7 +1563,7 @@ test.describe('@web pinned parents', () => {
     const unpin = page.getByRole('button', { name: 'Unpin Zeta epic' });
     await expect(unpin).toBeFocused();
     await expect(unpin).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(teamFile).toContain('  - epics/zeta.epic.md');
+    expect(await hasTeamFile()).toBe(false);
 
     await page.getByRole('tab', { name: 'List', exact: true }).click();
     await expect(names.first()).toHaveText('Zeta epic');
@@ -1575,6 +1580,6 @@ test.describe('@web pinned parents', () => {
     await unpin.click();
     await expect(rows.last()).toHaveText('Zeta epic');
     await expect(page.locator('.sb-home-map-order')).toHaveText('Latest change first');
-    await expect.poll(teamFile).not.toContain('pinned:');
+    expect(await hasTeamFile()).toBe(false);
   });
 });

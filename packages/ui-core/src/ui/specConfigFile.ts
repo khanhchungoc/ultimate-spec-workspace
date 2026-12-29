@@ -1,7 +1,6 @@
-/** The file `.spec-explorer.yaml`: its folder setup and its pinned specs. One at the top of each workspace folder. */
+/** The file `.spec-explorer.yaml`: its shared spec folder setup. One at the top of each workspace folder. */
 import { hasLocalSpecChoices, parseSpecConfigYaml } from '../../../shared/src/specConfigYaml.ts';
 import { SPEC_CONFIG_FILE, specConfigPath, type SpecFolderSetup } from '../../../shared/src/specs.ts';
-import { parsePinnedSpecs, pinOwner, setPinnedSpecs } from '../../../shared/src/specPins.ts';
 import type { StorageAdapter } from '../adapter.ts';
 import type { AppSession } from './appSession.ts';
 
@@ -65,82 +64,41 @@ export function createSpecConfigFile(adapter: StorageAdapter): SpecConfigFile {
 export interface SpecPins {
   /** The same set until the pins change. With several workspace folders, each key has its folder prefix. */
   current(): ReadonlySet<string>;
-  /** Reads the pins of the files again. */
-  refresh(): Promise<void>;
-  /** False if this workspace cannot save pins. */
+  /** Syncs the pins from the personal workspace settings. */
+  refresh(): void;
+  /** True when pins can be changed. */
   canEdit(): boolean;
-  toggle(key: string): Promise<void>;
+  toggle(key: string): void;
 }
 
 export function createSpecPins(
   session: AppSession,
-  adapter: StorageAdapter,
-  file: SpecConfigFile,
-  deps: { changed(): void; flashStatus(text: string): void }
+  deps: { changed(): void; save(pinnedSpecs: string[]): void }
 ): SpecPins {
-  let pins: ReadonlySet<string> = new Set();
-  /** Counts the changes made here, so that an older read does not undo one. */
-  let edits = 0;
-  let saving = 0;
-  /** A new file is not in the file list yet. */
-  const saved = new Set<string>();
+  let pins: ReadonlySet<string> = new Set((session.settings.pinnedSpecs ?? []).filter(Boolean));
 
   const set = (next: Iterable<string>): boolean => {
-    const keys = new Set(next);
+    const keys = new Set([...next].filter(Boolean));
     if (keys.size === pins.size && [...keys].every((key) => pins.has(key))) return false;
     pins = keys;
     return true;
   };
-  const withPin = (keys: Iterable<string>, key: string, on: boolean): string[] => {
-    const others = [...keys].filter((other) => other !== key);
-    return on ? [...others, key] : others;
-  };
-  const isOf = (folder: string) => (key: string) => pinOwner(key, session.rootFolders) === folder;
-  /** A file has its keys without the folder prefix, as when its folder is open alone. */
-  const keysOf = (folder: string, text: string): string[] =>
-    parsePinnedSpecs(text).map((key) => (folder ? `${folder}/${key}` : key));
-  const readPins = async (folder: string): Promise<string[]> => {
-    const path = specConfigPath(folder);
-    if (!adapter.readTextFile) return [];
-    if (!saved.has(path) && !session.knownPaths.has(path) && !session.knownLazyDirs.includes(folder)) return [];
-    try {
-      return keysOf(folder, await file.read(folder));
-    } catch {
-      return [...pins].filter(isOf(folder)); // Unreadable for now: the pins on screen stay.
-    }
-  };
 
   return {
     current: () => pins,
-    canEdit: () => !adapter.capabilities.readOnly && Boolean(adapter.readTextFile),
-    async refresh() {
-      const before = edits;
-      const folders = session.rootFolders.length ? session.rootFolders : [''];
-      const found = (await Promise.all(folders.map(readPins))).flat();
-      if (before === edits && saving === 0) set(found);
+    canEdit: () => true,
+    refresh() {
+      set(session.settings.pinnedSpecs ?? []);
     },
-    async toggle(key) {
-      const folder = pinOwner(key, session.rootFolders);
-      if (folder === null) return;
-      const inFile = folder ? key.slice(folder.length + 1) : key;
-      const on = !pins.has(key);
-      edits++;
-      saving++;
-      set(withPin(pins, key, on));
+    toggle(key) {
+      if (!key) return;
+      const next = new Set((session.settings.pinnedSpecs ?? []).filter(Boolean));
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      const list = [...next];
+      set(list);
+      deps.save(list);
       deps.changed();
-      try {
-        // Applies to the list in the file now, so the pins of others stay.
-        const text = await file.update((old) => setPinnedSpecs(old, withPin(parsePinnedSpecs(old), inFile, on)), folder);
-        saved.add(specConfigPath(folder));
-        const isHere = isOf(folder);
-        if (saving === 1 && set([...[...pins].filter((other) => !isHere(other)), ...keysOf(folder, text)])) deps.changed();
-      } catch {
-        set(withPin(pins, key, !on));
-        deps.changed();
-        deps.flashStatus('Could not save the pin');
-      } finally {
-        saving--;
-      }
     },
   };
 }
