@@ -2,7 +2,7 @@
 
 **Ngôn ngữ:** [English](README.md) · Tiếng Việt
 
-**Được tạo bởi một BA, dành cho BA (và tất cả những người khác).**
+**Được tạo bởi BA, dành cho BA**
 
 Đọc, xem xét và chỉnh sửa đặc tả của bạn như một tài liệu thực sự, với trợ lý AI ngay bên cạnh. Các tệp của bạn vẫn là Markdown thuần, nên các công cụ AI và Git tiếp tục hoạt động như trước.
 
