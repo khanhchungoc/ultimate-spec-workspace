@@ -131,11 +131,11 @@ function fileHtml(folder: string, path: string): string {
 /** What a click does with an item: `data-bp-peek` shows its spec in the sheet, `data-bp-scope` opens its board. */
 type OpenAttribute = 'data-bp-peek' | 'data-bp-scope';
 
-/** The mark of the item's own file, then a dot if something below it changed. */
+/** One mark: that of the item's own file, or a dot if only something below it changed. */
 export function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNode, opens: OpenAttribute = 'data-bp-peek', isBelow = Boolean(node && hasChangeBelow(marks, node))): string {
   if (!marks.changes?.size) return '';
   const own = changeMarkerHtml(false, changeOf(marks, item) ?? null);
-  const below = changeMarkerHtml(true, isBelow ? { updating: false } : null);
+  const below = changeMarkerHtml(true, isBelow && !own.html ? { updating: false } : null);
   if (!own.html && !below.html) return '';
   return `<span class="sb-bp-change${own.cls}"${item?.path ? ` ${opens}="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
