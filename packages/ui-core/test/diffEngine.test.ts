@@ -341,8 +341,6 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
       this.children = [];
       const metaEl = new StubElement('span', this.ownerDocument);
       metaEl.className = 'sb-jump-compare-meta';
-      const labelEl = new StubElement('span', this.ownerDocument);
-      labelEl.className = 'sb-jump-compare-label';
       const countEl = new StubElement('span', this.ownerDocument);
       countEl.className = 'sb-jump-count';
       const prevBtn = new StubElement('button', this.ownerDocument);
@@ -359,7 +357,7 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
       exitSepEl.className = 'sb-jump-sep sb-jump-exit-sep';
       const exitBtn = new StubElement('button', this.ownerDocument);
       exitBtn.attrs.set('data-jump-act', 'exit-compare');
-      this.children.push(metaEl, labelEl, countEl, prevBtn, nextBtn, sepEl, accBtn, rejBtn, exitSepEl, exitBtn);
+      this.children.push(metaEl, countEl, prevBtn, nextBtn, sepEl, accBtn, rejBtn, exitSepEl, exitBtn);
     }
 
     get innerHTML() {
@@ -453,15 +451,21 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
   // Version History compare mode stays visible even with 0 differences, drops redundant Hide All, and exposes Restore + Exit.
   ctrl.setMode('compare');
   ctrl.setCompareInfo({ shortHash: 'cbecd39', label: 'feat: latest · Claude · 1 hour ago' });
-  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, '2 differences');
-  assert.equal(pill.querySelector('.sb-jump-compare-label')?.textContent, 'vs cbecd39');
+  const count = () => pill.querySelector('.sb-jump-count')?.textContent;
+  // Only the total until the first arrow step, then the place in the list.
+  assert.equal(count(), '2');
+  assert.match((pill as unknown as { title: string }).title, /^vs cbecd39: feat: latest/);
+  pill.dispatchClick(pill.querySelector('[data-jump-act="next"]')!);
+  assert.equal(count(), '1/2');
+  pill.dispatchClick(pill.querySelector('[data-jump-act="next"]')!);
+  assert.equal(count(), '2/2');
   assert.equal(pill.querySelector('[data-jump-act="accept-all"]')?.hidden, true);
-  assert.ok(pill.querySelector('[data-jump-act="reject-all"]')?.innerHTML.includes('Restore this version'));
+  assert.ok(pill.querySelector('[data-jump-act="reject-all"]')?.innerHTML.includes('<span>Restore</span>'));
   assert.equal(pill.querySelector('[data-jump-act="exit-compare"]')?.hidden, false);
 
   ctrl.update([]);
   assert.equal(pill.hidden, false);
-  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, 'Same as this version');
+  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, 'No changes');
   assert.equal(pill.querySelector('[data-jump-act="prev"]')?.hidden, true);
   assert.equal(pill.querySelector('[data-jump-act="exit-compare"]')?.hidden, false);
   pill.dispatchClick(pill.querySelector('[data-jump-act="exit-compare"]')!);

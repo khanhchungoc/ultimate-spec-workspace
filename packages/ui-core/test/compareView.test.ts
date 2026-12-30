@@ -26,7 +26,6 @@ function openFile(getFileAtCommit: (path: string, hash: string) => Promise<strin
     jumpPill: {
       setMode: (mode: string) => did.push(`pill ${mode}`),
       setCompareInfo: () => undefined,
-      setLeftOffset: () => undefined,
     } as unknown as JumpPillController,
     setEditingToolbar: log('toolbar'),
     clearFlashTimer: () => undefined,

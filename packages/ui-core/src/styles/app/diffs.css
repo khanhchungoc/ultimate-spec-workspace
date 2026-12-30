@@ -336,13 +336,12 @@ tr.sb-diff-row-modified > :first-child {
   opacity: 1;
 }
 
-.sb-quick-diff-pill:is(:hover, :focus-within) {
-  border-color: color-mix(in srgb, var(--sb-accent) 45%, var(--sb-popover-border));
-  background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-pop-bg));
-}
-
 .sb-quick-diff-pill:is(:hover, :focus-within) .sb-quick-diff-action {
   color: var(--sb-accent);
+}
+
+.sb-quick-diff-action:hover:not(:disabled) {
+  background: var(--sb-action-hover);
 }
 
 .sb-quick-diff-action:focus-visible {
