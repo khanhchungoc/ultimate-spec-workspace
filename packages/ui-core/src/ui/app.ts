@@ -3378,11 +3378,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       options?.preloaded?.skipOpenFile ? Promise.resolve() : adapter.openFile(relPath, openOpts);
 
     if (isBinaryOrReferencePreview(relPath) || isMermaidFile(relPath)) {
-      await notifyHostOpen();
+      const openError = await notifyHostOpen().then(() => undefined, (error: unknown) => error);
       if (loadSeq !== activeLoadSeq) {
         docLoading.clear(loadSeq);
         return;
       }
+      if (openError !== undefined) return showMissingFile(relPath, openError);
     }
 
     if (isBinaryOrReferencePreview(relPath)) {
@@ -3490,10 +3491,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docLoading.clear(loadSeq);
       return;
     }
-    if (batch.openError !== null) {
-      docLoading.clear(loadSeq);
-      throw batch.openError;
-    }
+    if (batch.openError !== null) return showMissingFile(relPath, batch.openError);
     if (batch.readFailed || batch.text === undefined) {
       showMissingFile(relPath);
       return;
@@ -3660,7 +3658,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function showMissingFile(relPath: string) {
+  function showMissingFile(relPath: string, error?: unknown) {
     docLoading.clear();
     setReadOnlyBinaryToolbar(true);
     session.currentText = '';
@@ -3681,6 +3679,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderMissingFilePrompt(docEl, {
       path: relPath,
       canCreate: !adapter.capabilities.readOnly,
+      error,
       onCreate: async () => {
         const slash = relPath.lastIndexOf('/');
         const dir = slash > 0 ? relPath.slice(0, slash) : '';

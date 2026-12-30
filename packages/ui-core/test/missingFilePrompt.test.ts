@@ -141,3 +141,21 @@ test('renderMissingFilePrompt hides Create new file in read-only mode and surfac
   assert.equal(errEl.textContent, 'Disk full');
   assert.equal(createBtn.disabled, false);
 });
+
+test('renderMissingFilePrompt says why a file could not be opened and offers no new file', () => {
+  const doc = new MiniDocument();
+  const host = doc.createElement('div');
+
+  renderMissingFilePrompt(host as unknown as HTMLElement, {
+    path: 'docs/a.md',
+    canCreate: true,
+    error: new Error('Path outside workspace'),
+    onCreate: () => {},
+    onGoHome: () => {},
+  });
+
+  const card = host.children[0];
+  assert.match(card.innerHTML, /Cannot open this file/);
+  assert.match(card.innerHTML, /could not be opened\. Path outside workspace/);
+  assert.equal(card.querySelector('.sb-missing-create-btn'), null);
+});
