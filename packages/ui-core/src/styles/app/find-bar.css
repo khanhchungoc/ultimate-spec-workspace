@@ -1,7 +1,7 @@
 /* Find & replace bar (Ctrl/⌘+F, Ctrl+H): pinned under the toolbar while scrolling. */
 .sb-find-bar {
   position: sticky;
-  top: calc(var(--sb-toolbar-height, 44px) + var(--space-8));
+  top: calc(var(--sb-toolbar-height, 44px) + var(--sb-frozen-height, 0px) + var(--space-8));
   margin-left: auto;
   margin-right: var(--space-16);
   margin-top: var(--space-8);

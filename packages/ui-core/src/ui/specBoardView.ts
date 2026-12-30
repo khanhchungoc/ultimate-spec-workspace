@@ -206,6 +206,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** Where `activeBoardPage` is, and what it shows if that is the page of a spec file. */
   let pageContainer: HTMLElement | null = null;
   let itemPage: { key: string; tab: SpecTab; tabs: boolean } | null = null;
+  /** Where each tab of the board of an item without a file was scrolled to. */
+  const places = new Map<SpecTab, number>();
   let filesScope = ''; // The item without a file whose Files tab is open. Unlike Board and List, it is not saved.
   let boardScope = ALL_SPECS;
   /** Search, cards shown and scroll position, for Back. */
@@ -280,6 +282,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   function openBoardView(scope: string) {
     if (session.activePath === BOARD_VIEW_PATH && boardScope === scope) return;
     filesScope = '';
+    places.clear();
     void loadFile(BOARD_VIEW_PATH, scope);
   }
 
@@ -308,6 +311,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   function destroyBoardPage() {
     foldersView.destroy();
     if (!activeBoardPage) return;
+    places.clear();
     // A page that shows the file has no search or scroll of its own to keep.
     if (itemPage?.tab !== 'spec') savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
     activeBoardPage.destroy();
@@ -405,8 +409,10 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
           onViewChange: (view) => {
             if (itemPage) return deps.selectTab(view);
             if (view === 'spec') return;
+            places.set(filesScope === boardScope ? 'files' : session.settings.specView ?? 'board', scroller.scrollTop);
             filesScope = view === 'files' ? boardScope : ''; if (view !== 'files') saveSpecSetting({ specView: view });
             renderBoardView();
+            scroller.scrollTop = places.get(view) ?? 0;
           },
           openTabInNewTab: adapter.openInNewTab
             ? (view) => {

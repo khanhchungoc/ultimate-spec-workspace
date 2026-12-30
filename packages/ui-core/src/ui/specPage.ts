@@ -35,6 +35,8 @@ function defaultSchedulePaint(run: () => void): () => void {
 export interface SpecPageDeps {
   rootEl: HTMLElement;
   docEl: HTMLElement;
+  /** What scrolls the page. */
+  scroller?: { scrollTop: number };
   navHistory: NavigationHistory;
   readonly board: SpecBoard;
   renderDocument(): void;
@@ -81,6 +83,15 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   let detailsOpen = false;
   let wasReview = false;
   let pageEl: HTMLElement | null = null;
+  const scroller = deps.scroller ?? { scrollTop: 0 };
+  /** Where each tab of the open item was scrolled to. */
+  const places = new Map<SpecTab, number>();
+  /** Back to where the tab was. False on its first visit. */
+  const restorePlace = (tab: SpecTab): boolean => {
+    const at = places.get(tab);
+    if (at !== undefined) scroller.scrollTop = at;
+    return at !== undefined;
+  };
   /** File path whose Markdown body was skipped while hidden behind Board/List/Files. */
   let deferredPath = '';
   let buildSeq = 0;
@@ -136,7 +147,7 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
       deferredPath = '';
       clearLoading();
       renderDocument();
-      if (targetHeading && !hidden()) deps.scrollToHeading(targetHeading);
+      if (!hidden() && !restorePlace('spec') && targetHeading) deps.scrollToHeading(targetHeading);
     });
   }
 
@@ -153,6 +164,7 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   /** A file is opened. `spot` is true if the user asked for a place in the text. */
   function open(next: string, headingSlug: string | null, view: SpecTab | 'auto' | undefined, spot: boolean): void {
     if (next !== path) {
+      places.clear();
       detailsOpen = false;
       deferredPath = '';
     }
@@ -185,6 +197,7 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
       }
       return true;
     }
+    if (path !== filePath) places.clear();
     path = filePath;
     if (wanted === 'auto') wanted = defaultTab(model, item);
     const offered = wanted === 'spec' || (wanted === 'files' ? deps.board.fileCount(item.key) > 0 : hasTabs(model, item));
@@ -219,12 +232,18 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   function select(tab: SpecTab): void {
     if (!shown || wanted === tab) return;
     deps.commitEditor();
+    places.set(wanted as SpecTab, scroller.scrollTop);
     wanted = tab;
     if (tab !== 'spec') cancelPendingBuild();
     const wasDeferred = isDeferred();
     renderTab();
-    if (wasDeferred && isDeferred() && !hidden()) scheduleDeferredBuild(heading);
-    else if (tab === 'spec' && heading) deps.scrollToHeading(heading);
+    if (wasDeferred && isDeferred() && !hidden()) {
+      scroller.scrollTop = 0;
+      scheduleDeferredBuild(heading);
+    } else if (!restorePlace(tab)) {
+      if (tab === 'spec' && heading) deps.scrollToHeading(heading);
+      else scroller.scrollTop = 0;
+    }
     pageEl?.querySelector<HTMLElement>(`[role="tab"][data-bp-tab="${tab}"]`)?.focus({ preventScroll: true });
   }
 
@@ -245,6 +264,7 @@ export function createSpecPage(session: AppSession, deps: SpecPageDeps) {
   /** Another item of the open file: draws its page without reading the file again. False for any other load. */
   function switchItem(next: string, headingSlug: string | null, view: SpecTab | 'auto' | undefined, record: boolean): boolean {
     if (!view || next !== session.activePath || next !== path || !deps.board.model()) return false;
+    places.clear();
     heading = headingSlug;
     wanted = view;
     if (record) navHistory.push(next, headingSlug, view);
