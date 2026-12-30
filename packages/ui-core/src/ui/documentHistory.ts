@@ -15,6 +15,8 @@ export type HistoryEditKind = 'insert' | 'delete' | 'discrete';
 export interface HistoryPushOptions {
   coalesce?: boolean;
   kind?: HistoryEditKind;
+  /** Starts a new step even without a pause, for example in another table cell. */
+  newRun?: boolean;
   now?: number;
 }
 
@@ -39,7 +41,28 @@ export interface DocumentHistory {
   reconcileDiskBounds: (diskTotal: number, diskIndex: number) => void;
 }
 
+/** A pause of this length between two keys starts a new undo step. */
 const COALESCE_WINDOW_MS = 1000;
+
+/** How one input event joins the history: a run of typing or of deleting is one step, a paste is its own. */
+export function historyMetaForInput(e?: Event): HistoryPushOptions {
+  const inputType = (e as InputEvent | undefined)?.inputType ?? '';
+  if (
+    inputType === 'insertFromPaste' ||
+    inputType === 'insertFromDrop' ||
+    inputType === 'insertParagraph' ||
+    inputType === 'deleteByCut'
+  ) {
+    return { coalesce: false, kind: 'discrete' };
+  }
+  if (inputType.startsWith('delete')) {
+    return { coalesce: true, kind: 'delete' };
+  }
+  if (inputType.startsWith('insert') || inputType === '') {
+    return { coalesce: true, kind: 'insert' };
+  }
+  return { coalesce: false, kind: 'discrete' };
+}
 
 /**
  * Maintains per-document undo/redo text snapshots for editable spec files.
@@ -92,11 +115,12 @@ export function createDocumentHistory(
       const atTip = ramStart + index === totalEntries - 1;
       const canMerge =
         Boolean(options?.coalesce) &&
+        !options?.newRun &&
         (kind === 'insert' || kind === 'delete') &&
         lastCoalesceKind === kind &&
         ramStart + index > 0 &&
         atTip &&
-        now - lastCoalesceAt <= COALESCE_WINDOW_MS;
+        now - lastCoalesceAt < COALESCE_WINDOW_MS;
 
       if (canMerge) {
         entries[index] = content;

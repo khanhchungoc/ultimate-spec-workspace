@@ -2,7 +2,7 @@ import type { SpecBlock } from '../markdown/parser.ts';
 import { escapeHtml, renderInlineMarkdown, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { caretRangeNearPoint, fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
-import type { HistoryPushOptions } from './documentHistory.ts';
+import { historyMetaForInput, type HistoryPushOptions } from './documentHistory.ts';
 import { htmlToMarkdown, replaceInlineImagesWithEditableLinks } from '../markdown/richSerializer.ts';
 import {
   convertClipboardToMarkdown,
@@ -39,6 +39,10 @@ export interface EditorHandle {
   cancel: () => void;
   /** Cleans up an unmodified visual block editor in place without triggering a full re-render. */
   detach?: () => void;
+  /** Removes the editor's toolbar and state only. The caller renders the document again. */
+  release?: () => void;
+  /** Table editor: Undo or Redo in the cell being edited. False when the cell has no step left. */
+  stepCell?: (direction: 'undo' | 'redo') => boolean;
 }
 
 export interface BlockEditorCallbacks {
@@ -791,24 +795,6 @@ function isNativeHistoryInput(e?: Event): boolean {
   return inputType === 'historyUndo' || inputType === 'historyRedo';
 }
 
-function historyMetaForInput(e?: Event): HistoryPushOptions {
-  const inputType = (e as InputEvent | undefined)?.inputType ?? '';
-  if (
-    inputType === 'insertFromPaste' ||
-    inputType === 'insertFromDrop' ||
-    inputType === 'insertParagraph'
-  ) {
-    return { coalesce: false, kind: 'discrete' };
-  }
-  if (inputType.startsWith('delete')) {
-    return { coalesce: true, kind: 'delete' };
-  }
-  if (inputType.startsWith('insert') || inputType === '') {
-    return { coalesce: true, kind: 'insert' };
-  }
-  return { coalesce: false, kind: 'discrete' };
-}
-
 export function mountVisualBlockEditor(
   blockEl: HTMLElement,
   block: SpecBlock,
@@ -1032,7 +1018,7 @@ export function mountVisualBlockEditor(
         }
       }, 0);
     });
-    return { commit, cancel };
+    return { commit, cancel, release: cleanup };
   }
 
   const standaloneImageMatch =
@@ -1137,7 +1123,7 @@ export function mountVisualBlockEditor(
       }
     });
 
-    return { commit, cancel };
+    return { commit, cancel, release: cleanup };
   }
 
   let cleanedUp = false;

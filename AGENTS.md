@@ -33,6 +33,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | State that many parts share | `core/ui/appSession.ts` (`AppSession`), see "Session and feature modules" |
 | App shell, toolbar, `...` menu | `core/ui/app.ts`: `container.innerHTML` in `mountSpecBrowser`, `core/ui/appToolbarHtml.ts`, `updateSaveUi`, `updateNavUi` |
 | Open, save, outside change of a file | `core/ui/app.ts`: `loadFile`, `saveToDisk`, `handleExternalChange`, `renderNotices` |
+| Undo, Redo | `core/ui/editorUndo.ts` (keys, editor opens again at the change), `documentHistory.ts` (step rules), `cellUndo.ts` (cell typing in table views without live history: spotlight, Gherkin), `core/markdown/tableReplace.ts` (writes table edits, keeps unchanged lines), `textChange.ts` |
 | File list | `core/ui/fileBrowser.ts` (`createFileBrowser`), `fileManage.ts` (menu, drag, rename), `fileDrop.ts` (files from the computer), `treeNames.ts`, `copyLinkButton.ts`; change marks without a sidebar in the page: `core/ui/hostFileList.ts`; VS Code sidebar: `fileBrowserView.ts`, `ext/specFilesView.ts` |
 | Tables | `core/ui/tableEditor.ts`, `tableSelection.ts`, `tableSpotlight.ts`, `core/markdown/tableCells.ts`; `app.ts`: `mountInteractiveTable`, `attachTableViewHeaderHandles` |
 | Block editor | `core/ui/blockEditor.ts`, `richEditHelpers.ts`, `crossBlockSelection.ts`, `core/markdown/richSerializer.ts`; `app.ts`: `openBlockEditor` |

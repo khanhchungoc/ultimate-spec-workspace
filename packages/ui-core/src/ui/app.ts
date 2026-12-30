@@ -195,6 +195,8 @@ import { createCompareView } from './compareView.ts';
 import { createQuickDiffPill } from './quickDiffPill.ts';
 import { createReferencesFeature } from './referencesFeature.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
+import { createEditorUndo } from './editorUndo.ts';
+import { createTableSplice } from '../markdown/tableReplace.ts';
 import { createSpecBoard } from './specBoardView.ts';
 import { createHomeNavButton } from './homeNavButton.ts';
 import { createSpecPage } from './specPage.ts';
@@ -597,7 +599,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let pendingUndoSavePath: string | null = null;
   let undoSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let undoSaveInFlight: Promise<unknown> = Promise.resolve();
-  let historyStepQueue: Promise<void> = Promise.resolve();
   // Tab state kept by the host so a reloaded page (VS Code unloads hidden tabs) comes back as it was left.
   // Nothing is saved until the first load is done, so a half-built page never overwrites good state.
   let viewStateReady = false;
@@ -4039,13 +4040,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     historyGroupEl.hidden = true;
     undoBtnEl.disabled = !state.canUndo;
     redoBtnEl.disabled = !state.canRedo;
-    dirtyStatusEl.textContent = state.dirtyStatusText;
     // A diagram with unsaved edits (it saves itself): show Save, no Discard.
-    if (!state.canSave && session.activePath && dirtyDiagramHandles().length > 0) {
+    const diagramsOnly = !state.canSave && Boolean(session.activePath) && dirtyDiagramHandles().length > 0;
+    const statusText = diagramsOnly ? 'Unsaved diagram changes' : state.dirtyStatusText;
+    // Rewriting the same text on each key ends the browser's undo grouping in text fields.
+    if (dirtyStatusEl.textContent !== statusText) dirtyStatusEl.textContent = statusText;
+    if (diagramsOnly) {
       saveBtnEl.hidden = false;
       saveBtnEl.disabled = false;
       saveBtnEl.classList.add('primary', 'is-dirty');
-      dirtyStatusEl.textContent = 'Unsaved diagram changes';
     }
     if (adapter.dirtyStateChanged) {
       const dirty = Boolean(session.activePath) && hasUnsavedEdits();
@@ -4083,6 +4086,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** Text from an open editor: it joins the document now, and the slower updates follow. */
+  function applyLiveText(nextText: string, historyMeta?: HistoryPushOptions) {
+    if (nextText === session.currentText) return;
+    applyDocumentMutation(nextText, historyMeta);
+    pendingLiveDiffSync = true;
+    pendingLiveSaveUiSync = true;
+    updateSaveUi({ deferHostSync: true });
+    if (liveSyncTimer !== null) clearTimeout(liveSyncTimer);
+    liveSyncTimer = setTimeout(flushPendingLiveSync, 300);
+  }
+
   function commitHistoryTarget(targetText: string) {
     clearPendingLiveSync();
     scheduleSaveUndoHistory();
@@ -4101,66 +4115,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function applyHistoryStep(direction: 'undo' | 'redo') {
-    historyStepQueue = historyStepQueue
-      .catch(() => {})
-      .then(async () => {
-        if (!session.activePath || !isMarkdownFile(session.activePath)) return;
-        const stepPath = session.activePath;
-        const stepLoadSeq = activeLoadSeq;
-        if (session.activeEditor) {
-          const editorToClose = session.activeEditor;
-          session.activeEditor = null;
-          session.editingBlockId = null;
-          session.activeEditorDirty = false;
-          setEditingToolbar(false);
-          if (editorToClose.handle.detach) {
-            editorToClose.handle.detach();
-          } else {
-            editorToClose.handle.cancel();
-          }
-        }
-        const canStep = direction === 'undo' ? docHistory.canUndo() : docHistory.canRedo();
-        if (!canStep) {
-          updateSaveUi();
-          return;
-        }
-        const immediateText = direction === 'undo' ? docHistory.undo() : docHistory.redo();
-        if (immediateText !== null) {
-          commitHistoryTarget(immediateText);
-          return;
-        }
-        if (!usesDiskUndoWindow || !adapter.loadUndoWindow) {
-          updateSaveUi();
-          return;
-        }
+  function mountEditorUndo() {
+    return createEditorUndo(session, {
+      docHistory,
+      docEl,
+      loadSeq: () => activeLoadSeq,
+      loadWindow: async (path, targetIndex) => {
+        if (!usesDiskUndoWindow || !adapter.loadUndoWindow) return null;
         await flushUndoHistorySave();
-        if (stepLoadSeq !== activeLoadSeq || session.activePath !== stepPath) return;
-        const targetIndex = docHistory.globalIndex() + (direction === 'undo' ? -1 : 1);
-        const win = await adapter
-          .loadUndoWindow(stepPath, { targetIndex, windowSize: RAM_UNDO_WINDOW_SIZE })
-          .catch(() => null);
-        if (stepLoadSeq !== activeLoadSeq || session.activePath !== stepPath) return;
-        if (!docHistory.applyWindow(win)) {
-          updateSaveUi();
-          return;
-        }
-        const pagedText = docHistory.current();
-        if (pagedText === null) {
-          updateSaveUi();
-          return;
-        }
-        commitHistoryTarget(pagedText);
-      });
+        return adapter.loadUndoWindow(path, { targetIndex, windowSize: RAM_UNDO_WINDOW_SIZE }).catch(() => null);
+      },
+      setEditingToolbar,
+      updateSaveUi,
+      showText: commitHistoryTarget,
+      getParsedBlocks,
+      openEditor: (el, blocks, idx, cell) => openBlockEditor(el, blocks, idx, undefined, cell, 'end'),
+    });
   }
-
-  function performUndo() {
-    applyHistoryStep('undo');
-  }
-
-  function performRedo() {
-    applyHistoryStep('redo');
-  }
+  const editorUndo = mountEditorUndo();
 
   function flashStatus(text: string) {
     statusPill.show([text], 1500);
@@ -4663,35 +4635,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blockIdx: number,
     md: string,
     freezeConfig?: { freezeCols: number; freezeRows: number },
-    nextColWidths?: number[]
+    nextColWidths?: number[],
+    splice = createTableSplice(session.currentText, blocks, blockIdx)
   ) {
     clearPendingLiveSync();
-    const block = blocks[blockIdx];
-    const prev = blockIdx > 0 ? blocks[blockIdx - 1] : null;
-    const hasPrevConfig =
-      Boolean(prev) &&
-      prev!.type === 'htmlComment' &&
-      prev!.endLine === block.startLine - 1 &&
-      /table-config:/i.test(prev!.raw);
-
-    // The config line is only touched when freeze changed; widths are personal and never written.
-    const curCols = Math.max(1, Math.min(block.table?.freezeCols ?? 1, block.table?.headers.length ?? 1));
-    const curRows = Math.max(1, Math.min(block.table?.freezeRows ?? 1, (block.table?.rows.length ?? 0) + 1));
-    const freezeChanged =
-      Boolean(freezeConfig) &&
-      (freezeConfig!.freezeCols !== curCols || freezeConfig!.freezeRows !== curRows);
-    let startLine = block.startLine;
-    let replacement = md;
-    if (freezeChanged) {
-      const configLine = serializeTableConfigComment({
-        freezeCols: freezeConfig!.freezeCols,
-        freezeRows: freezeConfig!.freezeRows,
-      });
-      startLine = hasPrevConfig ? prev!.startLine : block.startLine;
-      replacement = configLine ? `${configLine}\n${md}` : md;
-    }
-
-    const nextText = spliceBlockLines(session.currentText, startLine, block.endLine, replacement);
+    const nextText = splice(session.currentText, md, freezeConfig);
     session.editingBlockId = null;
     session.activeEditor = null;
     applyDocumentMutation(nextText);
@@ -7502,10 +7450,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const liveIdx = liveBlocks.findIndex((b) => b.type === 'table' && seen++ === tableOrdinal);
         return liveIdx >= 0 ? { liveBlocks, liveIdx } : null;
       };
+      const preEditText = session.currentText;
+      const splice = createTableSplice(preEditText, blocks, blockIdx);
       const handle = mountTableEditor(
         blockEl,
         block,
         {
+          // The spotlight does not open again after Undo, so it keeps its cells until it saves.
+          onContentChange: isSpotlight
+            ? undefined
+            : (md, meta, freeze) => {
+                delete blockEl.dataset.reuseKey;
+                applyLiveText(splice(session.currentText, md, freeze), meta);
+              },
           toolbarHost: toolbarHostOverride ?? editHostEl,
           onDirtyChange: (dirty) => {
             session.activeEditorDirty = dirty;
@@ -7514,7 +7471,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onSave: (md, colWidths, freezeConfig) => {
             session.activeEditorDirty = false;
             setEditingToolbar(false);
-            saveTableReplacement(blocks, blockIdx, md, freezeConfig, colWidths);
+            saveTableReplacement(blocks, blockIdx, md, freezeConfig, colWidths, splice);
             if (resetWidthsInEditor && !colWidths?.length) {
               const afterBlocks = getParsedBlocks(session.currentText);
               const tableOrd = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
@@ -7536,6 +7493,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             session.activeEditor = null;
             session.activeEditorDirty = false;
             setEditingToolbar(false);
+            const reverted = session.currentText !== preEditText;
+            if (reverted) {
+              clearPendingLiveSync();
+              applyDocumentMutation(preEditText);
+              recomputeDiffs();
+            }
             updateSaveUi();
             if (resetWidthsInEditor) {
               const stripped = stripLegacyTableWidthsConfig(blocks, blockIdx);
@@ -7547,7 +7510,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               if (activeSpotlight?.handle.isOpen()) {
                 refreshActiveSpotlight();
               }
-            } else if (hadUnrestoredWrap && blockEl.querySelector(':scope > .sb-table-editor')) {
+            } else if (reverted || (hadUnrestoredWrap && blockEl.querySelector(':scope > .sb-table-editor'))) {
               renderDocument();
             }
           },
@@ -7587,7 +7550,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             session.activeEditor = null;
             session.activeEditorDirty = false;
             setEditingToolbar(false);
-            const r = tableRange ?? getTableLineRange(blocks, blockIdx);
+            // The lines as they are now: rows added in this editor make the table longer.
+            const live = resolveLiveTableByOrdinal();
+            const r = live ? getTableLineRange(live.liveBlocks, live.liveIdx) : (tableRange ?? getTableLineRange(blocks, blockIdx));
             void deleteRange(r.startLine, r.endLine);
           },
           onWidthsChange: (nextWidths) => {
@@ -7636,14 +7601,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const syncLiveRange = (md: string, historyMeta?: HistoryPushOptions) => {
       const nextText = spliceBlockLines(session.currentText, liveStartLine, liveEndLine, md);
       liveEndLine = liveStartLine + md.replace(/\r\n/g, '\n').split('\n').length - 1;
-      if (nextText !== session.currentText) {
-        applyDocumentMutation(nextText, historyMeta);
-        pendingLiveDiffSync = true;
-        pendingLiveSaveUiSync = true;
-        updateSaveUi({ deferHostSync: true });
-        if (liveSyncTimer !== null) clearTimeout(liveSyncTimer);
-        liveSyncTimer = setTimeout(flushPendingLiveSync, 300);
-      }
+      applyLiveText(nextText, historyMeta);
     };
 
     const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
@@ -9950,8 +9908,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   });
   cancelBtnEl.addEventListener('click', () => cancelWholeFile());
-  undoBtnEl.addEventListener('click', () => performUndo());
-  redoBtnEl.addEventListener('click', () => performRedo());
+  undoBtnEl.addEventListener('click', () => editorUndo.step('undo'));
+  redoBtnEl.addEventListener('click', () => editorUndo.step('redo'));
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
 
@@ -12241,36 +12199,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (session.activePath) {
         review.setActive(true);
       }
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {
-      const target = e.target as HTMLElement | null;
-      const isEditingText = Boolean(
-        target?.closest('input, textarea, [contenteditable="true"]')
-      );
-      const canFallbackHistory = Boolean(
-        session.activeEditor && !session.activeEditorDirty && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
-      );
-      if (!isEditingText || canFallbackHistory) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.shiftKey) performRedo();
-        else performUndo();
-      } else {
-        // Keep native undo/redo in the active text field without letting VS Code steal the shortcut.
-        e.stopPropagation();
-      }
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
-      const target = e.target as HTMLElement | null;
-      const isEditingText = Boolean(
-        target?.closest('input, textarea, [contenteditable="true"]')
-      );
-      const canFallbackRedo = Boolean(session.activeEditor && !session.activeEditorDirty && docHistory.canRedo());
-      if (!isEditingText || canFallbackRedo) {
-        e.preventDefault();
-        e.stopPropagation();
-        performRedo();
-      } else {
-        e.stopPropagation();
-      }
+    } else if (editorUndo.handleKey(e)) {
+      return;
     } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyH') {
       const target = e.target as HTMLElement | null;
       const isEditingText = Boolean(
