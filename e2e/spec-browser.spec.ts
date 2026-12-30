@@ -243,6 +243,11 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     await page.keyboard.press('Escape');
     await expect(findBar).toBeHidden();
 
+    const compareBar = page.locator(`${HOST_SELECTOR} .sb-jump-pill:not([inert])`);
+    await assertWithinHostBounds(page, compareBar, 'Compare bar');
+    await page.keyboard.press('Escape');
+    await expect(compareBar).toBeHidden();
+
     await page.locator('#sb-settings-btn').click();
     const settingsPop = page.locator('#sb-settings-pop');
     await assertWithinHostBounds(page, settingsPop, 'Settings popover');

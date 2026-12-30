@@ -14,13 +14,11 @@ export interface QuickDiffVisibilityInput {
   isReviewMode: boolean;
   hasCompareSession: boolean;
   log: GitLogResult | null;
-  dismissed?: boolean;
 }
 
 /** True only when a Markdown document view can toggle uncommitted Git changes since HEAD. */
 export function shouldShowQuickDiffButton(input: QuickDiffVisibilityInput): boolean {
   return (
-    !input.dismissed &&
     input.hasGitHistory &&
     Boolean(input.activePath) &&
     !isSpecialView(input.activePath) &&
@@ -45,6 +43,7 @@ export interface QuickDiffPillDeps {
 }
 
 export interface QuickDiffPillController {
+  element: HTMLElement;
   syncVisibility(): void;
   refresh(): void;
   destroy(): void;
@@ -71,17 +70,9 @@ export function createQuickDiffPill(
   actionBtn.title = 'Show uncommitted Git changes since last commit';
   actionBtn.innerHTML = `${iconSvg('git-diff', 14)}<span class="sb-quick-diff-label">Show changes</span>`;
 
-  const dismissBtn = doc.createElement('button');
-  dismissBtn.type = 'button';
-  dismissBtn.className = 'sb-quick-diff-dismiss';
-  dismissBtn.setAttribute('aria-label', 'Dismiss');
-  dismissBtn.title = 'Dismiss';
-  dismissBtn.innerHTML = iconSvg('close', 12);
-
-  pillEl.append(actionBtn, dismissBtn);
+  pillEl.append(actionBtn);
   rootEl.appendChild(pillEl);
 
-  const dismissedPaths = new Set<string>();
   let requestSeq = 0;
   let cachedPath = '';
   let cachedLog: GitLogResult | null = null;
@@ -110,7 +101,6 @@ export function createQuickDiffPill(
       isReviewMode: isReviewMode(),
       hasCompareSession: Boolean(session.compareSession),
       log: cachedPath === session.activePath ? cachedLog : null,
-      dismissed: Boolean(session.activePath && dismissedPaths.has(session.activePath)),
     });
     pillEl.hidden = !show;
     pillEl.style.display = show ? '' : 'none';
@@ -122,9 +112,6 @@ export function createQuickDiffPill(
     try {
       const log = await adapter.git.getLog(path, { skip: 0, limit: 1 });
       if (seq !== requestSeq || session.activePath !== path) return;
-      if (log.status === 'ok' && !log.changedSinceHead) {
-        dismissedPaths.delete(path);
-      }
       cachedPath = path;
       cachedLog = log;
       syncVisibility();
@@ -162,7 +149,6 @@ export function createQuickDiffPill(
         isReviewMode: isReviewMode(),
         hasCompareSession: Boolean(session.compareSession),
         log,
-        dismissed: Boolean(session.activePath && dismissedPaths.has(session.activePath)),
       }) ||
       !log ||
       log.status !== 'ok' ||
@@ -173,24 +159,16 @@ export function createQuickDiffPill(
     const latestCommit = log.commits[0];
     entering = true;
     actionBtn.disabled = true;
-    dismissBtn.disabled = true;
     void enterSinceHead(latestCommit)
       .catch(() => {})
       .finally(() => {
         entering = false;
         actionBtn.disabled = false;
-        dismissBtn.disabled = false;
         syncVisibility();
       });
   };
 
-  const onDismissClick = () => {
-    if (session.activePath) dismissedPaths.add(session.activePath);
-    syncVisibility();
-  };
-
   actionBtn.addEventListener('click', onActionClick);
-  dismissBtn.addEventListener('click', onDismissClick);
 
   const unsubscribeGit =
     hasGitHistory && adapter.git?.onStatusChanged
@@ -212,6 +190,7 @@ export function createQuickDiffPill(
       : null;
 
   return {
+    element: pillEl,
     syncVisibility,
     refresh,
     destroy() {
@@ -219,7 +198,6 @@ export function createQuickDiffPill(
       ++requestSeq;
       unsubscribeGit?.();
       actionBtn.removeEventListener('click', onActionClick);
-      dismissBtn.removeEventListener('click', onDismissClick);
       pillEl.remove();
     },
   };

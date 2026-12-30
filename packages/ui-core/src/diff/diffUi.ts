@@ -49,17 +49,17 @@ const ACTION_LABELS: Record<
   compare: {
     accept: 'Hide',
     reject: 'Restore old',
-    rejectIcon: 'undo',
+    rejectIcon: 'restore',
     acceptAll: 'Hide All',
-    rejectAll: 'Restore this version',
+    rejectAll: 'Restore',
     rejectAllTitle: 'Replace this file with the selected version (asks to confirm; press Save to write)',
   },
   history: {
     accept: 'Hide',
     reject: 'Restore old',
-    rejectIcon: 'undo',
+    rejectIcon: 'restore',
     acceptAll: 'Hide All',
-    rejectAll: 'Restore this version',
+    rejectAll: 'Restore',
     rejectAllTitle: 'Replace this file with the selected version (asks to confirm; press Save to write)',
   },
 };
@@ -85,10 +85,10 @@ export function diffActionButtonsHtml(
 }
 
 export interface JumpPillController {
+  element: HTMLElement;
   update: (entries: BlockDiffEntry[]) => void;
   setMode: (mode: DiffUiMode) => void;
   setCompareInfo: (info: CompareBarInfo | null) => void;
-  setLeftOffset: (px: number) => void;
   setActiveEntry: (entryId: string) => void;
   getActiveIndex: () => number;
   destroy: () => void;
@@ -653,15 +653,15 @@ export function createJumpPillController(
   pillEl.style.display = 'none';
 
   pillEl.innerHTML =
-    `<span class="sb-jump-compare-meta" hidden><span class="sb-jump-dot" aria-hidden="true"></span><span class="sb-jump-compare-label"></span></span>` +
-    `<span class="sb-jump-count"></span>` +
+    `<span class="sb-jump-compare-meta" hidden></span>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">${iconSvg('arrow-up', 14)}</button>` +
+    `<span class="sb-jump-count"></span>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">${iconSvg('arrow-down', 14)}</button>` +
     `<span class="sb-jump-sep" aria-hidden="true"></span>` +
     `<button type="button" class="sb-jump-link sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
     `<button type="button" class="sb-jump-link sb-jump-reject-all" data-jump-act="reject-all" title="${ACTION_LABELS.review.rejectAllTitle}">Reject All</button>` +
     `<span class="sb-jump-sep sb-jump-exit-sep" aria-hidden="true" hidden></span>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-jump-exit" data-jump-act="exit-compare" title="Exit compare (Esc)" aria-label="Exit compare" hidden>Exit</button>`;
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn sb-jump-exit" data-jump-act="exit-compare" title="Close (Esc)" aria-label="Exit compare" hidden>${iconSvg('close', 14)}</button>`;
   let mode: DiffUiMode = 'review';
   let compareInfo: CompareBarInfo | null = null;
 
@@ -669,7 +669,6 @@ export function createJumpPillController(
 
   const countEl = pillEl.querySelector('.sb-jump-count') as HTMLElement;
   const compareMetaEl = pillEl.querySelector('.sb-jump-compare-meta') as HTMLElement | null;
-  const compareLabelEl = pillEl.querySelector('.sb-jump-compare-label') as HTMLElement | null;
   const prevBtn = pillEl.querySelector('[data-jump-act="prev"]') as HTMLElement | null;
   const nextBtn = pillEl.querySelector('[data-jump-act="next"]') as HTMLElement | null;
   const sepEl = pillEl.querySelector('.sb-jump-sep') as HTMLElement | null;
@@ -698,28 +697,28 @@ export function createJumpPillController(
     }
     pillEl.hidden = false;
     pillEl.style.display = '';
-    if (compareMetaEl && compareLabelEl) {
-      setHidden(compareMetaEl, !inCompare);
-      if (inCompare && compareInfo) {
-        const prefix = compareInfo.scopeLabel ? `${compareInfo.scopeLabel} · ` : '';
-        const refLabel = mode === 'history' ? `Changes in ${compareInfo.shortHash}` : `vs ${compareInfo.shortHash}`;
-        compareLabelEl.textContent = `${prefix}${refLabel}`;
-        if (compareInfo.authorUncertainty && compareLabelEl.ownerDocument) {
-          const badge = compareLabelEl.ownerDocument.createElement('span');
-          badge.className = 'sb-author-uncertain';
-          badge.title = compareInfo.authorUncertainty.details;
-          badge.setAttribute('aria-label', compareInfo.authorUncertainty.details);
-          badge.tabIndex = 0;
-          badge.innerHTML = iconSvg('info', 12);
-          compareLabelEl.appendChild(badge);
-        }
-        compareMetaEl.title = `${compareInfo.label} (${compareInfo.shortHash})`;
+    const ref = inCompare && compareInfo
+      ? `${compareInfo.scopeLabel ? `${compareInfo.scopeLabel} · ` : ''}${mode === 'history' ? 'Changes in' : 'vs'} ${compareInfo.shortHash}: ${compareInfo.label}`
+      : '';
+    pillEl.title = ref;
+    const uncertainty = inCompare ? compareInfo?.authorUncertainty : undefined;
+    setHidden(compareMetaEl, !uncertainty);
+    if (compareMetaEl) {
+      compareMetaEl.textContent = '';
+      if (uncertainty && compareMetaEl.ownerDocument) {
+        const badge = compareMetaEl.ownerDocument.createElement('span');
+        badge.className = 'sb-author-uncertain';
+        badge.title = uncertainty.details;
+        badge.setAttribute('aria-label', uncertainty.details);
+        badge.tabIndex = 0;
+        badge.innerHTML = iconSvg('info', 12);
+        compareMetaEl.appendChild(badge);
       }
     }
     const hasDiffs = n > 0;
     setHidden(prevBtn, !hasDiffs);
     setHidden(nextBtn, !hasDiffs);
-    setHidden(sepEl, !hasDiffs);
+    setHidden(sepEl, !hasDiffs && mode !== 'history');
     // In compare / history mode, Exit already leaves the diff view; Hide All is redundant.
     setHidden(acceptAllBtn, !hasDiffs || mode === 'compare' || mode === 'history');
     setHidden(rejectAllBtn, !hasDiffs && mode !== 'history');
@@ -727,14 +726,13 @@ export function createJumpPillController(
     setHidden(exitBtn, !inCompare);
     if (mode === 'compare' || mode === 'history') {
       if (rejectAllBtn) {
-        const rejectAllLabel = compareInfo?.scopeLabel ? 'Restore part' : ACTION_LABELS[mode].rejectAll;
-        rejectAllBtn.innerHTML = `${iconSvg('undo', 13)}<span>${rejectAllLabel}</span>`;
+        const scope = compareInfo?.scopeLabel;
+        rejectAllBtn.innerHTML = `${iconSvg('restore', 13)}<span>${scope ? 'Restore part' : ACTION_LABELS[mode].rejectAll}</span>`;
+        rejectAllBtn.title = scope
+          ? `Restore only "${scope}" (asks to confirm; press Save to write)`
+          : ACTION_LABELS[mode].rejectAllTitle;
       }
-      countEl.textContent = hasDiffs
-        ? `${n} ${n === 1 ? 'difference' : 'differences'}`
-        : mode === 'history'
-          ? 'No changes in this version'
-          : 'Same as this version';
+      countEl.textContent = !hasDiffs ? 'No changes' : activeIndex < 0 ? `${n}` : `${activeIndex + 1}/${n}`;
     } else {
       countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
     }
@@ -750,6 +748,7 @@ export function createJumpPillController(
     } else {
       activeIndex = (activeIndex + delta + currentEntries.length) % currentEntries.length;
     }
+    renderState();
     callbacks.onJump(currentEntries[activeIndex].id);
   }
 
@@ -774,6 +773,7 @@ export function createJumpPillController(
   pillEl.addEventListener('click', onClick);
 
   return {
+    element: pillEl,
     update(entries: BlockDiffEntry[]) {
       currentEntries = [...entries];
       if (currentEntries.length === 0 || activeIndex >= currentEntries.length) {
@@ -787,23 +787,20 @@ export function createJumpPillController(
       const l = ACTION_LABELS[mode];
       if (acceptAllBtn) acceptAllBtn.textContent = l.acceptAll;
       if (rejectAllBtn) {
-        rejectAllBtn.innerHTML =
-          mode === 'compare' || mode === 'history' ? `${iconSvg('undo', 13)}<span>${l.rejectAll}</span>` : l.rejectAll;
+        rejectAllBtn.textContent = l.rejectAll;
         rejectAllBtn.title = l.rejectAllTitle;
       }
       renderState();
     },
     setCompareInfo(info: CompareBarInfo | null) {
       compareInfo = info;
+      activeIndex = -1;
       renderState();
-    },
-    setLeftOffset(px: number) {
-      const v = Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
-      pillEl.style.setProperty?.('--sb-changes-left-offset', `${v}px`);
     },
     setActiveEntry(entryId: string) {
       const idx = currentEntries.findIndex((e) => e.id === entryId);
       if (idx >= 0) activeIndex = idx;
+      renderState();
     },
     getActiveIndex: () => activeIndex,
     destroy() {

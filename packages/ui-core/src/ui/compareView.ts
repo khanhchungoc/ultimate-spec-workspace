@@ -21,7 +21,6 @@ export interface CompareViewDeps {
   setEditingToolbar(editing: boolean): void;
   clearFlashTimer(): void;
   flashStatus(text: string): void;
-  bottomLeftOffset(): number;
   /** Hides the changes list while an old version is on the screen. */
   setChangesSuspended(on: boolean): void;
   recomputeDiffs(): void;
@@ -79,7 +78,6 @@ export function createCompareView(session: AppSession, deps: CompareViewDeps): C
     setEditingToolbar,
     clearFlashTimer,
     flashStatus,
-    bottomLeftOffset,
     setChangesSuspended,
     recomputeDiffs,
     renderDocument,
@@ -263,7 +261,6 @@ export function createCompareView(session: AppSession, deps: CompareViewDeps): C
       scopeLabel: session.compareSession.scopeLabel,
       authorUncertainty: session.compareSession.authorUncertainty,
     });
-    jumpPill.setLeftOffset(bottomLeftOffset());
     setChangesSuspended(true);
     recomputeDiffs();
     renderDocument();
@@ -347,7 +344,6 @@ export function createCompareView(session: AppSession, deps: CompareViewDeps): C
       shortHash: session.compareSession.shortHash,
       label: session.compareSession.label,
     });
-    jumpPill.setLeftOffset(bottomLeftOffset());
     setChangesSuspended(true);
     recomputeDiffs();
     renderDocument();

@@ -43,7 +43,6 @@ function baseVisibilityInput(overrides: Partial<QuickDiffVisibilityInput> = {}):
     isReviewMode: false,
     hasCompareSession: false,
     log: dirtyLog(),
-    dismissed: false,
     ...overrides,
   };
 }
@@ -157,14 +156,13 @@ function setupPill(options: {
   });
 
   const pillEl = rootEl.children[0]!;
-  const [actionBtn, dismissBtn] = pillEl.children;
+  const [actionBtn] = pillEl.children;
 
   return {
     session,
     rootEl,
     pillEl,
     actionBtn,
-    dismissBtn,
     pill,
     setDocumentView: (on: boolean) => {
       documentView = on;
@@ -198,7 +196,6 @@ test('shouldShowQuickDiffButton enforces all visibility rules', () => {
   assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ isRawDocMode: true })), false);
   assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ isReviewMode: true })), false);
   assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ hasCompareSession: true })), false);
-  assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ dismissed: true })), false);
 });
 
 test('createQuickDiffPill mounts valid non-nested button structure and toggles visibility via refresh/syncVisibility', async () => {
@@ -211,9 +208,7 @@ test('createQuickDiffPill mounts valid non-nested button structure and toggles v
   assert.equal(ctx.actionBtn.tagName, 'BUTTON');
   assert.equal(ctx.actionBtn.className, 'sb-quick-diff-action');
   assert.equal(ctx.actionBtn.getAttribute('aria-label'), 'Show changes');
-  assert.equal(ctx.dismissBtn.tagName, 'BUTTON');
-  assert.equal(ctx.dismissBtn.className, 'sb-quick-diff-dismiss');
-  assert.equal(ctx.dismissBtn.getAttribute('aria-label'), 'Dismiss');
+  assert.equal(ctx.pillEl.children.length, 1);
 
   ctx.pill.refresh();
   await flushMicrotasks();
@@ -284,52 +279,10 @@ test('clicking action enters compare mode with latest commit and guards against 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].hash, 'head-999');
   assert.equal(ctx.actionBtn.disabled, true);
-  assert.equal(ctx.dismissBtn.disabled, true);
 
   resolveEnter();
   await flushMicrotasks();
   assert.equal(ctx.actionBtn.disabled, false);
-  assert.equal(ctx.dismissBtn.disabled, false);
-});
-
-test('dismiss hides pill for active path and resets once file becomes clean', async () => {
-  let currentLog: GitLogResult = dirtyLog();
-  const ctx = setupPill({ getLog: async () => currentLog });
-
-  ctx.pill.refresh();
-  await flushMicrotasks();
-  assert.equal(ctx.pillEl.hidden, false);
-
-  ctx.dismissBtn.click();
-  assert.equal(ctx.pillEl.hidden, true);
-
-  // Stays dismissed on refresh while still dirty.
-  ctx.pill.refresh();
-  await flushMicrotasks();
-  assert.equal(ctx.pillEl.hidden, true);
-
-  // Another file is unaffected.
-  ctx.session.activePath = 'specs/other.md';
-  ctx.pill.refresh();
-  await flushMicrotasks();
-  assert.equal(ctx.pillEl.hidden, false);
-
-  // Switching back stays dismissed while still dirty.
-  ctx.session.activePath = 'specs/auth.md';
-  ctx.pill.refresh();
-  await flushMicrotasks();
-  assert.equal(ctx.pillEl.hidden, true);
-
-  // Observing clean state clears dismissal, so later edits show pill again.
-  currentLog = cleanLog();
-  ctx.pill.refresh();
-  await flushMicrotasks();
-  assert.equal(ctx.pillEl.hidden, true);
-
-  currentLog = dirtyLog();
-  ctx.pill.refresh();
-  await flushMicrotasks();
-  assert.equal(ctx.pillEl.hidden, false);
 });
 
 test('onStatusChanged debounces getLog refreshes and destroy cleans up listeners', async (t) => {

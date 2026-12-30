@@ -183,7 +183,7 @@ img.sb-review-noted,
   position: fixed;
   right: var(--space-16);
   bottom: var(--space-16);
-  width: 340px;
+  width: var(--sb-review-tray-width);
   max-height: 50vh;
   display: flex;
   flex-direction: column;
