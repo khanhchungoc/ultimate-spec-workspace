@@ -671,7 +671,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               <span>Settings</span>
               <span class="sb-more-menu-hint" aria-hidden="true">${iconSvg('chevron-right', 14)}</span>
             </button>
-            ${settingsMenuHtml(Boolean(adapter.capabilities.hostShowsFilePath), Boolean(adapter.clearAllLocalData), Boolean(adapter.readMarkdownFiles))}
+            ${settingsMenuHtml(Boolean(adapter.capabilities.hostShowsFilePath), Boolean(adapter.clearAllLocalData), Boolean(adapter.readMarkdownFiles), Boolean(adapter.capabilities.remoteComments && adapter.remoteComments))}
           </div>
         </div>
       </div>
@@ -1896,7 +1896,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
   toolbarEl.after(findBar.el);
-  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, isDocBottomEligible: () => !specPage.hidesFile() && !session.compareSession && !session.isRawDocMode && !activeCodeView, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus });
+  const remoteComments = createRemoteCommentsFeature(session, { adapter, rightPanelBtnEl, rightPanelEl, getSpecModel: () => board.model(), readSiblingText: (p) => board.source?.textOf(p) ?? null, isDocBottomEligible: () => !specPage.hidesFile() && !session.compareSession && !session.isRawDocMode && !activeCodeView, saveSettings: () => void adapter.saveSettings(session.settings), showStatus: flashStatus, onConfigChange: () => { if (session.activePath === BOARD_VIEW_PATH) board.render(); void board.refresh(); } });
+  remoteComments.bindSettingsMenu(settingsPopEl);
   const references = createReferencesFeature(session, { adapter, rightPanelEl, isPanelOpen: () => hasRightPanelContent && isRightPanelOpen(), openReference: (path, line) => void loadFile(path, null, { line }) });
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
@@ -2242,6 +2243,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specView: s.specView ?? session.settings.specView,
       specScope: s.specScope ?? session.settings.specScope,
       pinnedSpecs: s.pinnedSpecs ?? session.settings.pinnedSpecs,
+      remoteComments: 'remoteComments' in s ? s.remoteComments : session.settings.remoteComments,
     };
     fileBrowser.setSpecState?.(session.settings);
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
@@ -2314,6 +2316,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         String(((b as HTMLElement).dataset.crumbOpt === 'auto') === (session.settings.autoHideBreadcrumbs !== false))
       )
     );
+    remoteComments.syncSettings();
   }
 
   function clearFlashTimer() {
@@ -11531,6 +11534,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         theme: 'auto',
         diffMode: 'sticky',
         outsideChangeHighlights: false,
+        remoteComments: undefined,
         ideTheme,
       });
       flashStatus('Local data cleared');
@@ -12615,11 +12619,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specView: next.specView ?? session.settings.specView,
       specScope: next.specScope ?? session.settings.specScope,
       pinnedSpecs: next.pinnedSpecs ?? session.settings.pinnedSpecs,
+      remoteComments: 'remoteComments' in next ? next.remoteComments : session.settings.remoteComments,
     };
     fileBrowser.setSpecState?.(session.settings);
     if (session.activePath === BOARD_VIEW_PATH) board.render();
     scheduleStickyUpdate();
     void board.refresh();
+    remoteComments.syncSettings();
     applyRootTheme(rootEl, session.settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === session.settings.fontSize))
