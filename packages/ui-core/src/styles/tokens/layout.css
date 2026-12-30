@@ -16,6 +16,7 @@
   --sb-doc-max-width: 1100px;
   --sb-drawer-width-default: 280px;
   --sb-right-panel-width-default: 280px;
+  --sb-review-tray-width: 340px;
 }
 
 /* Review mode hides the left block gutter, reclaiming extra horizontal space. */

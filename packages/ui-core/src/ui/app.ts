@@ -103,7 +103,7 @@ import {
   resolveWireframePalette,
 } from '../markdown/asciiWireframe.ts';
 import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
-import { fadeInContent, highlightElement, jumpBehavior } from './motion.ts';
+import { fadeInContent, highlightElement, jumpBehavior, captureBar } from './motion.ts';
 import { createStatusPill } from './statusPill.ts';
 import { contrastRatio } from './contrast.ts';
 import {
@@ -2039,7 +2039,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rootEl.classList.remove('sb-drawer-pinned');
       drawerEl.classList.remove('open');
       drawerPinBtnEl?.setAttribute('aria-pressed', 'false');
-      syncBottomLeftBars();
+      changes?.layout();
       return;
     }
     if (dockedPanel) {
@@ -2057,7 +2057,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (drawerPinned && !drawerEl.classList.contains('open')) {
       void toggleDrawer(true);
     }
-    syncBottomLeftBars();
+    changes?.layout();
   }
 
   function applyContentWidthLayout() {
@@ -2368,7 +2368,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       rejectAllToReviewed();
     },
-    onExitCompare: () => compare.exit(),
+    onExitCompare: () => closeCompare(),
   });
 
   const compare = createCompareView(session, {
@@ -2378,7 +2378,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setEditingToolbar,
     clearFlashTimer,
     flashStatus,
-    bottomLeftOffset,
     setChangesSuspended: (on) => changes?.setSuspended(on),
     recomputeDiffs,
     renderDocument,
@@ -2400,10 +2399,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       : 0;
   }
 
-  function syncBottomLeftBars() {
-    const offset = bottomLeftOffset();
-    changes?.layout();
-    jumpPill.setLeftOffset(offset);
+  /** Close button or Esc: the compare bar shrinks back into the Show changes pill. */
+  function closeCompare() {
+    const collapse = captureBar(jumpPill.element);
+    compare.exit();
+    collapse(quickDiff.element);
   }
 
   function flushUndoHistorySave(): Promise<void> {
@@ -2869,7 +2869,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
       await fileBrowser.reload();
     }
-    syncBottomLeftBars();
+    changes?.layout();
   }
 
   /** Diagrams on screen (standalone or inside a spec) with unsaved edits. */
@@ -12360,8 +12360,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.stopPropagation();
         return;
       }
-      if (session.compareSession && !session.activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) {
-        compare.exit();
+      if (session.compareSession && !session.activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')) {
+        closeCompare();
         e.preventDefault();
       }
     } else if (!e.isComposing) {
@@ -12759,7 +12759,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       changesStartHandle = setTimeout(run, 150);
     }
   }
-  window.addEventListener('resize', () => syncBottomLeftBars(), { passive: true });
+  window.addEventListener('resize', () => changes?.layout(), { passive: true });
 
   // Closing the tab or window: write any pending reviewed copy now.
   window.addEventListener('pagehide', () => {

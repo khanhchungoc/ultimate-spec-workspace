@@ -201,3 +201,48 @@ export function animateFolderCollapse(
     onComplete();
   }
 }
+
+/**
+ * A floating bar closes into a smaller button at its right edge: a copy of the bar shrinks, then the button shows.
+ * The copy is made by `capture` before the bar hides, so no state stays behind. Without a visible target it only fades.
+ */
+export function captureBar(bar: HTMLElement): (target: HTMLElement | null) => void {
+  if (!isMotionEnabled() || bar.hidden || typeof bar.animate !== 'function') return () => {};
+  const from = bar.getBoundingClientRect();
+  const ghost = bar.cloneNode(true) as HTMLElement;
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${from.left}px`,
+    top: `${from.top}px`,
+    width: `${from.width}px`,
+    height: `${from.height}px`,
+    maxWidth: 'none',
+    margin: '0',
+  });
+  return (target) => {
+    bar.parentElement?.appendChild(ghost);
+    const to = target && !target.hidden ? target.getBoundingClientRect() : null;
+    if (!to?.width) {
+      fadeOut(ghost, () => ghost.remove());
+      return;
+    }
+    const timing = { duration: 200, easing: ENTER_EASING };
+    const radius = 'round var(--radius-lg)';
+    const move = ghost.animate(
+      [
+        { transform: 'none', clipPath: `inset(-24px ${radius})`, opacity: 1 },
+        { opacity: 0.8, offset: 0.6 },
+        {
+          transform: `translate(${to.right - from.right}px, ${to.bottom - from.bottom}px)`,
+          clipPath: `inset(${from.height - to.height}px 0 0 ${from.width - to.width}px ${radius})`,
+          opacity: 0,
+        },
+      ],
+      timing,
+    );
+    move.onfinish = () => ghost.remove();
+    target!.animate({ opacity: [0, 0, 1] }, timing);
+  };
+}
