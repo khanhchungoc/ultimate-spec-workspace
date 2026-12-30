@@ -1866,6 +1866,7 @@ function bindSpecBrowserWebview(
             } else if (boardPanel === webviewPanel) {
               boardPanel = undefined;
             }
+            const prevRelPath = currentRelPath;
             currentRelPath = '';
             unsavedState = null;
             if (dirtySpecPanels.delete(webviewPanel)) broadcastOpenTabsChanged();
@@ -1874,6 +1875,7 @@ function bindSpecBrowserWebview(
             lastHtmlDiagramPaths = [];
             webviewPanel.title = 'Ultimate Spec Explorer';
             specTabRegistry.clearFile(webviewPanel);
+            if (prevRelPath) specFilesView?.clearActiveFile(prevRelPath);
             reply(true);
             break;
           }

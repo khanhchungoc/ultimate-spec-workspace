@@ -296,7 +296,7 @@ async function fresh(browser) {
 const SHOTS = {
   // 1. Getting started: the activity-bar button, the Spec Files list and the Home page.
   async start(page) {
-    await page.click('.sb-addr-home');
+    await page.click('#sb-home-btn');
     await page.waitForTimeout(700);
     await setTab(page, 'Ultimate Spec Explorer');
     const clip = { x: 0, y: 0, width: 1256, height: 640 };

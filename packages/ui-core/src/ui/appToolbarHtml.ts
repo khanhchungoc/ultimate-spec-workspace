@@ -4,9 +4,10 @@ import { iconSvg } from './icons.ts';
 export function appToolbarHtml(dockedPanel: boolean, hostFileList: boolean): string {
   return `<div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" ${dockedPanel ? 'aria-pressed="false" aria-label="Toggle side panel" title="Toggle side panel (Ctrl+B)"' : 'aria-label="Files" title="Files (Ctrl+B)"'}${hostFileList ? ' hidden' : ''}>${iconSvg(dockedPanel ? 'panel-left' : 'files', 16)}</button>
-        <div class="sb-nav-group" role="group" aria-label="File navigation history">
+        <div class="sb-nav-group" role="group" aria-label="Navigation">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-home-btn" type="button" aria-pressed="false" title="Home" aria-label="Home">${iconSvg('home', 16)}</button>
         </div>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>

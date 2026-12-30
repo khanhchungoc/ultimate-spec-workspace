@@ -68,7 +68,8 @@ test.describe('Ultimate Spec Explorer E2E', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
 
-  test('b. @sidebar @search hides duplicate navbar Home in host mode, omits sidebar search toggle, and searches address bar with Escape', async ({ page }) => {
+  test('b. @sidebar @search shows toolbar Home/All specs button in host mode, omits address-bar home and sidebar search toggle, and searches address bar with Escape', async ({ page }) => {
+    await expect(page.locator(`${HOST_SELECTOR} #sb-home-btn`)).toBeVisible();
     await expect(page.locator(`${HOST_SELECTOR} .sb-addr-home`)).toHaveCount(0);
     await expect(page.locator(`${SIDEBAR_SELECTOR} .sb-fb-search-toggle`)).toHaveCount(0);
 

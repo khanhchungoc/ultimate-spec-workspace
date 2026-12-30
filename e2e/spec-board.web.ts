@@ -1544,7 +1544,7 @@ test.describe('@web pinned parents', () => {
     const cards = page.locator('[data-bp-col="open"] .sb-bp-cover');
     const names = page.locator('.sb-bp-list tbody .sb-bp-name');
     const rows = page.locator('.sb-home-map-title');
-    const home = page.locator('#app').getByRole('button', { name: /^Home/ }).first();
+    const home = page.locator('#sb-nav-back');
     const hasTeamFile = () =>
       page.evaluate(async (folder) => {
         const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);

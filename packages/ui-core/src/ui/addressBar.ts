@@ -1,5 +1,5 @@
 /**
- * The address bar: Home, the open file's path as items, copy and bookmark. A press anywhere else
+ * The address bar: the open file's path as items, copy and bookmark. A press anywhere else
  * on it opens the folder columns with their search box.
  */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
@@ -16,7 +16,6 @@ export interface AddressBarHost {
   onPathMenu?: PathMenuHandler;
   onToggleBookmark(): void;
   onCopyPath?(path: string): void;
-  onGoHome?(): void;
 }
 
 export interface AddressBarController {
@@ -96,20 +95,11 @@ export function formatNavbarPaths(
   return { displayPath: normPath, fullPath: normPath };
 }
 
-function homeSvg(): string {
-  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
-}
-
 export function createAddressBar(doc: Document, host: AddressBarHost): AddressBarController {
   const el = doc.createElement('div');
   el.className = 'sb-addr-bar';
 
-  const homeHtml = host.onGoHome
-    ? `<button type="button" class="sb-addr-home" title="Home" aria-label="Home">${homeSvg()}</button>`
-    : '';
-
   el.innerHTML =
-    `${homeHtml}` +
     `<div class="sb-addr-field">` +
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
     `<div class="sb-addr-crumbs" hidden><div class="sb-crumb-row"></div><span class="sb-crumb-space" aria-hidden="true"><span class="sb-crumb-hint"></span></span><span class="sb-crumb-probe" aria-hidden="true">Search or paste a path</span></div>` +
@@ -121,7 +111,6 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `<button type="button" class="sb-addr-bookmark sb-icon-btn" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
     `</div>`;
 
-  const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;
   const fieldEl = el.querySelector('.sb-addr-field') as HTMLElement;
   const openBtn = el.querySelector('.sb-addr-open') as HTMLButtonElement;
   const openText = openBtn.querySelector?.('span') as HTMLElement | null;
@@ -140,7 +129,6 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   fieldEl.addEventListener('click', (e) => {
     if (e.target === fieldEl || (e.target as HTMLElement).closest?.('.sb-addr-icon')) host.onOpenSearch();
   });
-  homeBtn?.addEventListener('click', () => host.onGoHome?.());
   bookmarkBtn.addEventListener('click', () => host.onToggleBookmark());
   if (copyBtn) {
     copyBtn.addEventListener('mousedown', (e) => {

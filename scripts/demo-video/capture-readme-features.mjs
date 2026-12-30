@@ -330,7 +330,7 @@ export function readmeFeatures({ OUT, WEB_PORT, IDE_PORT, annotate, shot, checkL
     async 'feature-story-map'(browser) {
       const page = await openDemo(browser, 'bmad', { width: 1100, height: 700 });
       await closeSidebar(page);
-      await page.locator('.sb-addr-home, [title^="Home"]').first().click();
+      await page.locator('#sb-home-btn').first().click();
       await page.waitForTimeout(1500);
       await finish(page, 'feature-story-map', [], 626);
     },

@@ -104,6 +104,8 @@ export interface SpecBoard {
 
   /** Reads the specs again if the open page shows them. */
   refresh(): Promise<void>;
+  /** Loads the spec model once even when the open file is not a spec or tree fetch has not finished yet. */
+  ensureLoaded(): Promise<void>;
   /** The same, for a page that was just opened: also reads the file list when it is old. */
   showCurrent(): void;
   /** New and deleted files also change the file list, which refreshes the specs by itself. */
@@ -194,19 +196,8 @@ function createBoardNotice(adapter: StorageAdapter, flashStatus: (text: string) 
 /** The Specs part of the app: reads the specs of the workspace, and shows them on the Board. */
 export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecBoard {
   const {
-    adapter,
-    docEl,
-    rootEl,
-    scroller,
-    clearPage,
-    loadFile,
-    updateHome,
-    flashStatus,
-    scheduleStickyUpdate,
-    updateNavUi,
-    isFileListStale,
-    refreshWorkspaceTree,
-    isPageHidden,
+    adapter, docEl, rootEl, scroller, clearPage, loadFile, updateHome, flashStatus,
+    scheduleStickyUpdate, updateNavUi, isFileListStale, refreshWorkspaceTree, isPageHidden,
   } = deps;
 
   /** Shared by the file drawer and the board page. */
@@ -243,6 +234,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** The search that is on the board. Each newer one is shown, not only the last: files can change all the time. */
   let shownBoardSeq = 0;
   let boardTimer: ReturnType<typeof setTimeout> | null = null;
+  let refreshInFlight: Promise<void> | null = null;
+  let ensureInFlight: Promise<void> | null = null;
 
   const textOf = (path: string): string => specSource?.textOf(path) ?? '';
 
@@ -523,57 +516,86 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     else redrawItemPage();
   }
 
-  async function refreshSpecs() {
+  function refreshSpecs(force = false): Promise<void> {
     // Before the first file list, an empty result would look like "the item on the board is gone".
-    if (!specSource || isFileListStale() || !showsSpecs()) return;
-    await syncTeamSetup();
-    void boardTimes.refresh();
-    const seq = ++boardSeq;
-    let items: SpecItem[];
-    try {
-      const root = session.settings.specFolders?.roots?.[0];
-      if (root && session.knownPaths.size > 0 && isFolderGone(root, session.knownPaths, new Set(session.knownLazyDirs))) {
-        saveSpecSetting({ specFolders: { ...session.settings.specFolders, roots: [] } });
-        deps.fileBrowser.setSpecState?.(session.settings);
+    if (!specSource || isFileListStale() || (!force && !showsSpecs())) return Promise.resolve();
+    const run = (async () => {
+      await syncTeamSetup();
+      void boardTimes.refresh();
+      const seq = ++boardSeq;
+      let items: SpecItem[];
+      try {
+        const root = session.settings.specFolders?.roots?.[0];
+        if (root && session.knownPaths.size > 0 && isFolderGone(root, session.knownPaths, new Set(session.knownLazyDirs))) {
+          saveSpecSetting({ specFolders: { ...session.settings.specFolders, roots: [] } });
+          deps.fileBrowser.setSpecState?.(session.settings);
+        }
+        items = await specSource.load(await boardPaths(), session.settings.specFolders);
+        pins.refresh();
+      } catch {
+        if (seq === boardSeq) specsFailed();
+        return;
       }
-      items = await specSource.load(await boardPaths(), session.settings.specFolders);
-      pins.refresh();
-    } catch {
-      if (seq === boardSeq) specsFailed();
-      return;
-    }
-    if (seq < shownBoardSeq) return;
-    shownBoardSeq = seq;
-    const statuses = JSON.stringify(session.settings.specStatuses ?? null);
-    // The links can change while the specs stay the same.
-    if (session.activePath === BOARD_VIEW_PATH && activeBoardPage) showOutsideNotice();
-    if (items === boardItems && statuses === boardStatuses && boardModel?.pinned === pins.current()) {
-      // A file that is no spec can still be in the folder of a story.
-      if (session.activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== session.knownFiles) renderBoardView();
+      if (seq < shownBoardSeq) return;
+      shownBoardSeq = seq;
+      const statuses = JSON.stringify(session.settings.specStatuses ?? null);
+      // The links can change while the specs stay the same.
+      if (session.activePath === BOARD_VIEW_PATH && activeBoardPage) showOutsideNotice();
+      if (items === boardItems && statuses === boardStatuses && boardModel?.pinned === pins.current()) {
+        // A file that is no spec can still be in the folder of a story.
+        if (session.activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== session.knownFiles) renderBoardView();
+        else if (session.activePath === SPEC_FOLDERS_VIEW_PATH) foldersView.sync();
+        else redrawItemPage();
+        void readBoardTexts(items, seq);
+        return;
+      }
+      const known = new Set(session.knownFiles);
+      for (const item of items) if (item.path) known.add(item.path);
+      const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
+      if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
+      boardDeleted = gone;
+      // Saved specs come without texts: the board shows first, and gets the visuals and summary after that.
+      if (items !== boardItems && specSource.hasTexts()) setBoardVisuals(items);
+      boardItems = items;
+      boardStatuses = statuses;
+      setBoardModel([...items, ...boardDeleted]);
+      boardFailed = false;
+      // The item on the board is outside the picked folder, or gone.
+      if (!itemPage && boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
+      if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
       else if (session.activePath === SPEC_FOLDERS_VIEW_PATH) foldersView.sync();
       else redrawItemPage();
+      scheduleStickyUpdate();
+      updateNavUi();
       void readBoardTexts(items, seq);
-      return;
-    }
-    const known = new Set(session.knownFiles);
-    for (const item of items) if (item.path) known.add(item.path);
-    const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
-    if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
-    boardDeleted = gone;
-    // Saved specs come without texts: the board shows first, and gets the visuals and summary after that.
-    if (items !== boardItems && specSource.hasTexts()) setBoardVisuals(items);
-    boardItems = items;
-    boardStatuses = statuses;
-    setBoardModel([...items, ...boardDeleted]);
-    boardFailed = false;
-    // The item on the board is outside the picked folder, or gone.
-    if (!itemPage && boardScope !== ALL_SPECS && !boardModel?.nodes.has(boardScope)) setBoardScope(ALL_SPECS);
-    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
-    else if (session.activePath === SPEC_FOLDERS_VIEW_PATH) foldersView.sync();
-    else redrawItemPage();
-    scheduleStickyUpdate();
-    updateNavUi();
-    void readBoardTexts(items, seq);
+    })();
+    refreshInFlight = run;
+    void run.finally(() => {
+      if (refreshInFlight === run) refreshInFlight = null;
+    });
+    return run;
+  }
+
+  function ensureLoaded(): Promise<void> {
+    if (!specSource || boardModel) return Promise.resolve();
+    if (ensureInFlight) return ensureInFlight;
+    const run = (async () => {
+      if (isFileListStale()) {
+        try {
+          await refreshWorkspaceTree();
+        } catch {
+          specsFailed();
+          return;
+        }
+      }
+      if (refreshInFlight) await refreshInFlight;
+      else if (!boardModel && !isFileListStale()) await refreshSpecs(true);
+    })();
+    ensureInFlight = run;
+    void run.finally(() => {
+      if (ensureInFlight === run) ensureInFlight = null;
+    });
+    return run;
   }
 
   /** The files of the saved setup. */
@@ -628,6 +650,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
         if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
         else redrawItemPage();
         fade(false);
+        updateNavUi();
       }, FADE_MS);
     }, DELETED_MS);
   }
@@ -670,7 +693,8 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     openInNewTab: openBoardInNewTab,
     render: renderActiveSpecView,
     destroyPage: destroyBoardPage,
-    refresh: refreshSpecs,
+    refresh: () => refreshSpecs(),
+    ensureLoaded,
     showCurrent: showCurrentSpecs,
     noteChanges: noteSpecChanges,
     catchUpAfterHidden() {
