@@ -1,3 +1,4 @@
+import { createCellUndo } from './cellUndo.ts';
 import { serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
 import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
@@ -194,6 +195,7 @@ export function mountTableEditor(
   const redoStack: TableSnapshot[] = [];
   let editStartSnapshot: TableSnapshot | null = null;
   let editStartCellVal = '';
+  const cellUndo = createCellUndo();
 
   const wrap = document.createElement('div');
   wrap.className = 'sb-table-editor';
@@ -499,6 +501,7 @@ export function mountTableEditor(
     } else {
       replaceInlineImagesWithEditableLinks(cell);
     }
+    cellUndo.start(cell);
     cell.focus({ preventScroll: true });
     const sel = window.getSelection();
     if (sel) {
@@ -2078,9 +2081,10 @@ export function mountTableEditor(
   gridWrap.addEventListener('scroll', onGridScroll);
   wrap.addEventListener('mouseleave', onWrapMouseLeave);
 
-  gridWrap.addEventListener('input', () => {
+  gridWrap.addEventListener('input', (e) => {
     if (editingCell) {
       convertTypedListMarker(editingCell);
+      cellUndo.record(editingCell, e);
       const afterVal = syncCellFromDom(editingCell);
       if (!isCurrentlyDirty && afterVal !== editStartCellVal) {
         notifyDirty(true);
@@ -2300,6 +2304,7 @@ export function mountTableEditor(
       afterRange.collapse(true);
       selection.removeAllRanges();
       selection.addRange(afterRange);
+      cellUndo.record(inCell, { kind: 'discrete' });
       syncCellFromDom(inCell);
       checkDirty();
       return true;
@@ -2420,6 +2425,12 @@ export function mountTableEditor(
     } else {
       blockEl.appendChild(savedChildren);
     }
+  };
+
+  const stepCell = (direction: 'undo' | 'redo') => {
+    if (!editingCell || !cellUndo.step(editingCell, direction)) return false;
+    syncCellFromDom(editingCell);
+    return true;
   };
 
   const onWindowResize = () => {
@@ -2697,5 +2708,5 @@ export function mountTableEditor(
 
   wrap.addEventListener('keydown', onEditorKeyDown);
   toolbar.addEventListener('keydown', onEditorKeyDown);
-  return { commit, cancel, detach };
+  return { commit, cancel, detach, stepCell };
 }
