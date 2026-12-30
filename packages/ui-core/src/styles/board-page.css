@@ -132,7 +132,7 @@
 .sb-bp-card[data-kind="deleted"] { transition: opacity 0.4s; }
 .sb-bp-card[data-kind="deleted"] :is(.sb-bp-cover, .sb-bp-meta, .sb-bp-problems) { opacity: 0.6; cursor: default; }
 .sb-bp-card[data-kind="deleted"] > .sb-bp-cover,
-.sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
+.sb-bp-item:has(.sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
 /* Files in the folder of an item: in its card, in the Files tab, and as rows in the list. */
 .sb-bp-fold { display: flow-root; }
@@ -169,9 +169,14 @@
 .sb-bp-medium { color: var(--sb-spec-medium); }
 .sb-bp-low { color: var(--sb-spec-low); }
 .sb-bp-blocked { color: var(--sb-danger); font-weight: var(--weight-medium); }
+.sb-bp-waiting { color: var(--sb-muted); }
+.sb-bp-line > :is(.sb-bp-blocked, .sb-bp-waiting) { align-items: flex-start; }
+:is(.sb-bp-blocked, .sb-bp-waiting) > svg { margin-top: var(--space-2); }
 .is-blocker { outline: 1.5px solid color-mix(in srgb, var(--sb-danger) 60%, transparent); outline-offset: -1px; }
+.is-dependency { outline: 1.5px solid color-mix(in srgb, var(--sb-accent) 60%, transparent); outline-offset: -1px; }
 .sb-bp-check { color: var(--sb-spec-none); font-weight: var(--weight-medium); }
 .sb-bp .sb-bp-ref { display: inline; padding: var(--space-2) 0; text-decoration: underline; text-underline-offset: 3px; }
+.sb-bp-ref-part { white-space: nowrap; }
 .sb-bp-stage { margin-left: auto; }
 .sb-bp-stage > span:first-child { display: inline-flex; align-items: center; gap: var(--space-2); }
 .sb-bp-stage i { width: 9px; height: 6px; border-radius: var(--radius-hair); background: var(--sb-border); }
@@ -186,13 +191,20 @@
 
 /* List */
 /* One step is an arrow and a gap, so the arrow of a row is below the icon of its parent. */
-.sb-bp-list { --sb-bp-step: 22px; --sb-bp-lead: 22px; width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-md); }
+.sb-bp-list { --sb-bp-step: 22px; --sb-bp-lead: 22px; width: 100%; border-collapse: collapse; table-layout: auto; font-size: var(--text-md); }
+.sb-bp-list.is-resized { table-layout: fixed; }
 .sb-bp-list th { position: relative; box-sizing: border-box; padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--sb-border); color: var(--sb-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
-/* The names get the room that the other columns do not need. Bars need more than the stage of a story. */
-.sb-bp-list th:nth-child(2) { width: var(--sb-bp-w1, 144px); }
-.sb-bp-list th:nth-child(3) { width: var(--sb-bp-w2, 112px); }
-.sb-bp-list th:nth-child(4) { width: var(--sb-bp-w3, 224px); }
-.sb-bp-list.is-flat th:nth-child(4) { width: var(--sb-bp-w3, 128px); }
+/* Dynamic widths hug their content so Item gets the remaining room; manual resize switches to fixed widths. */
+.sb-bp-list:not(.is-resized) :is(th, td):is(:nth-child(2), :nth-child(3)) { width: 1%; }
+.sb-bp-list:not(.is-resized) :is(th, td):nth-child(4) { width: 1%; }
+.sb-bp-list:not(.is-resized) td:nth-child(4) > .sb-bp-line { width: max-content; max-width: 240px; }
+.sb-bp-list :is(th, td):is(:nth-child(2), :nth-child(3)) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-bp-list td:nth-child(2) .sb-bp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sb-bp-list td:nth-child(3) > .sb-bp-line { flex-wrap: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sb-bp-list.is-resized th:nth-child(2) { width: var(--sb-bp-w1, 144px); }
+.sb-bp-list.is-resized th:nth-child(3) { width: var(--sb-bp-w2, 112px); }
+.sb-bp-list.is-resized th:nth-child(4) { width: var(--sb-bp-w3, 224px); }
+.sb-bp-list.is-resized.is-flat th:nth-child(4) { width: var(--sb-bp-w3, 128px); }
 .sb-bp-edge { position: absolute; top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; touch-action: none; }
 .sb-bp-edge::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 4px; width: 1px; background: var(--sb-border); }
 .sb-bp-edge:is(:hover, :focus-visible, .is-dragging)::after { top: 0; bottom: 0; width: 2px; background: var(--sb-accent); }
@@ -207,6 +219,11 @@
 .sb-bp-item > .sb-bp-id { flex: none; color: var(--sb-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .sb-bp-item > .sb-bp-dup { flex: none; color: var(--sb-muted); }
 .sb-bp-item > .sb-bp-kind { flex: none; color: var(--sb-muted); font-size: var(--text-sm); }
+.sb-bp-item-end { display: inline-flex; align-items: center; gap: var(--space-4); flex: none; margin-left: auto; }
+.sb-bp-slot { display: none; align-items: center; justify-content: center; flex: none; }
+.sb-bp-list.has-tickets .sb-bp-slot-ticket { display: inline-flex; width: 20px; }
+.sb-bp-list.has-changes .sb-bp-slot-change { display: inline-flex; width: 16px; }
+.sb-bp-slot-change .sb-tree-change { margin-inline: 0; padding-inline: 0; }
 .sb-bp .sb-bp-twist { flex: none; display: inline-flex; margin: calc(-1 * var(--space-4)); padding: var(--space-4); border-radius: var(--radius-sm); }
 .sb-bp .sb-bp-twist:disabled { cursor: default; }
 .sb-bp-name { min-width: 0; }
@@ -214,7 +231,7 @@
 .sb-bp-branch .sb-bp-name { font-weight: var(--weight-semibold); }
 .sb-bp-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); }
 .sb-bp-line > span { display: inline-flex; align-items: center; gap: var(--space-4); }
-.sb-bp-status { flex-wrap: nowrap; }
+.sb-bp-status { flex-wrap: nowrap; max-width: 100%; }
 .sb-bp-line > .sb-bp-bar { align-items: stretch; flex: 0 1 100px; gap: var(--space-2); }
 .sb-bp-line > .sb-bp-stage { margin-left: 0; }
 
@@ -225,7 +242,7 @@
 @container (max-width: 720px) {
   .sb-bp-wide,
   .sb-bp-edge { display: none; }
-  .sb-bp-list th:nth-child(2) { width: 28%; }
+  .sb-bp-list :is(th, td):nth-child(2) { max-width: 160px; }
   .sb-bp-list { --sb-bp-step: 8px; }
 }
 
