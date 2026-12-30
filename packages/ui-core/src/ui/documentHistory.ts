@@ -15,6 +15,8 @@ export type HistoryEditKind = 'insert' | 'delete' | 'discrete';
 export interface HistoryPushOptions {
   coalesce?: boolean;
   kind?: HistoryEditKind;
+  /** Starts a new step even without a pause, for example in another table cell. */
+  newRun?: boolean;
   now?: number;
 }
 
@@ -113,6 +115,7 @@ export function createDocumentHistory(
       const atTip = ramStart + index === totalEntries - 1;
       const canMerge =
         Boolean(options?.coalesce) &&
+        !options?.newRun &&
         (kind === 'insert' || kind === 'delete') &&
         lastCoalesceKind === kind &&
         ramStart + index > 0 &&

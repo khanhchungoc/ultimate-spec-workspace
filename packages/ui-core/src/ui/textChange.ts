@@ -8,7 +8,10 @@ export function changeEnd(before: string, after: string): number {
   return after.length - suffix;
 }
 
-/** First cell that differs, as a table editor position (row -1 is the header). Null when all cells match. */
+/**
+ * First cell that differs, as a table editor position (row -1 is the header). When only rows at the
+ * end went away, the last cell. Null when the tables match.
+ */
 export function changedCell(
   before: { headers: string[]; rows: string[][] },
   after: { headers: string[]; rows: string[][] }
@@ -19,7 +22,8 @@ export function changedCell(
     const col = afterRows[r].findIndex((cell, c) => cell !== beforeRows[r]?.[c]);
     if (col >= 0) return { row: r - 1, col };
   }
-  return null;
+  if (beforeRows.length === afterRows.length) return null;
+  return { row: after.rows.length - 1, col: after.headers.length - 1 };
 }
 
 /** Puts a collapsed caret `offset` characters into the text of `root` (clamped to its end). */

@@ -40,6 +40,8 @@ export function createEditorUndo(session: AppSession, deps: EditorUndoDeps) {
     blocks.forEach((b, i) => {
       if (b.startLine <= line) idx = i;
     });
+    // A table's freeze setting is the comment line above it: that change belongs to the table.
+    if (blocks[idx]?.type === 'htmlComment' && blocks[idx + 1]?.type === 'table') idx += 1;
     return { blocks, idx };
   }
 
@@ -98,7 +100,7 @@ export function createEditorUndo(session: AppSession, deps: EditorUndoDeps) {
         const path = session.activePath;
         if (!path || !isMarkdownFile(path)) return;
         const editing = session.activeEditor && docEl.contains(session.activeEditor.el) ? session.activeEditor.el : null;
-        // A table keeps unsaved cells to itself: they join the history first, so Undo steps back over them.
+        // A table view without live history (spotlight, Gherkin) keeps its cells: they join the history first.
         if (session.activeEditor?.handle.stepCell && session.activeEditorDirty) {
           if (direction === 'redo') return;
           session.activeEditor.handle.commit();
@@ -127,7 +129,7 @@ export function createEditorUndo(session: AppSession, deps: EditorUndoDeps) {
 
   function inEditor(target: EventTarget | null): boolean {
     const el = target as HTMLElement | null;
-    return Boolean(el && session.activeEditor?.el.contains(el) && el.closest?.(EDITOR_SELECTOR));
+    return Boolean(el && session.activeEditor?.el.contains(el) && el.closest?.(`${EDITOR_SELECTOR}, .sb-cell-editable`));
   }
 
   /** Takes the step when `target` is in the open editor. False leaves the field to the caller. */

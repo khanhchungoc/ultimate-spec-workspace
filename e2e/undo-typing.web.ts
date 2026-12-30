@@ -13,7 +13,7 @@ const DOC = [
   '> Callout body.',
   '',
   '| Name | Value |',
-  '| :--- | :--- |',
+  '| --- | --- |',
   '| cell | 1 |',
   '',
   '```js',
@@ -101,15 +101,83 @@ test('@web Undo from another block opens the editor on the block that changes', 
   await expect.poll(() => readFile(page, 'undo.md')).toBe(DOC.replace('Alpha paragraph.', 'Alpha paragraph.!'));
 });
 
-test('@web Undo after a move to the next table cell takes back the table edit, editor stays open', async ({ page }) => {
+const cells = (page: Page) => page.locator('.sb-cell-editable').allTextContents();
+
+test('@web Undo and Redo walk back over table cells, one run at a time, editor stays open', async ({ page }) => {
   await open(page, 'cell');
   await page.locator('.sb-cell-editable', { hasText: 'cell' }).click();
   await page.keyboard.press('End');
   await page.keyboard.type(' one', { delay: 40 });
   await page.keyboard.press('Tab');
+  await expect.poll(() => focused(page)).toBe('1');
+  await page.keyboard.press('End');
+  await page.keyboard.type('23', { delay: 40 });
+
   await page.keyboard.press('Control+z');
-  await expect.poll(() => page.locator('.sb-cell-editable').allTextContents()).toContain('cell');
+  await expect.poll(() => focused(page)).toBe('1');
+  expect(await cells(page)).toEqual(['Name', 'Value', 'cell one', '1']);
+  await page.keyboard.press('Control+z');
   await expect.poll(() => focused(page)).toBe('cell');
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(() => focused(page)).toBe('cell one');
+  await page.keyboard.press('Control+y');
+  await expect.poll(() => focused(page)).toBe('123');
+
+  // The caret is in the changed cell, and only the edited row changes in the file.
+  await page.keyboard.type('4');
+  await save(page);
+  await expect.poll(() => readFile(page, 'undo.md')).toBe(DOC.replace('| cell | 1 |', '| cell one | 1234 |'));
+});
+
+test('@web pasted cells, an added row and a deleted column are each their own Undo step', async ({ page }) => {
+  await open(page, 'cell');
+  await page.locator('.sb-cell-editable', { hasText: '1' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('2', { delay: 40 });
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'x\ty\nz\tw');
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const pasted = await cells(page);
+  expect(pasted.length).toBe(9);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => cells(page)).toEqual(['Name', 'Value', 'cell', '12']);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => cells(page)).toEqual(['Name', 'Value', 'cell', '1']);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => cells(page)).toEqual(['Name', 'Value', 'cell', '12']);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => cells(page)).toEqual(pasted);
+
+  const menu = async (cell: string, action: string) => {
+    await page.locator('.sb-cell-editable', { hasText: cell }).hover();
+    await page.getByRole('button', { name: action.startsWith('row') ? 'Row actions' : 'Column actions' }).click();
+    await page.locator(`[data-menu-act="${action}"]`).click();
+  };
+  await menu('cell', 'row-insert-below');
+  await expect.poll(async () => (await cells(page)).length).toBe(12);
+  const added = await cells(page);
+  await menu('Name', 'col-del');
+  await expect.poll(async () => (await cells(page)).length).toBe(8);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => cells(page)).toEqual(added);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => cells(page)).toEqual(pasted);
+  await save(page);
+  await expect.poll(() => readFile(page, 'undo.md')).toContain('| cell | x | y |');
+});
+
+test('@web Escape out of a table still drops what was typed there', async ({ page }) => {
+  await open(page, 'cell');
+  await page.locator('.sb-cell-editable', { hasText: 'cell' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' one', { delay: 40 });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sb-table-editor')).toHaveCount(0);
+  await expect(page.locator('#app .sb-doc td', { hasText: 'cell' })).toHaveText('cell');
+  await expect(page.locator('#sb-save-btn')).toBeHidden();
+  expect(await readFile(page, 'undo.md')).toBe(DOC);
 });

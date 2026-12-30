@@ -1,4 +1,5 @@
 import { createCellUndo } from './cellUndo.ts';
+import { historyMetaForInput, type HistoryPushOptions } from './documentHistory.ts';
 import { serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
 import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
@@ -77,6 +78,8 @@ export interface TableEditorCallbacks {
   canMoveUp?: () => boolean;
   canMoveDown?: () => boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Each change of the cells or the table shape while the editor is open. */
+  onContentChange?: (md: string, historyMeta: HistoryPushOptions, freeze: { freezeCols: number; freezeRows: number }) => void;
   toolbarHost?: HTMLElement;
   onWidthsChange?: (colWidths: number[]) => void;
   onResetWidths?: () => void;
@@ -196,6 +199,7 @@ export function mountTableEditor(
   let editStartSnapshot: TableSnapshot | null = null;
   let editStartCellVal = '';
   const cellUndo = createCellUndo();
+  let newRun = true;
 
   const wrap = document.createElement('div');
   wrap.className = 'sb-table-editor';
@@ -360,6 +364,12 @@ export function mountTableEditor(
     else syncActiveCellFromDom();
     const md = serializeTableMarkdown(headers, alignments, rows);
     notifyDirty(md !== initialSerializedMd || haveFreezeChanged());
+    emitChange();
+  };
+
+  const emitChange = (meta: HistoryPushOptions = { kind: 'discrete' }) => {
+    const md = serializeTableMarkdown(headers, alignments, rows);
+    callbacks.onContentChange?.(md, meta, { freezeCols, freezeRows });
   };
 
   const captureSnapshot = (): TableSnapshot => ({
@@ -502,6 +512,7 @@ export function mountTableEditor(
       replaceInlineImagesWithEditableLinks(cell);
     }
     cellUndo.start(cell);
+    newRun = true;
     cell.focus({ preventScroll: true });
     const sel = window.getSelection();
     if (sel) {
@@ -2089,6 +2100,8 @@ export function mountTableEditor(
       if (!isCurrentlyDirty && afterVal !== editStartCellVal) {
         notifyDirty(true);
       }
+      emitChange({ ...historyMetaForInput(e), newRun });
+      newRun = false;
     } else if (!isCurrentlyDirty) {
       checkDirty();
     }
@@ -2708,5 +2721,6 @@ export function mountTableEditor(
 
   wrap.addEventListener('keydown', onEditorKeyDown);
   toolbar.addEventListener('keydown', onEditorKeyDown);
-  return { commit, cancel, detach, stepCell };
+  // With `onContentChange`, the document history has each cell change, so it does Undo for the cells too.
+  return { commit, cancel, detach, stepCell: callbacks.onContentChange ? undefined : stepCell };
 }
