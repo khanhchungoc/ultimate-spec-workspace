@@ -25,5 +25,8 @@
 }
 
 :root {
+  /* The frozen lines of a spec page, set by `specStickyHeader.ts`. */
+  --sb-frozen-height: 0px;
+  --sb-frozen-notice: 0px;
   scroll-padding-top: var(--sb-scroll-offset);
 }

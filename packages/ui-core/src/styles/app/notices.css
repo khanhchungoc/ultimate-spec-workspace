@@ -56,7 +56,7 @@
 
 #sb-notice-host {
   position: sticky;
-  top: 44px;
+  top: var(--sb-toolbar-height);
   z-index: calc(var(--sb-z-sticky) - 2);
   background: var(--sb-bg);
 }

@@ -269,7 +269,7 @@ export function renderSpecProgressHtml(model: SpecModel, node: SpecNode | null |
 
 export function renderSpecBreadcrumbHtml(
   items: readonly SpecCrumbItem[],
-  opts: { scopeAttr: 'data-bp-scope' | 'data-spec-scope'; navClass: string; itemClass: string; sepClass?: string; iconSize?: number }
+  opts: { scopeAttr: 'data-bp-scope' | 'data-spec-scope'; navClass: string; itemClass: string; sepClass?: string; iconSize?: number; /** The last part has a separator too: the page title follows. */ trailingSep?: boolean }
 ): string {
   if (items.length === 0) return '';
   const iconSize = opts.iconSize ?? 14;
@@ -282,7 +282,7 @@ export function renderSpecBreadcrumbHtml(
       const cls = `${opts.itemClass}${isLast ? ' is-current' : ''}${isRoot ? ' is-root' : ''}`;
       const icon = isRoot ? iconSvg('blocks', iconSize) : '';
       const currentAttr = isLast ? ' aria-current="page"' : '';
-      const sep = idx < items.length - 1 ? sepTag : '';
+      const sep = idx < items.length - 1 || opts.trailingSep ? sepTag : '';
       if (entry.scope === null) {
         return `<li><span class="${cls}" title="${escapeHtml(entry.title)}"${currentAttr}>${escapeHtml(entry.crumb)}</span>${sep}</li>`;
       }

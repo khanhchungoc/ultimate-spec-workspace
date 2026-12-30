@@ -3,7 +3,7 @@ import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import { statusKey } from '../specStatus.ts';
-import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs, specCrumbLabel } from '../specView.ts';
+import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
 import { changeHtml, changeOf, filesButtonHtml, filesHtml, filesKey, filesOf, fileParts, hasChangeBelow, hidden, itemsHtml, itemsKey, mark, pinHtml, ticketHtml, visualChangeOf, visualsHtml, type BoardPageMarks } from './boardCardParts.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuEntry, type ContextMenuItem } from './contextMenu.ts';
@@ -11,7 +11,8 @@ import { parentDir } from './fileManage.ts';
 import { iconSvg, treeChevronHtml, TREE_SPACER_HTML, type IconName } from './icons.ts';
 import { attachColumnResize } from './listColumns.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
-import { renderPriorityBadgeHtml, renderSpecBreadcrumbHtml, renderSpecProgressHtml, renderStatusPillHtml } from './specFileHeader.ts';
+import { renderPriorityBadgeHtml, renderSpecProgressHtml, renderStatusPillHtml } from './specFileHeader.ts';
+import { copyHtml, scrollToPageTop, specTrailHtml } from './specStickyHeader.ts';
 import { moveSpecTab, specTabsHtml, type SpecTab } from './specTabs.ts';
 import { levelIcon, specIconHtml, specItemIcon } from './specTree.ts';
 
@@ -88,7 +89,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-pin', 'data-bp-ticket', 'data-bp-copy', 'data-bp-tab', 'data-bp-peek', 'data-bp-visuals', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
+const FOCUS_KEYS = ['data-bp-pin', 'data-bp-ticket', 'data-bp-copy', 'data-bp-tab', 'data-bp-peek', 'data-bp-visuals', 'data-bp-top', 'data-bp-options', 'data-bp-scope', 'data-bp-toggle', 'data-bp-more', 'data-bp-file', 'data-bp-col-edge'] as const;
 
 /** The priority as an icon and a word. */
 const priorityHtml = (priority: PriorityLevel): string => renderPriorityBadgeHtml(priority);
@@ -96,13 +97,6 @@ const progressHtml = renderSpecProgressHtml;
 
 function scopeNode(model: SpecModel, scope: string): SpecNode {
   return model.nodes.get(scope) ?? model.all;
-}
-
-/** Shows on hover and on keyboard focus. The path starts at the workspace folder; an item without a file has the path of its folder. */
-function copyHtml(item: SpecItem | null): string {
-  if (!item) return '';
-  const path = escapeHtml(item.path ?? item.key);
-  return `<button type="button" class="sb-bp-copy sb-icon-btn is-lg" data-bp-copy="${path}" title="Copy path: ${path}" aria-label="Copy path of ${escapeHtml(item.title)}">${iconSvg('copy', 14)}</button>`;
 }
 
 /** The description of the item, then its visuals. */
@@ -117,19 +111,10 @@ function aboutHtml(node: SpecNode, data: BoardPageData): string {
 
 function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData): string {
   const { item } = node;
-  let crumbs = '';
-  if (node.key !== ALL_SPECS) {
-    const trail = [model.all, ...ancestorsOf(model, node.key), node];
-    crumbs = renderSpecBreadcrumbHtml(
-      trail.map((n, idx) => ({ scope: n.key, crumb: specCrumbLabel(n), title: n.title, current: idx === trail.length - 1 })),
-      { scopeAttr: 'data-bp-scope', navClass: 'sb-bp-path', itemClass: 'sb-bp-crumb', iconSize: 14 }
-    );
-  }
-  const icon = item ? `<span class="sb-bp-level" data-spec-tone="${item.level}">${iconSvg(`spec-${item.level}`, 22)}${hidden(item.level)}</span>` : '';
   const status = item?.status ? renderStatusPillHtml(item.status) : '';
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
-  return `<div class="sb-bp-trail">${crumbs}<h1 class="sb-bp-h1">${icon}<span class="sb-bp-title">${escapeHtml(node.title)}</span>${copyHtml(item)}${changeHtml(data, item)}</h1></div><div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${urgent}</div>${aboutHtml(node, data)}`;
+  return `${specTrailHtml(model, node, changeHtml(data, item))}<div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${urgent}</div>${aboutHtml(node, data)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -638,7 +623,7 @@ export function createBoardPage(
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
     const hit = event.target as Element;
-    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-ticket],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-all-folders],[data-bp-tab],[data-bp-toggle],[data-bp-options]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-pin],[data-bp-ticket],[data-bp-copy],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-all-folders],[data-bp-tab],[data-bp-toggle],[data-bp-options],[data-bp-top]') ??
       rowTarget(hit);
     if (!el) return;
     const peek = el.getAttribute('data-bp-peek');
@@ -652,7 +637,9 @@ export function createBoardPage(
     const copy = el.getAttribute('data-bp-copy');
     const pin = el.getAttribute('data-bp-pin');
     const ticket = el.getAttribute('data-bp-ticket');
-    if (el.getAttribute('data-bp-all-folders') !== null) {
+    if (el.getAttribute('data-bp-top') !== null) {
+      scrollToPageTop(container);
+    } else if (el.getAttribute('data-bp-all-folders') !== null) {
       host.showAllFolders?.();
     } else if (pin !== null) {
       host.togglePin?.(pin);

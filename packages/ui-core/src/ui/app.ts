@@ -198,6 +198,7 @@ import { createDocumentHistory, type HistoryPushOptions } from './documentHistor
 import { createSpecBoard } from './specBoardView.ts';
 import { createHomeNavButton } from './homeNavButton.ts';
 import { createSpecPage } from './specPage.ts';
+import { createPageScroller, watchSpecStickyHeader } from './specStickyHeader.ts';
 import { buildRightPanelShell, parseRightPanelTab, type RightPanelTab } from './rightPanelShell.ts';
 import type { SpecTab } from './specTabs.ts';
 import { lazyModule } from './lazyModule.ts';
@@ -1007,23 +1008,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // ---- Spec board -----------------------------------------------------------------
 
-  function scrollPage(top: number) {
-    if (isContainerScroller) container.scrollTop = top;
-    else window.scrollTo(0, top);
-  }
-
+  const pageScroller = createPageScroller(() => (isContainerScroller ? container : null));
   const board = createSpecBoard(session, {
     adapter,
     docEl,
     rootEl,
-    scroller: {
-      get scrollTop() {
-        return isContainerScroller ? container.scrollTop : window.scrollY;
-      },
-      set scrollTop(top) {
-        scrollPage(top);
-      },
-    },
+    scroller: pageScroller,
     get fileBrowser() {
       return fileBrowser;
     },
@@ -1055,7 +1045,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isPageHidden: () => isPageHidden(),
   });
   const specPage = createSpecPage(session, {
-    rootEl, docEl, navHistory, board, renderDocument: () => renderDocument(), renderTab: () => renderSpecPageTab(),
+    rootEl, docEl, scroller: pageScroller, navHistory, board, renderDocument: () => renderDocument(), renderTab: () => renderSpecPageTab(),
     updateNavUi: () => updateNavUi(), loadFile: (path, headingSlug, options) => loadFile(path, headingSlug, options),
     scrollToHeading: (slug) => scrollToHeadingSlug(slug), commitEditor: () => closeOrCommitActiveEditor(), isCodeView: () => Boolean(activeCodeView),
   });
@@ -1809,6 +1799,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
+  const stickyHead = watchSpecStickyHeader(docEl, noticeHostEl);
   const mainLayoutEl = container.querySelector('#sb-main-layout') as HTMLElement;
   const outlineDots = createOutlineDots(container.querySelector('#sb-dots') as HTMLElement, (blockId) => {
     const target = docEl.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
@@ -2562,7 +2553,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }, { passive: true });
 
   function currentJumpOffset(): number {
-    const toolbarH = folderPane.topRect().height;
+    const toolbarH = folderPane.topRect().height + stickyHead.height();
     return computeHeadingJumpOffsets(toolbarH, 0, false).jumpOffset;
   }
 
@@ -3641,7 +3632,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isOtherPage) fadeInContent(docEl);
     if (specPage.hidesFile()) {
       pendingBlockAnchor = null;
-      scrollPage(options?.recordHistory === false ? board.savedScroll() : 0);
+      pageScroller.scrollTop = options?.recordHistory === false ? board.savedScroll() : 0;
     } else if (options?.line && options.line > 0) {
       pendingBlockAnchor = null;
       scrollToLine(options.line, headingSlug);
@@ -3938,7 +3929,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateStickyHeaders() {
     stickyRafId = null;
     const toolbarBottom = folderPane.topRect().bottom || 44;
-    const stickyBottom = toolbarBottom;
+    const stickyBottom = toolbarBottom + stickyHead.height();
     // In a narrow window the open side panel covers the page, so the dots would stand on the text.
     const panelCoversPage = Boolean(narrowPanelMq?.matches) && !rightPanelEl.hidden;
     const showDots =
@@ -3946,7 +3937,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     outlineDots.setEnabled(showDots);
     if (showDots) {
       const { activeThreshold } = computeHeadingJumpOffsets(
-        folderPane.topRect().height || toolbarBottom,
+        (folderPane.topRect().height || toolbarBottom) + stickyBottom - toolbarBottom,
         0,
         false
       );
@@ -3973,9 +3964,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       outlineDots.setPlace({ currentId: current?.id ?? '', visibleIds });
     }
 
-    const stickyTopY = toolbarBottom;
-
-    updateTableStickyIn(docEl, stickyTopY, window.innerHeight);
+    updateTableStickyIn(docEl, stickyBottom, window.innerHeight);
 
     if (activeSpotlight?.handle.isOpen()) {
       const bodyRect = activeSpotlight.handle.bodyEl.getBoundingClientRect();
@@ -3984,7 +3973,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (hasRightPanelContent && isRightPanelOpen() && rightPanelTab === 'comments' && activeCommentsHostEl) {
       // The comments pane is the scroll container (the panel itself no longer scrolls).
-      commentsController.syncScrollWithPage(activeCommentsHostEl, stickyTopY);
+      commentsController.syncScrollWithPage(activeCommentsHostEl, stickyBottom);
     }
   }
 

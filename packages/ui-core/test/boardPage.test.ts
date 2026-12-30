@@ -139,7 +139,7 @@ test('the title of a page is plain text, with or without a file', () => {
   const story = item('a.md', { parent: epic.key });
   for (const d of [data([epic, story], epic.key), data([{ ...epic, path: null }, story], epic.key), data([story])]) {
     const heading = render(d).split('<h1')[1].split('</h1>')[0];
-    assert.ok(heading.includes('<span class="sb-bp-title">'));
+    assert.match(heading, /<button type="button" class="sb-bp-title" data-bp-top title="[^"]+">[^<]+<\/button>/);
     assert.equal(heading.includes('data-bp-peek'), false);
   }
 });
@@ -154,7 +154,7 @@ test('empty, loading and unknown-scope states', () => {
   const oneFolder = render({ ...data([]), folder: 'a<b' });
   assert.ok(oneFolder.includes('No specs found in a&lt;b') && oneFolder.includes('Show all specs'));
   assert.ok(render(data([epic], epic.key)).includes('No stories yet'), 'its own board has no cards');
-  assert.ok(render(data([story], 'gone.md')).includes('<span class="sb-bp-title">All specs</span>'));
+  assert.ok(render(data([story], 'gone.md')).includes('data-bp-top title="All specs">All specs</button>'));
 });
 
 test('board: an epic is one card in the column of its own status, and its stories open inside it', () => {
@@ -316,8 +316,8 @@ test('nothing on the page opens the full page: titles, IDs and links show the sh
   const list = render({ ...d, view: 'list' });
   assert.match(list, /class="sb-bp-ref" data-bp-peek="b\.md"/);
   assert.match(list, /class="sb-bp-name" data-bp-peek="a\.md"/);
-  // The ID of a parent on its card shows its spec. The header has the ID in the breadcrumb, and its title is text.
-  assert.match(list, /class="sb-bp-title">Book loans</);
+  // The ID of a parent on its card shows its spec. The header has the ID before its title, which shows no spec.
+  assert.match(list, /class="sb-bp-title" data-bp-top [^>]*>Book loans</);
   assert.match(render({ ...d, scope: ALL_SPECS }), /class="sb-bp-id" data-bp-peek="loans\/epic\.md"/);
   for (const html of [list, render(d), render({ ...d, scope: ALL_SPECS })]) assert.equal(html.includes('data-bp-open'), false);
   const deleted = render({ ...d, changes: new Map([['b.md', { kind: 'deleted' as const, updating: false }]]) });
@@ -535,13 +535,13 @@ test('one search finds epics, features and stories, also with words from both', 
   assert.equal(count(render(d), 'type="search"'), 1);
 });
 
-test('the header has the ID in the breadcrumb, and the files are in the Files tab', () => {
+test('the header has the ID once, before its title, and the files are in the Files tab', () => {
   const d = { ...data([epic, item('a.md', { parent: epic.key })], epic.key), files: new Map([[epic.key, { folder: 'loans', files: ['loans/api.md'] }]]) };
   const head = render(d).split('</header>')[0];
   assert.equal(head.includes('sb-bp-files-toggle') || head.includes('data-bp-file'), false);
   assert.ok(render({ ...d, view: 'files' }).includes('data-bp-file="loans/api.md"'));
-  assert.match(head, /class="sb-bp-crumb is-current"[^>]*>EP-1</);
-  assert.doesNotMatch(head.split('<h1')[1].split('</h1>')[0], /EP-1</);
+  assert.match(head.split('<h1')[1].split('</h1>')[0], /class="sb-bp-h1-id">EP-1</);
+  assert.equal(count(head, '>EP-1<'), 1);
 });
 
 test('a card, a row and the title copy the path of their file, and a folder copies its own path', () => {

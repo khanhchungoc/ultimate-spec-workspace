@@ -2,7 +2,6 @@
 
 .sb-bp {
   --sb-bp-n: 3; /* columns; set again on the page */
-  container-type: inline-size;
   color: var(--sb-fg);
   text-align: left;
   cursor: default;
@@ -17,15 +16,63 @@
 .sb-bp :is(button, input):focus-visible { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
 
 /* Header */
-/* Breadcrumb on its own top line above the title. */
-.sb-bp-trail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); margin: var(--space-4) 0 var(--space-8); }
+/*
+ * Two lines freeze below the toolbar: the path with the title, and the tabs. A sticky line ends with its parent box, so
+ * the boxes around it take no room of their own. The lines are then boxes of the page itself.
+ */
+.sb-bp,
+.sb-bp-head,
+.sb-doc-top-accordions > div:has(> .sb-bp),
+.sb-doc-top-accordions:not([hidden]):has(> div > .sb-bp, > .sb-spec-hdr) { display: contents; }
+.sb-doc-top-accordions:has(> div > .sb-bp, > .sb-spec-hdr)::after { content: ""; display: block; height: var(--space-24); }
+.sb-bp-tabrow,
+.sb-bp-results { container-type: inline-size; }
+:is(.sb-bp-trail, .sb-doc-top-accordions > .sb-spec-hdr, .sb-bp-tabrow) {
+  position: sticky;
+  top: calc(var(--sb-toolbar-height) + var(--sb-frozen-notice));
+  z-index: calc(var(--sb-z-sticky) - 4);
+  margin-inline: calc(-1 * var(--sb-doc-pad-left)) calc(-1 * var(--sb-doc-pad-right));
+  padding-inline: var(--sb-doc-pad-left) var(--sb-doc-pad-right);
+  background: var(--sb-bg);
+}
+.sb-bp .sb-bp-tabrow { top: calc(var(--sb-toolbar-height) + var(--sb-frozen-notice) + var(--sb-bar-height)); }
+:is(.sb-bp-trail, .sb-doc-top-accordions > .sb-spec-hdr) { box-sizing: border-box; min-height: var(--sb-bar-height); }
+.sb-doc-top-accordions > .sb-spec-hdr { justify-content: center; }
+/*
+ * What the page scrolls to stops below the frozen lines. Not the scroll padding of the page: that also counts for the
+ * lines themselves, so a click in the search field would scroll the page.
+ */
+:where(#sb-doc) :where(.sb-block, .sb-block :is(h1, h2, h3, h4, h5, h6, a, button, input, summary), .sb-bp-results :is(a, button, input)) { scroll-margin-top: var(--sb-frozen-height); }
+
+/* Line 1: the parents, then the title. */
+.sb-bp-trail { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; padding-block: var(--space-6); gap: var(--space-2) var(--space-4); }
 .sb-bp-path { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-path li { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .sb-bp .sb-bp-crumb { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
-.sb-bp .sb-bp-crumb.is-current { max-width: none; color: var(--sb-fg); font-weight: var(--weight-semibold); }
 .sb-bp .sb-bp-crumb:hover { color: var(--sb-link); }
 .sb-bp .sb-bp-crumb:hover { text-decoration: underline; text-underline-offset: 3px; }
-.sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: var(--text-2xl); font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
+.sb-bp .sb-bp-h1 { display: flex; flex: 1 1 320px; align-items: baseline; gap: var(--space-8); min-width: 0; font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: var(--leading-snug); overflow-wrap: anywhere; color: var(--sb-h1); }
+.sb-bp-h1-id { flex: none; color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-medium); white-space: nowrap; }
+.sb-bp .sb-bp-title { min-width: min(100%, 10ch); overflow-wrap: anywhere; }
+/* The icon has no text baseline, so it must not set that of the title line. */
+.sb-bp-h1 > .sb-bp-level { align-self: flex-start; margin-top: var(--space-2); }
+/* The same for the icon of "All specs": the path takes its baseline from the text. The wrap lets the one row be centred, and the width keeps it one row. */
+.sb-bp .sb-bp-path .sb-bp-crumb.is-root { width: max-content; flex-wrap: wrap; align-content: center; align-items: baseline; }
+.sb-bp .sb-bp-path .sb-bp-crumb.is-root > svg { align-self: center; }
+
+/* Frozen: one row. The parents give their room first, then the title. */
+.sb-bp-trail.is-stuck { flex-wrap: nowrap; height: var(--sb-bar-height); }
+.sb-bp-trail.is-stuck > nav { flex: 0 1000 auto; }
+.sb-bp-trail.is-stuck .sb-bp-path { flex-wrap: nowrap; }
+.sb-bp-trail.is-stuck .sb-bp-path li:not(:first-child) { min-width: calc(3ch + var(--space-24)); }
+.sb-bp-trail.is-stuck .sb-bp-path li:first-child { flex: none; }
+.sb-bp .sb-bp-trail.is-stuck .sb-bp-h1 { flex: 0 1 auto; }
+.sb-bp-trail.is-stuck .sb-bp-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-spec-hdr.is-stuck { height: var(--sb-bar-height); overflow: hidden; }
+/* Without tabs, nothing else marks where the text goes under the line. */
+:is(.sb-bp-head:not(:has(+ .sb-bp-tabrow)) > .sb-bp-trail, .sb-spec-hdr).is-stuck { box-shadow: 0 1px var(--sb-border); }
+.sb-spec-hdr.is-stuck .sb-spec-hdr-path { flex-wrap: nowrap; }
+.sb-spec-hdr.is-stuck .sb-spec-hdr-crumb { min-width: 3ch; }
 .sb-bp-level { display: inline-flex; }
 .sb-bp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-16); margin-bottom: var(--space-16); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-bar { display: flex; gap: var(--space-2); width: 140px; height: 8px; border-radius: var(--radius-sm); overflow: hidden; }
@@ -53,7 +100,7 @@
 .sb-spec-doc-loading { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-24) 0; font-size: var(--text-sm); color: var(--sb-muted); }
 .sb-spec-doc-loading.is-switching {
   position: sticky;
-  top: calc(var(--sb-toolbar-height) + var(--space-8));
+  top: calc(var(--sb-toolbar-height) + var(--sb-frozen-height) + var(--space-8));
   z-index: var(--sb-z-popover);
   width: fit-content;
   margin: 0 auto var(--space-8);
@@ -78,7 +125,7 @@
 .sb-bp-col { min-width: 0; }
 .sb-bp .sb-bp-col > h2 { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-8) 0; border-bottom: 1px solid var(--sb-border); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .sb-bp .sb-bp-col > h2 { margin-bottom: var(--space-10); }
-.sb-bp-col > h2 { position: sticky; top: var(--sb-toolbar-height); z-index: var(--sb-z-local); background: var(--sb-bg); }
+.sb-bp-col > h2 { position: sticky; top: calc(var(--sb-toolbar-height) + var(--sb-frozen-height)); z-index: var(--sb-z-local); background: var(--sb-bg); }
 .sb-bp .sb-bp-col > h2 > span:first-child { display: inline-flex; }
 .sb-bp-count { color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp-col ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
@@ -255,7 +302,7 @@
 @media (pointer: coarse) {
   .sb-bp-list { --sb-bp-lead: 42px; }
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
-  .sb-bp :is(.sb-bp-crumb, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-file, .sb-btn, .sb-bp-tab, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
+  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-file, .sb-btn, .sb-bp-tab, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }
   .sb-bp .sb-pin { width: 44px; height: 44px; }
   .sb-bp .sb-bp-card > .sb-pin { top: 0; right: 0; }
