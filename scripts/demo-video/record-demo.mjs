@@ -242,7 +242,7 @@ try {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#sb-doc .spec-h1', { timeout: 25000 });
   await page.waitForTimeout(1500);
-  await page.click('.sb-addr-home');
+  await page.click('#sb-home-btn');
   await setTab(page, 'Ultimate Spec Explorer');
   await page.waitForTimeout(500);
 

@@ -195,6 +195,7 @@ import { createCompareView } from './compareView.ts';
 import { createReferencesFeature } from './referencesFeature.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createSpecBoard } from './specBoardView.ts';
+import { createHomeNavButton } from './homeNavButton.ts';
 import { createSpecPage } from './specPage.ts';
 import { buildRightPanelShell, parseRightPanelTab, type RightPanelTab } from './rightPanelShell.ts';
 import type { SpecTab } from './specTabs.ts';
@@ -1057,6 +1058,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateNavUi: () => updateNavUi(), loadFile: (path, headingSlug, options) => loadFile(path, headingSlug, options),
     scrollToHeading: (slug) => scrollToHeadingSlug(slug), commitEditor: () => closeOrCommitActiveEditor(), isCodeView: () => Boolean(activeCodeView),
   });
+  const homeNavBtn = createHomeNavButton(container.querySelector('#sb-home-btn') as HTMLButtonElement, session, board, { openHome: () => void loadFile(''), getNavToken: () => activeLoadSeq });
 
   function updateAddressBarBookmark() {
     if (session.activePath === HISTORY_VIEW_PATH) {
@@ -1561,11 +1563,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.copyToClipboard(path, path);
       flashStatus('Copied address');
     },
-    onGoHome: adapter.capabilities.hostShowsFilePath
-      ? undefined
-      : () => {
-          void loadFile('');
-        },
   });
   addrSlotEl.appendChild(addressBar.el);
 
@@ -2024,6 +2021,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ? `Forward to ${labelForNav(forwardEntry)} (Alt+Right)`
       : 'Forward (Alt+Right)';
     accessHistoryBtnEl.setAttribute('aria-pressed', session.activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
+    homeNavBtn.sync();
   }
 
   function resolveEffectiveTheme(): 'light' | 'dark' {
@@ -13133,6 +13131,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!initial) {
       navHistory.push('');
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);
+      updateNavUi();
       renderDocument();
     } else {
       // Unsaved text, or a place to scroll to, shows the file. Else the page starts as after any open.
