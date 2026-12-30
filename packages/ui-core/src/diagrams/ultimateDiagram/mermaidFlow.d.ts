@@ -1,4 +1,4 @@
-export type UltimateDiagramKind = 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt' | 'state';
+export type UltimateDiagramKind = 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt' | 'state' | 'bpmn';
 export interface MermaidDetectResult {
   kind: UltimateDiagramKind | '';
   unsupported: string;

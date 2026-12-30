@@ -12519,14 +12519,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   adapter.onThemeChanged?.((theme) => {
     ideTheme = theme;
     applySettings({ ...session.settings, ideTheme: theme });
-    if (isMermaidFile(session.activePath)) {
+    if (isMermaidFile(session.activePath) || getFileExtension(session.activePath) === '.bpmn') {
       const effectiveTheme = resolveEffectiveTheme();
       session.diagramHandles.forEach((h) => {
-        const iframe = h.getIframe();
-        if (iframe?.contentWindow) {
-          iframe.contentWindow.postMessage({ type: 'set-theme', theme: effectiveTheme }, '*');
+        if (h.setTheme) {
+          h.setTheme(effectiveTheme);
         } else {
-          h.updateContent(session.currentText);
+          const iframe = h.getIframe();
+          if (iframe?.contentWindow) {
+            iframe.contentWindow.postMessage({ type: 'set-theme', theme: effectiveTheme }, '*');
+          } else {
+            h.updateContent(session.currentText);
+          }
         }
       });
       return;
@@ -12893,7 +12897,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderNotices();
       return;
     }
-    if (isMermaidFile(session.activePath) || getFileExtension(session.activePath) === '.html') {
+    if (isMermaidFile(session.activePath) || ['.html', '.bpmn'].includes(getFileExtension(session.activePath))) {
       if (evt.content === session.savedText) return; // echo of our own save
       if (getFileExtension(session.activePath) === '.html' && isUltimateDiagramHtml(evt.content) === Boolean(session.activeHtmlPage)) {
         void loadFile(session.activePath, undefined, { recordHistory: false }); // page became a diagram or back

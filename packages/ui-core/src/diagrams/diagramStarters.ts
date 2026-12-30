@@ -1,10 +1,11 @@
 import type { UltimateDiagramKind } from './ultimateDiagram/renderer.ts';
 
-export type DiagramCreatorChoice = UltimateDiagramKind | 'other-mermaid';
+export type MermaidCreatorKind = Exclude<UltimateDiagramKind, 'bpmn'>;
+export type DiagramCreatorChoice = MermaidCreatorKind | 'other-mermaid';
 export type DiagramPickerChoice = DiagramCreatorChoice;
 
 export interface DiagramTypeOption {
-  id: UltimateDiagramKind;
+  id: MermaidCreatorKind;
   title: string;
   description: string;
 }

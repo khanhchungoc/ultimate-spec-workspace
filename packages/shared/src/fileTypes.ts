@@ -26,7 +26,7 @@ export const PLAIN_TEXT_EXTENSIONS = [
 ] as const;
 
 /** Text files the spec browser renders itself (Markdown, Mermaid, HTML diagrams, plain text). */
-export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html', ...PLAIN_TEXT_EXTENSIONS] as const;
+export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html', '.bpmn', ...PLAIN_TEXT_EXTENSIONS] as const;
 
 /** Every file the spec browser opens itself. */
 export const PREVIEWABLE_EXTENSIONS = [

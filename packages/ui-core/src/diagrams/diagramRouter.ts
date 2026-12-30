@@ -27,6 +27,7 @@ import {
   preloadUltimateDiagramRuntime,
   type UltimateDiagramKind,
 } from './ultimateDiagram/renderer.ts';
+import { mountBpmnDiagram } from './bpmnDiagram.ts';
 
 export interface DiagramMountCallbacks {
   onOpenSource?: (relPath: string) => void;
@@ -62,6 +63,7 @@ export interface DiagramMountHandle {
   pickItemAt: (clientX: number, clientY: number) => Promise<PickedDiagramItem | null>;
   updateContent: (nextContent: string) => void;
   updateCallbacks: (nextCallbacks: DiagramMountCallbacks) => void;
+  setTheme?: (theme: 'light' | 'dark') => void;
   enterEdit?: (creation?: DiagramCreationUi) => void;
   exitEdit?: () => void;
   setCreationBusy?: (busy: boolean) => void;
@@ -149,7 +151,7 @@ function getMermaidRuntime(): MermaidRuntime | null {
   return null;
 }
 
-function createActionButton(
+export function createActionButton(
   doc: Document,
   label: string,
   extraClass: string,
@@ -178,7 +180,7 @@ function triggerBlobDownload(doc: Document, blob: Blob, filename: string): void 
   URL.revokeObjectURL(url);
 }
 
-function buildDiagramCardShell(
+export function buildDiagramCardShell(
   doc: Document,
   descriptor: DiagramDescriptor
 ): { card: HTMLElement; actionsEl: HTMLElement } {
@@ -444,7 +446,7 @@ export function pickRegularMermaidItemAt(
 }
 
 /** Host side of Host Contract v1 for one diagram iframe. */
-function createHostBridge(opts: HostBridgeOptions) {
+export function createHostBridge(opts: HostBridgeOptions) {
   let hosted = false;
   let dirty = false;
   let pickSeq = 0;
@@ -611,7 +613,7 @@ function validateSavePayload(
   return extra ? extra(text) : null;
 }
 
-function prepareDiagramSrcdoc(
+export function prepareDiagramSrcdoc(
   html: string,
   doc: Document,
   canvasBackground: string | null,
@@ -785,7 +787,7 @@ function mountHtmlDiagram(
   };
 }
 
-function copyTextWithFallback(doc: Document, text: string): void {
+export function copyTextWithFallback(doc: Document, text: string): void {
   const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
   if (clip && typeof clip.writeText === 'function') {
     void clip.writeText(text).catch(() => {
@@ -1381,7 +1383,9 @@ export function mountDiagramCard(
   if (callbacks.standalone) {
     card.classList.add('sb-diagram-standalone');
   }
-  if (callbacks.fill && (descriptor.kind === 'html' || descriptor.kind === 'mermaid')) card.classList.add('sb-diagram-fill');
+  if (callbacks.fill && (descriptor.kind === 'html' || descriptor.kind === 'mermaid' || descriptor.kind === 'bpmn')) {
+    card.classList.add('sb-diagram-fill');
+  }
 
   if (typeof hostEl.replaceChildren === 'function') {
     hostEl.replaceChildren(card);
@@ -1395,8 +1399,9 @@ export function mountDiagramCard(
       return mountHtmlDiagram(doc, card, actionsEl, descriptor, content, callbacks);
     case 'mermaid':
       return mountMermaidDiagram(doc, card, actionsEl, descriptor, content, callbacks);
-    case 'drawio':
     case 'bpmn':
+      return mountBpmnDiagram(card, { descriptor, content }, callbacks, { card, actionsEl });
+    case 'drawio':
     case 'dmn':
       return mountOfflineDiagram(doc, card, actionsEl, descriptor, content, callbacks);
   }

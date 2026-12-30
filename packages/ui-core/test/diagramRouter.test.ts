@@ -412,12 +412,11 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
   }
 });
 
-test('mountDiagramCard renders drawio, bpmn, and dmn offline cards with Open in IDE Extension', () => {
+test('mountDiagramCard renders drawio and dmn offline cards with Open in IDE Extension', () => {
   const doc = new MockDocument();
 
   for (const [kind, path, content] of [
     ['drawio', './arch.drawio.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
-    ['bpmn', './order.bpmn', '<definitions></definitions>'],
     ['dmn', './rules.dmn', '<definitions></definitions>'],
   ] as const) {
     const host = doc.createElement('div') as unknown as HTMLElement;
