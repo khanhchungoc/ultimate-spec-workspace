@@ -39,11 +39,11 @@ test('@web demo: another page fades in, also from and to Home, but not the first
   await expect(doc).toContainText('Welcome to the RoomFlow demo');
   expect(await fades()).toBe(0);
 
-  await page.getByRole('button', { name: /home/i }).first().click();
-  await expect(doc.locator('.sb-home-sheet').first()).toBeVisible();
+  await page.locator('#sb-home-btn').click();
+  await expect(page.locator('.sb-bp h1')).toContainText('All specs');
   expect(await fades()).toBe(1);
-  await doc.locator('.sb-home-sheet').first().click();
-  await expect(doc).toContainText('Acceptance Criteria');
+  await page.locator('.sb-bp-cover').first().click();
+  await expect(page.locator('.sb-bp h1')).not.toContainText('All specs');
   expect(await fades()).toBe(2);
 
   await page.locator('.sb-tree-item[data-open-path="README.md"]').first().click();
