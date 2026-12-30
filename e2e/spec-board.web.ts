@@ -551,7 +551,8 @@ test.describe('@web spec board', () => {
     await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
     const path = page.locator('#sb-doc').getByRole('navigation', { name: 'Path' });
-    await expect(path.getByRole('listitem')).toHaveText(['All specs', 'EP-1', 'US-1']);
+    await expect(path.getByRole('listitem')).toHaveText(['All specs', 'EP-1']);
+    await expect(page.locator('.sb-bp-h1-id')).toHaveText('US-1');
     // The side panel starts at the toolbar and ends at the bottom of the window.
     const panel = (await page.locator('#sb-right-panel').boundingBox())!;
     const toolbar = (await page.locator('.sb-toolbar').boundingBox())!;
@@ -619,8 +620,7 @@ test.describe('@web spec board', () => {
 
     await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
     await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
-    // The title and the summary are text: the file is on the Spec tab.
-    await expect(page.locator('.sb-bp h1').getByRole('button', { name: 'Parking', exact: true })).toHaveCount(0);
+    // The title and the summary show no spec: the file is on the Spec tab. A click on the title only scrolls to the top.
     await page.locator('.sb-bp-title').click();
     await about.locator('.sb-bp-summary').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -655,7 +655,8 @@ test.describe('@web spec board', () => {
 
     await openFull(page);
     const header = page.locator('.sb-bp-head');
-    await expect(header.getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', 'EP-1', 'US-2']);
+    await expect(header.getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', 'EP-1']);
+    await expect(header.locator('.sb-bp-h1-id')).toHaveText('US-2');
     // The header only reads: no field list and no Edit.
     await expect(header.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
     await expect(header.locator('[data-spec-key]')).toHaveCount(0);
@@ -678,6 +679,49 @@ test.describe('@web spec board', () => {
     await expect(sheet).toHaveCount(0);
     await page.getByRole('tab', { name: 'Spec' }).click();
     await expect(page.locator('#sb-doc')).toContainText('See free rooms');
+  });
+
+  test('the title and the tabs of a long spec stay under the toolbar, and each tab keeps its place', async ({ page }) => {
+    const folder = 'epics/room-booking';
+    const text = Array.from({ length: 60 }, (_, i) => `## Rule ${i + 1}\n\nText of rule ${i + 1}.\n`).join('\n');
+    await openFolder(page, {
+      ...SPECS,
+      [`${folder}/room-booking.epic.md`]: `---\nid: EP-1\ntitle: Room booking\nstatus: In Progress\n---\n# Room booking\n\n${text}`,
+      ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`${folder}/note-${i + 1}.md`, `# Note ${i + 1}\n`])),
+    });
+    await page.locator(`.sb-tree-item[data-spec-key="${folder}/room-booking.epic.md"] .sb-tree-item-label`).click();
+    const tab = (name: RegExp) => page.getByRole('tab', { name });
+    /** How far line 1 is below the toolbar, and line 2 below line 1. */
+    const gaps = () =>
+      page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const [bar, title, tabs] = ['.sb-toolbar', '.sb-bp-trail', '.sb-bp-tabrow'].map(box);
+        return [Math.round(title.top - bar.bottom), Math.round(tabs.top - title.bottom)];
+      });
+    const scrollDown = async () => {
+      const before = await scrollTop(page);
+      await page.locator('.sb-bp-tabrow').hover();
+      await page.mouse.wheel(0, 700);
+      await expect.poll(() => scrollTop(page)).toBeGreaterThan(before + 300);
+      await expect.poll(gaps).toEqual([0, 0]);
+    };
+    const places: number[] = [];
+    for (const name of [/^Spec/, /^Board/, /^Files/]) {
+      await tab(name).click();
+      await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+      // The body of the file is built on the first visit of Spec, so wait for its end.
+      const last = name.source === '^Spec' ? page.getByText('Text of rule 60.') : page.locator(name.source === '^Board' ? '.sb-bp-card' : '.sb-bp-file').last();
+      await expect(last).toBeAttached();
+      await scrollDown();
+      await expect(page.locator('.sb-bp-title')).toBeInViewport();
+      places.push(await scrollTop(page));
+    }
+    for (const [i, name] of [/^Spec/, /^Board/, /^Files/].entries()) {
+      await tab(name).click();
+      await expect.poll(() => scrollTop(page)).toBe(places[i]);
+    }
+    await page.locator('.sb-bp-title').click();
+    await expect.poll(() => scrollTop(page)).toBe(0);
   });
 
   test('an epic page: switch tabs, edit on Spec, and Back and Forward return to the tab', async ({ page }) => {
@@ -1217,7 +1261,8 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('The last story.');
     // The page is that of the story inside the file.
     await expect(page.locator('.sb-bp h1')).toContainText('See free rooms');
-    await expect(page.locator('#sb-doc').getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', '1', '1.2']);
+    await expect(page.locator('#sb-doc').getByRole('navigation', { name: 'Path' }).getByRole('listitem')).toHaveText(['All specs', '1']);
+    await expect(page.locator('.sb-bp-h1-id')).toHaveText('1.2');
     const heading = page.locator('#sb-doc h3', { hasText: 'See free rooms' });
     await expect(heading).toBeInViewport();
     await expect(page.locator('#sb-doc h3', { hasText: 'Pick a date' })).not.toBeInViewport();

@@ -52,11 +52,16 @@
 .sb-bp .sb-bp-crumb:hover { color: var(--sb-link); }
 .sb-bp .sb-bp-crumb:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp .sb-bp-h1 { display: flex; flex: 1 1 320px; align-items: baseline; gap: var(--space-8); min-width: 0; font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: var(--leading-snug); overflow-wrap: anywhere; color: var(--sb-h1); }
-.sb-bp-h1-id { flex: none; color: var(--sb-muted); font-weight: var(--weight-medium); white-space: nowrap; }
+.sb-bp-h1-id { flex: none; color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-medium); white-space: nowrap; }
 .sb-bp .sb-bp-title { min-width: min(100%, 10ch); overflow-wrap: anywhere; }
+/* The icon has no text baseline, so it must not set that of the title line. */
+.sb-bp-h1 > .sb-bp-level { align-self: flex-start; margin-top: var(--space-2); }
+/* The same for the icon of "All specs": the path takes its baseline from the text. The wrap lets the one row be centred, and the width keeps it one row. */
+.sb-bp .sb-bp-path .sb-bp-crumb.is-root { width: max-content; flex-wrap: wrap; align-content: center; align-items: baseline; }
+.sb-bp .sb-bp-path .sb-bp-crumb.is-root > svg { align-self: center; }
 
 /* Frozen: one row. The parents give their room first, then the title. */
-.sb-bp-trail.is-stuck { flex-wrap: nowrap; align-items: center; height: var(--sb-bar-height); }
+.sb-bp-trail.is-stuck { flex-wrap: nowrap; height: var(--sb-bar-height); }
 .sb-bp-trail.is-stuck > nav { flex: 0 1000 auto; }
 .sb-bp-trail.is-stuck .sb-bp-path { flex-wrap: nowrap; }
 .sb-bp-trail.is-stuck .sb-bp-path li:not(:first-child) { min-width: calc(3ch + var(--space-24)); }

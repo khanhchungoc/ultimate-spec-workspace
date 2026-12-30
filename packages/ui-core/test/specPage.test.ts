@@ -95,6 +95,7 @@ function openPage(files = 0) {
   const classes = new Set<string>();
   const navHistory = createNavigationHistory();
   const counts = { doc: 0, tab: 0, appends: 0 };
+  const scroller = { scrollTop: 0 };
   const pendingPaints: Array<{ run: () => void; cancelled: boolean }> = [];
   const host = {
     appendChild: (el: { parentElement?: unknown }) => {
@@ -122,6 +123,7 @@ function openPage(files = 0) {
   page = createSpecPage(session, {
     rootEl: { classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c), toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)) } } as unknown as HTMLElement,
     docEl: docEl as unknown as HTMLElement,
+    scroller,
     navHistory,
     board: {
       model: () => model,
@@ -169,7 +171,7 @@ function openPage(files = 0) {
     const next = pendingPaints.shift();
     if (next && !next.cancelled) next.run();
   };
-  return { page, session, drawn, scrolledTo, classes, navHistory, counts, show, showDeferred, hasLoading, flushNextPaint, pendingPaints, docChildren, host };
+  return { page, session, drawn, scrolledTo, classes, navHistory, counts, show, showDeferred, hasLoading, flushNextPaint, pendingPaints, docChildren, host, scroller };
 }
 
 test('Details is closed on each spec page, a click is not saved, and other files keep the saved choice', () => {
@@ -351,6 +353,46 @@ test('switchItem to spec while deferred shows loading and scrolls after paint', 
   assert.equal(page.isDeferred(), false);
   assert.equal(counts.doc, 1);
   assert.deepEqual(scrolledTo, ['one']);
+});
+
+test('each tab keeps its own scroll place: the first visit starts at the top, a return goes back', () => {
+  const { page, show, scroller } = openPage(2);
+  show('e.md');
+  scroller.scrollTop = 300;
+  page.select('list');
+  assert.equal(scroller.scrollTop, 0, 'first visit');
+  scroller.scrollTop = 50;
+  page.select('board');
+  assert.equal(scroller.scrollTop, 300);
+  page.select('list');
+  assert.equal(scroller.scrollTop, 50);
+
+  show('s.md');
+  show('e.md');
+  scroller.scrollTop = 10;
+  page.select('list');
+  assert.equal(scroller.scrollTop, 0, 'another file cleared the places');
+});
+
+test('a remembered scroll place wins over the heading', () => {
+  const { page, show, showDeferred, flushNextPaint, scrolledTo, scroller } = openPage(2);
+  show('e.md', 'board', 'intro');
+  page.select('spec');
+  assert.deepEqual(scrolledTo, ['intro'], 'first visit of Spec goes to the heading');
+  scroller.scrollTop = 400;
+  page.select('board');
+  page.select('spec');
+  assert.equal(scroller.scrollTop, 400);
+  assert.deepEqual(scrolledTo, ['intro']);
+
+  // The same when the body is built late, after the file was loaded again behind Board.
+  page.select('board');
+  showDeferred('e.md', 'board', 'intro');
+  page.select('spec');
+  assert.equal(scroller.scrollTop, 0, 'the loading note is at the top');
+  flushNextPaint();
+  assert.equal(scroller.scrollTop, 400);
+  assert.deepEqual(scrolledTo, ['intro']);
 });
 
 test('the load of the board of a spec file becomes the load of that file', () => {
