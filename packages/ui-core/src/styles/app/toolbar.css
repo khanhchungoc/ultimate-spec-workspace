@@ -410,16 +410,16 @@
   animation: sbToastSlideDown var(--dur-base) var(--curve-out) both;
 }
 
-.sb-toast-pill[hidden],
-.sb-toast-pill:empty {
-  display: none;
-}
-
 .sb-toast-pill.sb-save-status {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6, 6px);
   max-width: min(420px, calc(100vw - 32px));
+}
+
+.sb-toast-pill[hidden],
+.sb-toast-pill:empty {
+  display: none;
 }
 
 @keyframes sbToastSlideDown {

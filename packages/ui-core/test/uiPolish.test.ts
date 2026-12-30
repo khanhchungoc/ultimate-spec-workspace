@@ -570,5 +570,8 @@ test('browsing history rows left-align with flex-direction row and navbar pills 
   assert.match(appTs, /class="sb-toast-stack" id="sb-toast-stack"[\s\S]*?id="sb-file-activity"[\s\S]*?id="sb-readonly-badge"[\s\S]*?id="sb-save-status"/);
   assert.match(specCss, /\.sb-toast-stack\s*\{[\s\S]*?position:\s*fixed;/);
   assert.match(specCss, /@keyframes sbToastSlideDown/);
+  const saveStatusIdx = specCss.indexOf('.sb-toast-pill.sb-save-status');
+  const toastHideIdx = specCss.indexOf('.sb-toast-pill[hidden],\n.sb-toast-pill:empty');
+  assert.ok(saveStatusIdx !== -1 && toastHideIdx > saveStatusIdx, 'toast pill [hidden]/:empty rule must follow .sb-toast-pill.sb-save-status');
 });
 
