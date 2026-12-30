@@ -29,6 +29,7 @@ export interface CompareViewDeps {
   renderNotices(): void;
   applyDocumentMutation(nextText: string): void;
   updateSaveUi(): void;
+  onCompareExit?(): void;
 }
 
 export interface CompareView {
@@ -290,6 +291,7 @@ export function createCompareView(session: AppSession, deps: CompareViewDeps): C
     recomputeDiffs();
     renderDocument();
     renderNotices();
+    deps.onCompareExit?.();
   }
 
   /** "Accept" (review) or "Hide" (compare) one changed block. */

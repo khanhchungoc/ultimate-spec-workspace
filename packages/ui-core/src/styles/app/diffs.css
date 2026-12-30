@@ -275,6 +275,164 @@ tr.sb-diff-row-modified > :first-child {
   max-width: calc(100% - var(--sb-drawer-width, var(--sb-drawer-width-default)) - 2 * var(--space-16));
 }
 
+/* Bottom-right quick pill to toggle uncommitted Git changes (icon anchored right, expands left). */
+.sb-quick-diff-pill {
+  position: sticky;
+  bottom: var(--space-16);
+  z-index: var(--sb-z-popover);
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  width: fit-content;
+  max-width: calc(100% - var(--sb-doc-pad-right) - var(--space-24));
+  margin: 0 calc(var(--sb-doc-pad-right) + var(--space-8)) var(--space-16) auto;
+  box-sizing: border-box;
+  padding: var(--space-2);
+  font-family: var(--sb-font-ui);
+  font-size: var(--text-xs);
+}
+
+.sb-root:has(> .sb-main-layout > .sb-right-panel:not([hidden])) .sb-quick-diff-pill {
+  margin-right: calc(min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw) + var(--sb-doc-pad-right) + var(--space-8));
+  max-width: calc(100% - min(var(--sb-right-panel-width, var(--sb-right-panel-width-default)), 85vw) - var(--sb-doc-pad-right) - var(--space-24));
+}
+
+.sb-quick-diff-pill[hidden],
+.sb-root.sb-review-mode .sb-quick-diff-pill,
+.sb-root:has(> .sb-main-layout > .sb-doc > :is(.sb-home, .sb-page, .sb-bp)) .sb-quick-diff-pill {
+  display: none;
+}
+
+.sb-quick-diff-action {
+  appearance: none;
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  padding: var(--space-4) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--sb-fg);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--curve-out);
+}
+
+.sb-quick-diff-action > .sb-icon {
+  color: var(--sb-accent);
+  flex: none;
+}
+
+.sb-quick-diff-label {
+  display: inline-block;
+  max-width: 0;
+  margin-right: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width var(--dur-base) var(--curve-out),
+    margin-right var(--dur-base) var(--curve-out),
+    opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-quick-diff-dismiss {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 0;
+  height: 22px;
+  padding: 0;
+  margin-right: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  cursor: pointer;
+  transition:
+    width var(--dur-base) var(--curve-out),
+    margin-right var(--dur-base) var(--curve-out),
+    opacity var(--dur-fast) var(--curve-out),
+    background-color var(--dur-fast) var(--curve-out),
+    color var(--dur-fast) var(--curve-out);
+}
+
+.sb-quick-diff-pill:is(:hover, :focus-within) .sb-quick-diff-label {
+  max-width: 160px;
+  margin-right: var(--space-6);
+  opacity: 1;
+}
+
+.sb-quick-diff-pill:is(:hover, :focus-within) .sb-quick-diff-dismiss {
+  width: 22px;
+  margin-right: var(--space-2);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sb-quick-diff-action:hover:not(:disabled),
+.sb-quick-diff-dismiss:hover:not(:disabled) {
+  background: var(--sb-action-hover);
+}
+
+.sb-quick-diff-dismiss:hover:not(:disabled) {
+  color: var(--sb-fg);
+}
+
+.sb-quick-diff-action:focus-visible,
+.sb-quick-diff-dismiss:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-quick-diff-action:disabled,
+.sb-quick-diff-dismiss:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (hover: none) {
+  .sb-quick-diff-label {
+    max-width: 160px;
+    margin-right: var(--space-6);
+    opacity: 1;
+  }
+
+  .sb-quick-diff-dismiss {
+    width: 22px;
+    margin-right: var(--space-2);
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .sb-quick-diff-action,
+  .sb-quick-diff-dismiss {
+    min-height: 44px;
+  }
+
+  .sb-quick-diff-dismiss {
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-quick-diff-action,
+  .sb-quick-diff-label,
+  .sb-quick-diff-dismiss {
+    transition: none;
+  }
+}
+
 .sb-jump-pill .sb-btn:not(.primary) {
   background: transparent;
   border-color: transparent;

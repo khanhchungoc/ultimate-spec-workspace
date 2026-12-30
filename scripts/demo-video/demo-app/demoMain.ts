@@ -339,8 +339,12 @@ const adapter: StorageAdapter = {
   },
   git: {
     async getLog(relativePath: string) {
-      const commits = README_HISTORY[relativePath]?.commits ?? [];
-      return { status: 'ok' as const, commits, changedSinceHead: false, hasMore: false };
+      const history = README_HISTORY[relativePath];
+      const commits = history?.commits ?? [];
+      const headText = commits.length > 0 ? history?.versions[commits[0].hash] : undefined;
+      const currentText = files.get(relativePath)?.content;
+      const changedSinceHead = headText !== undefined && currentText !== undefined && currentText !== headText;
+      return { status: 'ok' as const, commits, changedSinceHead, hasMore: false };
     },
     async getFileAtCommit(relativePath: string, hash: string) {
       return README_HISTORY[relativePath]?.versions[hash] ?? files.get(relativePath)?.content ?? '';

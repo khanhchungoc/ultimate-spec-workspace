@@ -49,7 +49,7 @@
 /* A spec page on Board or List: the file below stays loaded, but out of sight. It keeps its width, so pictures can measure. */
 .sb-root.sb-spec-board-tab #sb-doc { position: relative; cursor: default; }
 .sb-spec-board-tab #sb-doc > :not(.sb-doc-top-accordions) { position: absolute; top: 0; width: 100%; height: 0; overflow: hidden; visibility: hidden; }
-.sb-spec-board-tab :is(#sb-dots, .sb-jump-pill, .sb-diff-overview) { display: none !important; }
+.sb-spec-board-tab :is(#sb-dots, .sb-jump-pill, .sb-quick-diff-pill, .sb-diff-overview) { display: none !important; }
 .sb-spec-doc-loading { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-24) 0; font-size: var(--text-sm); color: var(--sb-muted); }
 .sb-spec-doc-loading.is-switching {
   position: sticky;
