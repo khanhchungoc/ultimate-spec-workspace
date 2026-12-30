@@ -192,6 +192,7 @@ import {
 } from './leftMoveTab.ts';
 import { createReviewMode } from './reviewMode.ts';
 import { createCompareView } from './compareView.ts';
+import { createQuickDiffPill } from './quickDiffPill.ts';
 import { createReferencesFeature } from './referencesFeature.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createSpecBoard } from './specBoardView.ts';
@@ -2383,6 +2384,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderNotices,
     applyDocumentMutation,
     updateSaveUi,
+    onCompareExit: () => quickDiff.refresh(),
+  });
+
+  const quickDiff = createQuickDiffPill(session, {
+    adapter, rootEl, enterSinceHead: (c) => compare.enter(c, { prevCommit: null, isSinceHead: true }),
+    isDocumentView: () => !isSpecialView(session.activePath) && !specPage.hidesFile() && !activeCodeView && !detectMergeConflict(session.currentText),
+    isReviewMode: () => session.reviewMode,
   });
 
   function bottomLeftOffset(): number {
@@ -2476,6 +2484,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       if (!session.activeEditor) renderDocument();
       void refreshActiveFileMetadata(path);
+      if (isMarkdownFile(path)) quickDiff.refresh();
     });
   }
 
@@ -3283,6 +3292,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (fromBoard === undefined) board.destroyPage(); // Before the path changes: its saved setting draws an open board.
     if (relPath !== session.activePath) references.clear();
     session.activePath = relPath;
+    quickDiff.syncVisibility();
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
@@ -3628,6 +3638,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rawDocBtnEl.setAttribute('aria-pressed', String(session.isRawDocMode));
     }
     renderDocument();
+    quickDiff.refresh();
     if (isOtherPage) fadeInContent(docEl);
     if (specPage.hidesFile()) {
       pendingBlockAnchor = null;
@@ -4245,6 +4256,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
     renderNotices();
     void refreshActiveFileMetadata(session.activePath);
+    if (isMarkdownFile(session.activePath)) quickDiff.refresh();
   }
 
   function restoreRemovedNotes() {
@@ -4470,6 +4482,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       markFileAccessEdited(path);
       flashSaved();
       if (!session.activeEditor) renderDocument();
+      if (isMarkdownFile(session.activePath)) quickDiff.refresh();
       return;
     }
     diffEntries = [];
@@ -4485,6 +4498,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
     if (activeCodeView) void refreshCodeBaseline(session.activePath);
     void refreshActiveFileMetadata(session.activePath);
+    if (isMarkdownFile(session.activePath)) quickDiff.refresh();
   }
 
   function cancelWholeFile() {
@@ -8272,6 +8286,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderDocumentCore();
     } finally {
       mainScrollbar.sync();
+      quickDiff.syncVisibility();
     }
   }
 
@@ -9585,6 +9600,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (showsFile && !detailsEl && !specPage.isDeferred()) topEl.appendChild(createDetailsAccordion(lastJiraFrontmatter ?? { block: null, blockIdx: -1 }));
     else if (!showsFile) detailsEl?.remove();
     remoteComments.syncDocBottom();
+    if (specPage.hidesFile()) quickDiff.syncVisibility(); else quickDiff.refresh();
     mainScrollbar.sync();
     requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); diffOverview.refresh(); mainScrollbar.sync(); });
   }
@@ -9850,7 +9866,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl,
     reviewBtnEl,
     saveStatusEl,
-    showReviewState: (state) => fileBrowser.setReviewState(state),
+    showReviewState: (state) => { fileBrowser.setReviewState(state); if (state.active) quickDiff.syncVisibility(); else quickDiff.refresh(); },
     scheduleViewStateSave,
     exitCompare: compare.exit,
     closeOrCommitActiveEditor,
@@ -10180,6 +10196,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     actionBar.close();
     if (isMarkdownFile(session.activePath)) {
       renderDocument();
+      if (!session.isRawDocMode) quickDiff.refresh();
     } else {
       renderNonMarkdownFile(session.activePath);
     }
