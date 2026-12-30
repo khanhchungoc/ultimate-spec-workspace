@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 REPO_URL = "https://github.com/khanhchungoc/ultimate-diagraming-skill.git"
-KINDS = ("flowchart", "usecase", "sequence", "erd", "c4", "gantt", "state")
+KINDS = ("flowchart", "usecase", "sequence", "erd", "c4", "gantt", "state", "bpmn")
 
 
 def resolve_source(explicit: str | None, repo_root: Path) -> tuple[Path, tempfile.TemporaryDirectory[str] | None]:
@@ -74,8 +74,9 @@ def main() -> None:
             + "\nexport { mmdDetectType, mmdStripFence, mmdParseFlow, mmdSafeId, mmdText, mmdQuote };\n",
             encoding="utf8",
         )
+        kind_union = " | ".join(f"'{k}'" for k in KINDS)
         (out_dir / "mermaidFlow.d.ts").write_text(
-            "export type UltimateDiagramKind = 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt' | 'state';\n"
+            f"export type UltimateDiagramKind = {kind_union};\n"
             "export interface MermaidDetectResult {\n"
             "  kind: UltimateDiagramKind | '';\n"
             "  unsupported: string;\n"
@@ -171,13 +172,30 @@ def main() -> None:
         notes_js = (assets / "shell" / "notes.js").read_text(encoding="utf8").rstrip("\n")
         minified_shell_js = layout_engine.minify_js(patched_shell_js.rstrip("\n") + "\n" + notes_js)
 
-        type_dts = (
+        mermaid_dts = (
             "export const TEMPLATE: string;\n"
             "export const DATA_NOTE: string;\n"
             "export const DEFAULT_TITLE: string;\n"
             "export function createMermaidIO(): {\n"
             "  fromMermaid: (text: string) => { data: Record<string, unknown>; infos?: string[]; warnings?: string[] };\n"
             "  toMermaid: (data: Record<string, unknown>, opts?: Record<string, unknown>) => string;\n"
+            "};\n"
+            "export function createEngine(tokens: Record<string, unknown>): {\n"
+            "  layoutDiagram: (data: Record<string, unknown>) => Record<string, unknown>;\n"
+            "  routeDiagram: ((data: Record<string, unknown>) => Record<string, unknown>) | null;\n"
+            "};\n"
+        )
+        bpmn_dts = (
+            "export const TEMPLATE: string;\n"
+            "export const DATA_NOTE: string;\n"
+            "export const DEFAULT_TITLE: string;\n"
+            "export function createBpmnIO(): {\n"
+            "  readBpmn: (\n"
+            "    source: string | ArrayBuffer | ArrayBufferView,\n"
+            "    opts?: { maxBytes?: number }\n"
+            "  ) => { data: Record<string, unknown>; infos?: string[]; warnings?: string[] };\n"
+            "  BpmnError: new (message: string) => Error;\n"
+            "  BPMN_MAX_BYTES: number;\n"
             "};\n"
             "export function createEngine(tokens: Record<string, unknown>): {\n"
             "  layoutDiagram: (data: Record<string, unknown>) => Record<string, unknown>;\n"
@@ -209,10 +227,30 @@ def main() -> None:
                 flags=re.IGNORECASE,
             )
 
-            mermaid_src = "\n".join([
-                (assets / "shell" / "mermaid-flow.js").read_text(encoding="utf8"),
-                (type_dir / "mermaid.js").read_text(encoding="utf8"),
-            ])
+            io_path = type_dir / "io.js"
+            mermaid_path = type_dir / "mermaid.js"
+            if io_path.is_file() and not mermaid_path.is_file():
+                io_src = io_path.read_text(encoding="utf8")
+                io_fn = (
+                    f"export function createBpmnIO() {{\n"
+                    f"{io_src}\n"
+                    f"return {{ readBpmn, BpmnError, BPMN_MAX_BYTES }};\n"
+                    f"}}\n"
+                )
+                type_dts = bpmn_dts
+            else:
+                mermaid_src = "\n".join([
+                    (assets / "shell" / "mermaid-flow.js").read_text(encoding="utf8"),
+                    mermaid_path.read_text(encoding="utf8"),
+                ])
+                io_fn = (
+                    f"export function createMermaidIO() {{\n"
+                    f"{mermaid_src}\n"
+                    f"return {{ fromMermaid, toMermaid, mmdParseFlow, mmdSafeId }};\n"
+                    f"}}\n"
+                )
+                type_dts = mermaid_dts
+
             shell_helpers = [
                 (assets / "shell" / name).read_text(encoding="utf8")
                 for name in meta.get("shellHelpers", ())
@@ -227,10 +265,7 @@ def main() -> None:
                 f"export const TEMPLATE = {json.dumps(page)};\n"
                 f"export const DATA_NOTE = {json.dumps(meta['dataNote'])};\n"
                 f"export const DEFAULT_TITLE = {json.dumps(meta['title'])};\n"
-                f"export function createMermaidIO() {{\n"
-                f"{mermaid_src}\n"
-                f"return {{ fromMermaid, toMermaid, mmdParseFlow, mmdSafeId }};\n"
-                f"}}\n"
+                f"{io_fn}"
                 f"export function createEngine(TOKENS) {{\n"
                 f"{full_engine_src}\n"
                 f"return {{ layoutDiagram, routeDiagram: typeof routeDiagram === 'function' ? routeDiagram : null }};\n"

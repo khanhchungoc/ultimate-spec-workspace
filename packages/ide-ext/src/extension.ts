@@ -1635,7 +1635,7 @@ function bindSpecBrowserWebview(
               ext === '.html' ||
               ext === '.htm' ||
               ext === '.svg' ||
-              ext === '.txt';
+              ext === '.txt' || ext === '.bpmn';
             if (isTextSpec) {
               const [textRes, reviewedRes] = await Promise.all([
                 fs.promises.readFile(target.resolved, 'utf8').catch(() => undefined),
@@ -1966,7 +1966,7 @@ function bindSpecBrowserWebview(
           }
           const sourceUri = vscode.Uri.file(target.resolved);
           // Types our editor claims: force the text editor, else `vscode.open` returns to the spec browser.
-          if (/\.(md|mmd|mermaid|html)$/i.test(target.resolved)) {
+          if (/\.(md|mmd|mermaid|html|bpmn)$/i.test(target.resolved)) {
             await vscode.commands.executeCommand('vscode.openWith', sourceUri, 'default');
           } else {
             await vscode.commands.executeCommand('vscode.open', sourceUri);
