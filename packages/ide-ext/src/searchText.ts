@@ -48,7 +48,7 @@ function makeSnippet(line: string, matchIndex: number, queryLen: number): string
   return `${prefix}${trimmed.slice(start, end)}${suffix}`;
 }
 
-interface CandidateFile {
+export interface CandidateFile {
   absPath: string;
   relPath: string;
 }
@@ -178,12 +178,13 @@ export function createRequestAborts() {
 
 /**
  * Host-side full-text search across non-code workspace files.
- * `files` may contain absolute paths or paths relative to `rootDir`.
+ * `files` may contain absolute paths, paths relative to `rootDir`, or both paths of a file. Only the
+ * last form is right with several workspace folders: its `relPath` starts with the folder name.
  * Returned `TextHit.path` values are workspace-relative (forward slashes).
  */
 export async function searchWorkspaceText(
   rootDir: string,
-  files: readonly string[],
+  files: readonly (string | CandidateFile)[],
   query: string,
   opts: SearchWorkspaceTextOptions = {}
 ): Promise<TextHit[]> {
@@ -205,9 +206,9 @@ export async function searchWorkspaceText(
   const candidates: CandidateFile[] = [];
   for (const fileEntry of files) {
     if (signal?.aborted) return [];
-    const absPath = path.isAbsolute(fileEntry) ? fileEntry : path.resolve(rootDir, fileEntry);
+    const absPath = typeof fileEntry === 'string' ? path.resolve(rootDir, fileEntry) : fileEntry.absPath;
     const relPath = normalizeSlashes(
-      path.isAbsolute(fileEntry) ? path.relative(rootDir, absPath) : fileEntry
+      typeof fileEntry !== 'string' ? fileEntry.relPath : path.isAbsolute(fileEntry) ? path.relative(rootDir, absPath) : fileEntry
     );
 
     if (withinPath && relPath !== withinPath && !relPath.startsWith(`${withinPath}/`)) continue;

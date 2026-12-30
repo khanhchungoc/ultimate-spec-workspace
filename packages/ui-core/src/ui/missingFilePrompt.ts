@@ -5,6 +5,8 @@ export interface MissingFilePromptOptions {
   canCreate: boolean;
   onCreate: () => Promise<void> | void;
   onGoHome: () => void;
+  /** Why the host refused to open the file. Set: the file is not reported as missing. */
+  error?: unknown;
 }
 
 /**
@@ -17,13 +19,17 @@ export function renderMissingFilePrompt(docEl: HTMLElement, opts: MissingFilePro
   wrap.className = 'sb-missing-file';
   wrap.setAttribute('role', 'status');
 
-  const actionsHtml = opts.canCreate
+  const failed = opts.error !== undefined;
+  const reason = opts.error instanceof Error ? opts.error.message : String(opts.error);
+  const message = failed ? `could not be opened. ${escapeHtml(reason)}` : 'does not exist in this workspace.';
+
+  const actionsHtml = opts.canCreate && !failed
     ? '<button type="button" class="sb-btn sb-btn-primary sb-missing-create-btn">Create new file</button><button type="button" class="sb-btn sb-missing-home-btn">Go home</button>'
     : '<button type="button" class="sb-btn sb-missing-home-btn">Go home</button>';
 
   wrap.innerHTML = `
-    <h2 class="sb-missing-file-title">File not found</h2>
-    <p class="sb-missing-file-message"><code>${escapeHtml(opts.path)}</code> does not exist in this workspace.</p>
+    <h2 class="sb-missing-file-title">${failed ? 'Cannot open this file' : 'File not found'}</h2>
+    <p class="sb-missing-file-message"><code>${escapeHtml(opts.path)}</code> ${message}</p>
     <p class="sb-missing-file-error" role="alert" hidden></p>
     <div class="sb-missing-file-actions">${actionsHtml}</div>
   `;

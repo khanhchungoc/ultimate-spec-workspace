@@ -238,3 +238,25 @@ test('cancelling one search request leaves the others running', () => {
   aborts.abortAll();
   assert.equal(second.aborted, true);
 });
+
+test('keeps the folder name in the path of a hit with several workspace folders', async () => {
+  await withTempWorkspace(async (root) => {
+    fs.mkdirSync(path.join(root, 'one'));
+    fs.mkdirSync(path.join(root, 'two'));
+    fs.writeFileSync(path.join(root, 'one', 'a.md'), 'needle', 'utf8');
+    fs.writeFileSync(path.join(root, 'two', 'b.md'), 'needle', 'utf8');
+    const files = [
+      { absPath: path.join(root, 'one', 'a.md'), relPath: 'One/a.md' },
+      { absPath: path.join(root, 'two', 'b.md'), relPath: 'Two/b.md' },
+    ];
+    const tabRoot = path.join(root, 'one');
+    assert.deepEqual(
+      (await searchWorkspaceText(tabRoot, files, 'needle')).map((h) => h.path),
+      ['One/a.md', 'Two/b.md']
+    );
+    assert.deepEqual(
+      (await searchWorkspaceText(tabRoot, files, 'needle', { withinPath: 'Two' })).map((h) => h.path),
+      ['Two/b.md']
+    );
+  });
+});

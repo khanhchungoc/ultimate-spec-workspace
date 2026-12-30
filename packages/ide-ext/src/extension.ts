@@ -93,7 +93,7 @@ import {
 } from './workspaceBookmarks';
 import { clearPersistedWorkspaceIndex, type WorkspaceRootDescriptor } from './workspaceTreeIndex';
 import { createWorkspaceTree } from './workspaceTree';
-import { createRequestAborts, searchWorkspaceText } from './searchText';
+import { createRequestAborts, searchWorkspaceText, type CandidateFile } from './searchText';
 import { collectReferenceCandidates, findWorkspaceReferences } from './findReferences';
 import { readMarkdownFiles } from './readMarkdownFiles';
 import { createSavedSpecs, type SavedSpecs } from './savedSpecs';
@@ -2446,10 +2446,10 @@ function bindSpecBrowserWebview(
             const query = String(msg.query ?? '');
             const limit = Number(msg.limit) || 50;
             const tree = await ensureFullWorkspaceTree(fallbackRootDir);
-            const files: string[] = [];
+            const files: CandidateFile[] = [];
             for (const rel of flattenTreeFiles(tree)) {
               const target = resolvePanelPath(rel);
-              if (target) files.push(target.resolved);
+              if (target) files.push({ absPath: target.resolved, relPath: rel });
             }
             const hits = await searchWorkspaceText(fallbackRootDir, files, query, {
               limit,
