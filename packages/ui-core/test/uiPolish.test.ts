@@ -393,6 +393,11 @@ test('navbar hides undo/redo buttons and moves History + Settings submenu under 
   assert.ok(toolbar.match(/id="sb-settings-btn"[^>]*>([\s\S]*?)<\/button>/)?.[1] === iconSvg('more', 16));
   assert.match(appTs, /id="sb-settings-pop"[\s\S]*id="sb-access-history-btn"[\s\S]*id="sb-settings-submenu-btn"[\s\S]*settingsMenuHtml\(/);
   assert.match(settingsMenuHtml(false, false, false), /id="sb-settings-submenu"/);
+  const plainMenu = settingsMenuHtml(false, false, false);
+  assert.doesNotMatch(plainMenu, /data-remote-tracker-opt|sb-remote-signout-btn/);
+  const remoteMenu = settingsMenuHtml(true, true, true, true);
+  assert.match(remoteMenu, /Backlog tracker[\s\S]*data-remote-tracker-opt="ado"[\s\S]*data-remote-tracker-opt="jira"[\s\S]*data-remote-tracker-opt="disabled"/);
+  assert.match(remoteMenu, /id="sb-remote-account-row" hidden[\s\S]*id="sb-remote-signout-btn"[^>]*>Sign out<\/button>/);
   assert.match(css, /\.sb-settings-submenu/);
 });
 

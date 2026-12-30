@@ -18,7 +18,12 @@ function section(heading: string, rows: string): string {
   return `<div class="sb-settings-section"><div class="sb-settings-heading">${heading}</div>${rows}</div>`;
 }
 
-export function settingsMenuHtml(hostShowsFilePath: boolean, canClearLocalData: boolean, hasSpecFolders: boolean): string {
+export function settingsMenuHtml(
+  hostShowsFilePath: boolean,
+  canClearLocalData: boolean,
+  hasSpecFolders: boolean,
+  hasRemoteComments = false
+): string {
   const look = [
     row('Font Size', 'data-fs', [['small', 'S'], ['medium', 'M'], ['large', 'L']]),
     row('Font', 'data-font-opt', [
@@ -60,11 +65,24 @@ export function settingsMenuHtml(hostShowsFilePath: boolean, canClearLocalData: 
     <div class="sb-seg"><button class="sb-seg-btn sb-settings-action" id="sb-spec-folders-btn" type="button">Configure…</button></div>
   </div>`)
     : '';
+  const backlogTracker = hasRemoteComments
+    ? section('Backlog tracker', [
+        row('Tracker', 'data-remote-tracker-opt', [
+          ['ado', 'Azure DevOps'],
+          ['jira', 'Jira'],
+          ['disabled', 'Off'],
+        ]),
+        `<div id="sb-remote-account-row" hidden><div class="sb-settings-row">
+    <span class="sb-settings-label">Account</span>
+    <div class="sb-seg"><button class="sb-seg-btn sb-settings-action" id="sb-remote-signout-btn" type="button">Sign out</button></div>
+  </div></div>`,
+      ].join(''))
+    : '';
   const clear = canClearLocalData
     ? `<div class="sb-menu-sep" role="separator"></div>
     <button class="sb-btn sb-settings-clear" id="sb-clear-local-data-btn" type="button" title="Remove locally saved settings, history, and cached copies">Clear All Local Data</button>`
     : '';
   return `<div class="sb-menu sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
-    ${section('Look', look)}${specs}${vsCode}${section('Beta', beta)}${clear}
+    ${section('Look', look)}${specs}${backlogTracker}${vsCode}${section('Beta', beta)}${clear}
   </div>`;
 }

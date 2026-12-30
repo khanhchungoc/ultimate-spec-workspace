@@ -9,6 +9,7 @@ import {
   type RemoteReferenceCandidate,
   type RemoteReferenceResolution,
   type RemoteTicketRef,
+  type RemoteTrackerChoice,
   type RemoteTrackerPlatform,
   type SpecReferenceInput,
 } from '../../../shared/src/remoteComments.ts';
@@ -70,6 +71,8 @@ export interface RemoteCommentsViewContext {
 export interface RemoteCommentsSectionController {
   setHost(id: RemoteCommentsHostId, host: HTMLElement | null, renderNow?: boolean): void;
   setContext(context: RemoteCommentsViewContext | null): void;
+  syncConfig(): void;
+  signOut(platform: RemoteTrackerPlatform): Promise<RemoteCliActionResult>;
   onWindowFocus(): void;
   clear(): void;
 }
@@ -85,6 +88,7 @@ interface RemoteSectionState {
   context: RemoteCommentsViewContext | null;
   loadGen: number;
   lastContextSig: string;
+  lastPlatform: RemoteTrackerChoice | undefined;
   cliStatus: RemoteCliStatus | null;
   activeTicket: RemoteTicketRef | null;
   manualTicket: RemoteTicketRef | null;
@@ -133,6 +137,7 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     context: null,
     loadGen: 0,
     lastContextSig: '',
+    lastPlatform: undefined,
     cliStatus: null,
     activeTicket: null,
     manualTicket: null,
@@ -326,7 +331,37 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     await fetchForTicket(resolution.ref, forceRefresh, gen);
   };
 
+  const runLogout = async (platform: RemoteTrackerPlatform): Promise<RemoteCliActionResult> => {
+    s.loadGen += 1;
+    if (deps.getConfig().platform === platform) {
+      s.busyAction = 'logout';
+      s.actionFeedback = null;
+      if (s.context) render();
+    }
+    let res: RemoteCliActionResult;
+    try {
+      res = await deps.runAction(platform, 'logout');
+    } catch (err) {
+      res = { ok: false, message: err instanceof Error ? err.message : 'Could not sign out.' };
+    }
+    if (deps.getConfig().platform === platform) {
+      s.busyAction = null;
+      s.awaitingAuth = false;
+      s.comments = null;
+      s.loadedTicketKey = '';
+      s.fetchError = null;
+      s.cliStatus = { platform, installed: true, extensionInstalled: platform === 'ado' ? true : undefined, authenticated: false };
+      s.actionFeedback = !res.ok && res.message ? { blocked: res.blocked, message: res.message, installDocUrl: res.installDocUrl } : null;
+      render();
+    }
+    return res;
+  };
+
   const handleRunAction = async (platform: RemoteTrackerPlatform, action: RemoteCliAction) => {
+    if (action === 'logout') {
+      await runLogout(platform);
+      return;
+    }
     s.busyAction = action;
     s.actionFeedback = null;
     if (action === 'login') s.awaitingAuth = true;
@@ -335,16 +370,6 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
       const res = await deps.runAction(platform, action);
       if (deps.getConfig().platform !== platform) return;
       s.busyAction = null;
-      if (action === 'logout') {
-        s.awaitingAuth = false;
-        s.comments = null;
-        s.loadedTicketKey = '';
-        s.fetchError = null;
-        s.cliStatus = { platform, installed: true, extensionInstalled: platform === 'ado' ? true : undefined, authenticated: false };
-        if (!res.ok && res.message) s.actionFeedback = { blocked: res.blocked, message: res.message, installDocUrl: res.installDocUrl };
-        render();
-        return;
-      }
       if (res.blocked || !res.ok) {
         if (action === 'login') s.awaitingAuth = false;
         s.actionFeedback = { blocked: res.blocked, message: res.message || 'Action could not be completed.', installDocUrl: res.installDocUrl };
@@ -374,6 +399,7 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
   const updateConfigAndRender = (patch: Partial<RemoteCommentsConfig>) => {
     const nextConfig: RemoteCommentsConfig = { ...deps.getConfig(), ...patch };
     deps.saveConfig(nextConfig);
+    s.lastPlatform = nextConfig.platform;
     if (s.context) s.lastContextSig = buildRemoteContextSignature(s.context, nextConfig);
     render();
   };
@@ -669,6 +695,61 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     }
   };
 
+  const clearContext = (dropHosts: boolean) => {
+    s.closeOverflowMenu?.();
+    s.loadGen += 1;
+    s.context = null;
+    s.lastContextSig = '';
+    s.lastPlatform = undefined;
+    resetSpecState(false);
+    for (const entry of s.hosts.values()) {
+      entry.rootEl?.remove();
+      entry.rootEl = null;
+    }
+    if (dropHosts) s.hosts.clear();
+    deps.onCountChange?.(0);
+  };
+
+  const applyContext = (context: RemoteCommentsViewContext) => {
+    const config = deps.getConfig();
+    const nextSig = buildRemoteContextSignature(context, config);
+    if (nextSig === s.lastContextSig) {
+      for (const [hostId, entry] of s.hosts) {
+        if (!entry.rootEl) renderHost(hostId, entry, config);
+        else if (entry.rootEl.parentElement !== entry.host) entry.host.prepend(entry.rootEl);
+      }
+      return;
+    }
+    const prevPath = s.context?.specPath;
+    const platformChanged = config.platform !== s.lastPlatform || (s.cliStatus !== null && config.platform !== s.cliStatus.platform);
+    s.context = context;
+    s.lastContextSig = nextSig;
+    s.lastPlatform = config.platform;
+    if (prevPath !== context.specPath || platformChanged) {
+      s.loadGen += 1;
+      resetSpecState(!platformChanged && isRemoteCliReady(s.cliStatus));
+    }
+    if (config.platform === 'ado' || config.platform === 'jira') {
+      const resolution = resolveForCurrent(config);
+      if (resolution.kind === 'resolved') {
+        if (remoteTicketCacheKey(resolution.ref) !== s.loadedTicketKey) {
+          s.activeTicket = resolution.ref;
+          s.comments = null;
+          s.fetchError = null;
+          s.expandedThreads.clear();
+        }
+      } else {
+        s.activeTicket = null;
+        s.comments = null;
+        s.loadedTicketKey = '';
+        s.fetchError = null;
+        s.expandedThreads.clear();
+      }
+    }
+    render();
+    if (config.platform === 'ado' || config.platform === 'jira') void ensureLoaded(false);
+  };
+
   return {
     setHost(id, host, renderNow = true) {
       const prev = s.hosts.get(id);
@@ -695,55 +776,16 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
     },
     setContext(context) {
       if (!context) {
-        s.closeOverflowMenu?.();
-        s.loadGen += 1;
-        s.context = null;
-        s.lastContextSig = '';
-        resetSpecState(false);
-        for (const entry of s.hosts.values()) {
-          entry.rootEl?.remove();
-          entry.rootEl = null;
-        }
-        deps.onCountChange?.(0);
+        clearContext(false);
         return;
       }
-      const config = deps.getConfig();
-      const nextSig = buildRemoteContextSignature(context, config);
-      if (nextSig === s.lastContextSig) {
-        for (const [hostId, entry] of s.hosts) {
-          if (!entry.rootEl) renderHost(hostId, entry, config);
-          else if (entry.rootEl.parentElement !== entry.host) entry.host.prepend(entry.rootEl);
-        }
-        return;
-      }
-      const prevPath = s.context?.specPath;
-      const platformChanged = s.cliStatus !== null && config.platform !== s.cliStatus.platform;
-      s.context = context;
-      s.lastContextSig = nextSig;
-      if (prevPath !== context.specPath || platformChanged) {
-        s.loadGen += 1;
-        resetSpecState(!platformChanged && isRemoteCliReady(s.cliStatus));
-      }
-      if (config.platform === 'ado' || config.platform === 'jira') {
-        const resolution = resolveForCurrent(config);
-        if (resolution.kind === 'resolved') {
-          if (remoteTicketCacheKey(resolution.ref) !== s.loadedTicketKey) {
-            s.activeTicket = resolution.ref;
-            s.comments = null;
-            s.fetchError = null;
-            s.expandedThreads.clear();
-          }
-        } else {
-          s.activeTicket = null;
-          s.comments = null;
-          s.loadedTicketKey = '';
-          s.fetchError = null;
-          s.expandedThreads.clear();
-        }
-      }
-      render();
-      if (config.platform === 'ado' || config.platform === 'jira') void ensureLoaded(false);
+      applyContext(context);
     },
+    syncConfig() {
+      if (!s.context) return;
+      applyContext(s.context);
+    },
+    signOut: runLogout,
     onWindowFocus() {
       const config = deps.getConfig();
       if (!s.awaitingAuth || !s.context) return;
@@ -752,17 +794,7 @@ export function createRemoteCommentsSection(deps: RemoteCommentsSectionDeps): Re
       void ensureLoaded(true);
     },
     clear() {
-      s.closeOverflowMenu?.();
-      s.loadGen += 1;
-      s.context = null;
-      s.lastContextSig = '';
-      resetSpecState(false);
-      for (const entry of s.hosts.values()) {
-        entry.rootEl?.remove();
-        entry.rootEl = null;
-      }
-      s.hosts.clear();
-      deps.onCountChange?.(0);
+      clearContext(true);
     },
   };
 }

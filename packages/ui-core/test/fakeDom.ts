@@ -60,6 +60,7 @@ export class FakeEl {
     if (wanted !== sel && this.disabled) return false;
     if (wanted.startsWith('.')) return wanted.slice(1).split('.').every((c) => this.classes.has(c));
     if (wanted.startsWith('#')) return this.attrs.get('id') === wanted.slice(1) || (this as { id?: string }).id === wanted.slice(1);
+    if (wanted.startsWith('[') && wanted.endsWith(']')) return this.attrs.has(wanted.slice(1, -1));
     return this.tagName === wanted;
   }
   querySelectorAll(sel: string): FakeEl[] {

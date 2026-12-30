@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { RemoteCliStatus, RemoteCommentsConfig, RemoteCommentsFetchResult, RemoteTicketRef } from '../../shared/src/remoteComments.ts';
+import { readFileSync } from 'node:fs';
+import type {
+  RemoteCliAction,
+  RemoteCliActionResult,
+  RemoteCliStatus,
+  RemoteCommentsConfig,
+  RemoteCommentsFetchResult,
+  RemoteTicketRef,
+  RemoteTrackerPlatform,
+  RemoteTrackerRule,
+} from '../../shared/src/remoteComments.ts';
 import type { RemoteCommentPostPayload, RemoteImageFetchResult } from '../../shared/src/remoteCommentsReply.ts';
 import type { StorageAdapter } from '../src/adapter.ts';
 import type { SpecCommentItem } from '../src/markdown/comments.ts';
@@ -33,11 +43,17 @@ const remoteComment = (id: string, bodyText: string, parentId?: string) => ({
 
 interface Options {
   status?: Partial<RemoteCliStatus>;
+  checkStatus?: (platform: RemoteTrackerPlatform) => Promise<RemoteCliStatus>;
   fetch?: (ticket: RemoteTicketRef) => Promise<RemoteCommentsFetchResult>;
   post?: (payload: RemoteCommentPostPayload) => Promise<{ ok: boolean; errorMessage?: string }>;
-  platform?: 'ado' | 'disabled';
+  runAction?: (platform: RemoteTrackerPlatform, action: RemoteCliAction) => Promise<RemoteCliActionResult>;
+  platform?: 'ado' | 'jira' | 'disabled';
+  rule?: RemoteTrackerRule;
+  preferredUrlField?: string;
   collapsed?: boolean;
   eligible?: () => boolean;
+  activePath?: string;
+  currentText?: string;
 }
 
 function harness(options: Options = {}) {
@@ -52,31 +68,48 @@ function harness(options: Options = {}) {
     innerHeight: 800,
   };
   const session = createAppSession();
-  session.activePath = SPEC;
-  session.currentText = WITH_TICKET;
+  session.activePath = options.activePath ?? SPEC;
+  session.currentText = options.currentText ?? WITH_TICKET;
   session.settings = {
     ...session.settings,
     remoteComments: {
       ...(options.platform ? { platform: options.platform } : {}),
+      ...(options.rule ? { rule: options.rule } : {}),
+      ...(options.preferredUrlField ? { preferredUrlField: options.preferredUrlField } : {}),
       ...(options.collapsed !== undefined ? { collapsed: options.collapsed } : {}),
     },
   };
   let statusCalls = 0;
+  let configChanges = 0;
+  const checkedPlatforms: RemoteTrackerPlatform[] = [];
   const fetches: Array<{ forceRefresh?: boolean } | undefined> = [];
   const posted: RemoteCommentPostPayload[] = [];
   const saved: RemoteCommentsConfig[] = [];
+  const actions: Array<{ platform: RemoteTrackerPlatform; action: RemoteCliAction }> = [];
+  const statuses: string[] = [];
   const adapter = {
     capabilities: { remoteComments: true },
     remoteComments: {
-      checkStatus: async () => {
+      checkStatus: async (platform: RemoteTrackerPlatform) => {
         statusCalls += 1;
-        return { platform: 'ado', installed: true, extensionInstalled: true, authenticated: true, ...options.status };
+        checkedPlatforms.push(platform);
+        if (options.checkStatus) return options.checkStatus(platform);
+        return {
+          platform,
+          installed: true,
+          ...(platform === 'ado' ? { extensionInstalled: true } : {}),
+          authenticated: true,
+          ...options.status,
+        };
       },
       fetchComments: (ticket: RemoteTicketRef, opts?: { forceRefresh?: boolean }) => {
         fetches.push(opts);
         return options.fetch?.(ticket) ?? Promise.resolve({ ok: true, ticket, fetchedAt: '', comments: [] });
       },
-      runAction: async () => ({ ok: true, openedTerminal: true }),
+      runAction: async (platform: RemoteTrackerPlatform, action: RemoteCliAction) => {
+        actions.push({ platform, action });
+        return options.runAction?.(platform, action) ?? { ok: true, openedTerminal: true };
+      },
       postComment: async (payload: RemoteCommentPostPayload) => {
         posted.push(payload);
         return options.post ? options.post(payload) : { ok: true };
@@ -97,9 +130,29 @@ function harness(options: Options = {}) {
     readSiblingText: () => null,
     ...(options.eligible ? { isDocBottomEligible: options.eligible } : {}),
     saveSettings: () => saved.push(session.settings.remoteComments!),
-    showStatus: () => {},
+    showStatus: (msg) => statuses.push(msg),
+    onConfigChange: () => { configChanges += 1; },
   });
   feature.mountHosts(pane as unknown as HTMLElement);
+
+  const menu = doc.createElement('div');
+  const trackerBtns = new Map<string, FakeEl>();
+  for (const [opt, label] of [['ado', 'Azure DevOps'], ['jira', 'Jira'], ['disabled', 'Off']] as const) {
+    const btn = doc.createElement('button');
+    btn.setAttribute('data-remote-tracker-opt', opt);
+    btn.textContent = label;
+    trackerBtns.set(opt, btn);
+    menu.appendChild(btn);
+  }
+  const accountRow = doc.createElement('div');
+  accountRow.setAttribute('id', 'sb-remote-account-row');
+  accountRow.hidden = true;
+  const signOutBtn = doc.createElement('button');
+  signOutBtn.setAttribute('id', 'sb-remote-signout-btn');
+  signOutBtn.textContent = 'Sign out';
+  accountRow.appendChild(signOutBtn);
+  menu.appendChild(accountRow);
+
   const sync = (comments: SpecCommentItem[] = []) => feature.syncWithLocal(() => {}, null, comments);
   const headerIn = (root: FakeEl, label: string) =>
     root.querySelectorAll('.sb-cs-header').find((h) => h.querySelector('.sb-cs-label')!.textContent === label)!;
@@ -113,6 +166,10 @@ function harness(options: Options = {}) {
     feature,
     pane,
     doc,
+    menu,
+    trackerBtn: (opt: 'ado' | 'jira' | 'disabled') => trackerBtns.get(opt)!,
+    accountRow,
+    signOutBtn,
     sync,
     header: (label: string) => headerIn(pane, label),
     expanded: (label: string) => expandedIn(pane, label),
@@ -125,6 +182,10 @@ function harness(options: Options = {}) {
       pane.querySelectorAll('button').concat(doc.body.querySelectorAll('button'))
         .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!,
     statusCalls: () => statusCalls,
+    checkedPlatforms,
+    configChanges: () => configChanges,
+    actions,
+    statuses,
     fetches,
     posted,
     saved,
@@ -450,3 +511,155 @@ test('hydrateRemoteInlineImages dedupes simultaneous image fetches with shared i
   assert.equal((host1.querySelector('.sb-remote-inline-img') as (FakeEl & { src?: string }) | null)?.src, 'data:image/png;base64,aGk=');
   assert.equal((host2.querySelector('.sb-remote-inline-img') as (FakeEl & { src?: string }) | null)?.src, 'data:image/png;base64,aGk=');
 });
+
+test('syncSettings picks up platform changes from another tab and cancels stale loads', async () => {
+  const BOTH = '---\nado: https://dev.azure.com/acme/Rooms/_workitems/edit/7\njira: https://acme.atlassian.net/browse/PROJ-9\n---\n# A\n';
+  let resolveAdoFetch!: (res: RemoteCommentsFetchResult) => void;
+  const h = harness({
+    platform: 'ado',
+    currentText: BOTH,
+    fetch: (ticket) => {
+      if (ticket.platform === 'ado') {
+        return new Promise((resolve) => { resolveAdoFetch = resolve; });
+      }
+      return Promise.resolve({ ok: true, ticket, fetchedAt: '', comments: [remoteComment('j1', 'From Jira')] });
+    },
+  });
+  h.sync();
+  await flush();
+  assert.deepEqual(h.checkedPlatforms, ['ado']);
+
+  h.session.settings = { ...h.session.settings, remoteComments: { platform: 'jira' } };
+  h.feature.syncSettings();
+  await flush();
+  assert.deepEqual(h.checkedPlatforms, ['ado', 'jira']);
+  assert.match(h.pane.querySelector('.sb-remote-comment-body')!.innerHTML, /From Jira/);
+
+  resolveAdoFetch({
+    ok: true,
+    ticket: { platform: 'ado', id: '7', url: 'https://dev.azure.com/acme/Rooms/_workitems/edit/7' },
+    fetchedAt: '',
+    comments: [remoteComment('a1', 'Stale ADO')],
+  });
+  await flush();
+  assert.match(h.pane.querySelector('.sb-remote-comment-body')!.innerHTML, /From Jira/);
+  assert.doesNotMatch(h.pane.querySelector('.sb-remote-comment-body')!.innerHTML, /Stale ADO/);
+
+  h.session.settings = { ...h.session.settings, remoteComments: { platform: 'disabled' } };
+  h.feature.syncSettings();
+  assert.match(h.pane.textContent, /Remote backlog comments disabled/);
+
+  h.session.settings = { ...h.session.settings, remoteComments: { collapsed: false } };
+  h.feature.syncSettings();
+  assert.match(h.pane.textContent, /Show comments from your backlog platform/);
+});
+
+test('bindSettingsMenu switches tracker, clears rule and preferredUrlField, toggles account row, and fires onConfigChange', async () => {
+  const BOTH = '---\nado: https://dev.azure.com/acme/Rooms/_workitems/edit/7\njira: https://acme.atlassian.net/browse/PROJ-9\n---\n# A\n';
+  const h = harness({
+    platform: 'ado',
+    rule: { platform: 'ado', baseUrl: 'https://dev.azure.com/acme', matchKind: 'frontmatter', fieldKey: 'ado' },
+    preferredUrlField: 'ado',
+    collapsed: true,
+    currentText: BOTH,
+    fetch: async (ticket) => ({ ok: true, ticket, fetchedAt: '', comments: [remoteComment('1', `Note from ${ticket.platform}`)] }),
+  });
+  h.feature.bindSettingsMenu(h.menu as unknown as HTMLElement);
+  h.sync();
+  await flush();
+
+  assert.equal(h.trackerBtn('ado').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.trackerBtn('jira').getAttribute('aria-pressed'), 'false');
+  assert.equal(h.trackerBtn('disabled').getAttribute('aria-pressed'), 'false');
+  assert.equal(h.accountRow.hidden, false);
+
+  h.trackerBtn('ado').click();
+  assert.equal(h.saved.length, 0);
+  assert.equal(h.configChanges(), 0);
+
+  h.trackerBtn('jira').click();
+  await flush();
+  assert.equal(h.saved.length, 1);
+  assert.deepEqual(h.saved[0], { platform: 'jira', rule: undefined, preferredUrlField: undefined, collapsed: false });
+  assert.equal(h.configChanges(), 1);
+  assert.equal(h.trackerBtn('ado').getAttribute('aria-pressed'), 'false');
+  assert.equal(h.trackerBtn('jira').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.accountRow.hidden, false);
+  assert.match(h.pane.querySelector('.sb-remote-comment-body')!.innerHTML, /Note from jira/);
+
+  h.trackerBtn('disabled').click();
+  assert.equal(h.saved.at(-1)?.platform, 'disabled');
+  assert.equal(h.configChanges(), 2);
+  assert.equal(h.trackerBtn('disabled').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.accountRow.hidden, true);
+  assert.match(h.pane.textContent, /Remote backlog comments disabled/);
+
+  h.session.settings = { ...h.session.settings, remoteComments: {} };
+  h.feature.syncSettings();
+  assert.equal(h.trackerBtn('ado').getAttribute('aria-pressed'), 'false');
+  assert.equal(h.trackerBtn('jira').getAttribute('aria-pressed'), 'false');
+  assert.equal(h.trackerBtn('disabled').getAttribute('aria-pressed'), 'false');
+  assert.equal(h.accountRow.hidden, true);
+  assert.match(h.pane.textContent, /Show comments from your backlog platform/);
+});
+
+test('settings Sign out works with no spec open, guards double-click, and updates an open spec to Sign in card', async () => {
+  let resolveLogout!: (res: RemoteCliActionResult) => void;
+  const noSpec = harness({
+    activePath: '',
+    platform: 'ado',
+    runAction: () => new Promise((resolve) => { resolveLogout = resolve; }),
+  });
+  noSpec.feature.bindSettingsMenu(noSpec.menu as unknown as HTMLElement);
+  noSpec.signOutBtn.click();
+  assert.equal(noSpec.signOutBtn.disabled, true);
+  assert.equal(noSpec.signOutBtn.textContent, 'Signing out...');
+  noSpec.signOutBtn.click();
+  assert.deepEqual(noSpec.actions, [{ platform: 'ado', action: 'logout' }]);
+  resolveLogout({ ok: true, message: 'Signed out from Azure DevOps' });
+  await flush();
+  assert.equal(noSpec.signOutBtn.disabled, false);
+  assert.equal(noSpec.signOutBtn.textContent, 'Sign out');
+  assert.deepEqual(noSpec.statuses, ['Signed out from Azure DevOps']);
+
+  const openSpec = harness({
+    platform: 'ado',
+    fetch: async (ticket) => ({ ok: true, ticket, fetchedAt: '', comments: [remoteComment('1', 'Hello')] }),
+    runAction: async () => ({ ok: true }),
+  });
+  openSpec.feature.bindSettingsMenu(openSpec.menu as unknown as HTMLElement);
+  openSpec.sync();
+  await flush();
+  assert.match(openSpec.pane.querySelector('.sb-remote-comment-body')!.innerHTML, /Hello/);
+  openSpec.signOutBtn.click();
+  await flush();
+  assert.deepEqual(openSpec.statuses, ['Signed out from Azure DevOps']);
+  assert.match(openSpec.pane.textContent, /Sign in to Azure DevOps/);
+  assert.equal(openSpec.pane.querySelector('.sb-remote-comment-body'), null);
+
+  const errored = harness({
+    platform: 'jira',
+    currentText: '---\njira: https://acme.atlassian.net/browse/PROJ-9\n---\n# A\n',
+    runAction: async () => { throw new Error('CLI failed'); },
+  });
+  errored.feature.bindSettingsMenu(errored.menu as unknown as HTMLElement);
+  errored.sync();
+  await flush();
+  errored.signOutBtn.click();
+  await flush();
+  assert.equal(errored.signOutBtn.disabled, false);
+  assert.equal(errored.signOutBtn.textContent, 'Sign out');
+  assert.deepEqual(errored.statuses, ['CLI failed']);
+  assert.match(errored.pane.textContent, /Sign in to Jira/);
+  assert.match(errored.pane.textContent, /CLI failed/);
+});
+
+test('app.ts preserves remoteComments in applySettings and onSettingsChanged and clears it on reset', () => {
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  assert.match(appTs, /settingsMenuHtml\([\s\S]*?Boolean\(adapter\.capabilities\.remoteComments && adapter\.remoteComments\)/);
+  assert.match(appTs, /remoteComments\.bindSettingsMenu\(settingsPopEl\);/);
+  assert.match(appTs, /function applySettings[\s\S]*?remoteComments:\s*'remoteComments' in s \? s\.remoteComments : session\.settings\.remoteComments[\s\S]*?remoteComments\.syncSettings\(\);/);
+  assert.match(appTs, /adapter\.onSettingsChanged\?\.\(\(next\) => \{[\s\S]*?remoteComments:\s*'remoteComments' in next \? next\.remoteComments : session\.settings\.remoteComments[\s\S]*?remoteComments\.syncSettings\(\);/);
+  assert.match(appTs, /#sb-clear-local-data-btn[\s\S]*?applySettings\(\{[\s\S]*?remoteComments:\s*undefined/);
+});
+

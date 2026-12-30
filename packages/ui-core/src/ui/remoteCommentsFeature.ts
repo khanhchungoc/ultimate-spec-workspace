@@ -1,5 +1,5 @@
 /** Feature bridge connecting the Remote Comments UI section into the Comments side panel in Spec mode. */
-import type { RemoteCommentsConfig } from '../../../shared/src/remoteComments.ts';
+import type { RemoteCommentsConfig, RemoteTrackerChoice } from '../../../shared/src/remoteComments.ts';
 import type { StorageAdapter } from '../adapter.ts';
 import type { SpecModel } from '../specView.ts';
 import { specFilePath } from '../specView.ts';
@@ -20,6 +20,7 @@ export interface RemoteCommentsFeatureDeps {
   isDocBottomEligible?: () => boolean;
   saveSettings: () => void;
   showStatus: (message: string) => void;
+  onConfigChange?: () => void;
 }
 
 export interface RemoteCommentsFeature {
@@ -37,6 +38,10 @@ export interface RemoteCommentsFeature {
     fallbackHost: HTMLElement | null,
     comments: readonly SpecCommentItem[]
   ): void;
+  /** Binds the Backlog tracker controls in the Settings submenu. */
+  bindSettingsMenu(menuEl: HTMLElement): void;
+  /** Syncs remote comments state and Settings submenu controls with session.settings.remoteComments. */
+  syncSettings(): void;
   /** Opens the file's comments, before one of them is shown to the user. */
   revealLocal(): void;
   /** Cleans up listeners when the app unmounts. */
@@ -84,6 +89,8 @@ export function createRemoteCommentsFeature(
   let localHeaderEl: HTMLElement | null = null;
   let localHostEl: HTMLElement | null = null;
   let section: RemoteCommentsSectionController | null = null;
+  let settingsMenuEl: HTMLElement | null = null;
+  let signOutBusy = false;
   let syncSeq = 0;
   let lastSyncedPath = '';
   let localCount = 0;
@@ -93,6 +100,18 @@ export function createRemoteCommentsFeature(
   let localChoice: { path: string; collapsed: boolean } | null = null;
 
   const localCollapsed = () => (localChoice?.path === session.activePath ? localChoice.collapsed : localTotal === 0);
+
+  function syncSettingsMenu(): void {
+    if (!settingsMenuEl) return;
+    const platform = session.settings.remoteComments?.platform;
+    settingsMenuEl.querySelectorAll('[data-remote-tracker-opt]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-remote-tracker-opt') === platform));
+    });
+    const accountRowEl = settingsMenuEl.querySelector('#sb-remote-account-row') as HTMLElement | null;
+    if (accountRowEl) {
+      accountRowEl.hidden = platform !== 'ado' && platform !== 'jira';
+    }
+  }
 
   function renderLocalHeader(): void {
     if (!localHeaderEl || !localHostEl) return;
@@ -166,8 +185,17 @@ export function createRemoteCommentsFeature(
     section = createRemoteCommentsSection({
       getConfig: () => session.settings.remoteComments ?? {},
       saveConfig: (next: RemoteCommentsConfig) => {
+        const prev = session.settings.remoteComments;
         session.settings = { ...session.settings, remoteComments: next };
         deps.saveSettings();
+        syncSettingsMenu();
+        if (
+          prev?.platform !== next.platform ||
+          prev?.rule !== next.rule ||
+          prev?.preferredUrlField !== next.preferredUrlField
+        ) {
+          deps.onConfigChange?.();
+        }
       },
       checkStatus: (platform) => remote.checkStatus(platform),
       fetchComments: (ticket, opts) => remote.fetchComments(ticket, opts),
@@ -338,12 +366,65 @@ export function createRemoteCommentsFeature(
     });
   }
 
+  function bindSettingsMenu(menuEl: HTMLElement): void {
+    settingsMenuEl = menuEl;
+    menuEl.querySelectorAll('[data-remote-tracker-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextPlatform = btn.getAttribute('data-remote-tracker-opt') as RemoteTrackerChoice | null;
+        if (nextPlatform !== 'ado' && nextPlatform !== 'jira' && nextPlatform !== 'disabled') return;
+        const config = session.settings.remoteComments ?? {};
+        if (nextPlatform === config.platform) return;
+        const nextConfig: RemoteCommentsConfig = nextPlatform === 'disabled'
+          ? { ...config, platform: 'disabled' }
+          : { ...config, platform: nextPlatform, rule: undefined, preferredUrlField: undefined, collapsed: false };
+        session.settings = { ...session.settings, remoteComments: nextConfig };
+        deps.saveSettings();
+        section?.syncConfig();
+        syncSettingsMenu();
+        deps.onConfigChange?.();
+      });
+    });
+    const signOutBtn = menuEl.querySelector('#sb-remote-signout-btn') as HTMLButtonElement | null;
+    signOutBtn?.addEventListener('click', () => {
+      if (signOutBusy || !section) return;
+      const platform = session.settings.remoteComments?.platform;
+      if (platform !== 'ado' && platform !== 'jira') return;
+      signOutBusy = true;
+      const prevLabel = signOutBtn.textContent ?? 'Sign out';
+      signOutBtn.disabled = true;
+      signOutBtn.textContent = 'Signing out...';
+      void section.signOut(platform).then(
+        (res) => {
+          signOutBusy = false;
+          signOutBtn.disabled = false;
+          signOutBtn.textContent = prevLabel;
+          const fallbackOk = platform === 'ado' ? 'Signed out from Azure DevOps' : 'Signed out from Jira';
+          deps.showStatus(res.message || (res.ok ? fallbackOk : 'Could not sign out'));
+        },
+        () => {
+          signOutBusy = false;
+          signOutBtn.disabled = false;
+          signOutBtn.textContent = prevLabel;
+          deps.showStatus('Could not sign out');
+        }
+      );
+    });
+    syncSettingsMenu();
+  }
+
+  function syncSettings(): void {
+    section?.syncConfig();
+    syncSettingsMenu();
+  }
+
   function destroy(): void {
     if (supported && typeof window !== 'undefined') {
       window.removeEventListener('focus', onFocus);
     }
+    settingsMenuEl = null;
+    signOutBusy = false;
     section?.clear();
   }
 
-  return { mountHosts, docHost, syncDocBottom, clearDocBottom, syncWithLocal, revealLocal, destroy };
+  return { mountHosts, docHost, syncDocBottom, clearDocBottom, syncWithLocal, bindSettingsMenu, syncSettings, revealLocal, destroy };
 }
