@@ -241,8 +241,9 @@ test.describe('@web spec board', () => {
     await expect(edge).toBeFocused();
     expect(Math.abs((await width(1)) - (status + 24))).toBeLessThan(3);
     await edge.dblclick();
-    expect(Math.abs((await width(1)) - status)).toBeLessThan(3);
+    expect(await width(1)).toBeLessThan(status);
     await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
+    expect(Math.abs((await width(1)) - status)).toBeLessThan(3);
     await page.getByRole('button', { name: 'Files in Cancel a booking 50' }).click();
     await page.locator('.sb-bp-file', { hasText: 'plan.md' }).click();
     const [tab] = await Promise.all([context.waitForEvent('page'), sheet.getByRole('button', { name: 'Open in Tab' }).click()]);
