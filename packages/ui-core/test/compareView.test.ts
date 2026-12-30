@@ -31,7 +31,6 @@ function openFile(getFileAtCommit: (path: string, hash: string) => Promise<strin
     setEditingToolbar: log('toolbar'),
     clearFlashTimer: () => undefined,
     flashStatus: (text) => did.push(text),
-    bottomLeftOffset: () => 0,
     setChangesSuspended: (on) => did.push(on ? 'changes off' : 'changes on'),
     recomputeDiffs: log('diff'),
     renderDocument: log('render'),

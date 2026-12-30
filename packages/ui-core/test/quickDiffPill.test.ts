@@ -43,7 +43,6 @@ function baseVisibilityInput(overrides: Partial<QuickDiffVisibilityInput> = {}):
     isReviewMode: false,
     hasCompareSession: false,
     log: dirtyLog(),
-    dismissed: false,
     ...overrides,
   };
 }
@@ -198,7 +197,6 @@ test('shouldShowQuickDiffButton enforces all visibility rules', () => {
   assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ isRawDocMode: true })), false);
   assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ isReviewMode: true })), false);
   assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ hasCompareSession: true })), false);
-  assert.equal(shouldShowQuickDiffButton(baseVisibilityInput({ dismissed: true })), false);
 });
 
 test('createQuickDiffPill mounts valid non-nested button structure and toggles visibility via refresh/syncVisibility', async () => {
