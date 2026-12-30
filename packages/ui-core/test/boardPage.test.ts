@@ -728,3 +728,101 @@ test('controller: a press on the pin button pins and opens nothing', () => {
   dom.click({ 'data-bp-pin': epic.key });
   assert.deepEqual(calls, [`pin ${epic.key}`]);
 });
+
+test('list: tracks has-tickets and has-changes classes and orders trailing controls inside sb-bp-item-end', () => {
+  const story = item('a.md', { parent: epic.key });
+  const base: BoardPageData = { ...data([epic, story]), view: 'list', pinning: true };
+  const plain = render(base, { expanded: [epic.key] });
+  assert.equal(plain.includes('has-tickets') || plain.includes('has-changes'), false);
+
+  const tickets = new Map([[story.key, { platform: 'jira' as const, url: 'https://jira.example/1', mixed: false }]]);
+  const changes = new Map([[story.key, { kind: 'changed' as const, updating: false }]]);
+  assert.ok(render({ ...base, tickets }, { expanded: [epic.key] }).includes('has-tickets'));
+  assert.equal(render({ ...base, tickets }, { expanded: [epic.key] }).includes('has-changes'), false);
+  assert.ok(render({ ...base, changes }).includes('has-changes'));
+  assert.equal(render({ ...base, changes }).includes('has-tickets'), false);
+
+  const both = render({ ...base, tickets, changes }, { expanded: [epic.key] });
+  assert.match(both, /<table class="sb-bp-list[^"]* has-tickets has-changes"/);
+  const rowEnd = both.split('data-bp-peek="a.md"')[1].split('</tr>')[0].split('class="sb-bp-item-end">')[1];
+  assert.ok(rowEnd, 'expected .sb-bp-item-end');
+  const copyIdx = rowEnd.indexOf('class="sb-bp-copy');
+  const ticketSlotIdx = rowEnd.indexOf('class="sb-bp-slot sb-bp-slot-ticket"');
+  const changeSlotIdx = rowEnd.indexOf('class="sb-bp-slot sb-bp-slot-change"');
+  assert.ok(copyIdx >= 0 && copyIdx < ticketSlotIdx && ticketSlotIdx < changeSlotIdx);
+  assert.ok(rowEnd.slice(ticketSlotIdx, changeSlotIdx).includes('class="sb-bp-ticket'));
+  assert.ok(rowEnd.slice(changeSlotIdx).includes('class="sb-bp-change'));
+});
+
+test('list: waiting dependencies use clock icon, sr-only text, and sb-bp-ref-part for multiple IDs', () => {
+  const waiting = item('c.md', { parent: epic.key, status: 'To Do', dependsOn: ['a.md', 'b.md'] });
+  const d = { ...data([epic, item('a.md', { parent: epic.key, id: 'US-1' }), item('b.md', { parent: epic.key, id: 'US-2' }), waiting], epic.key), view: 'list' as const };
+  const html = render(d);
+  assert.match(html, /<span class="sb-bp-waiting" title="Depends on"><svg[^>]*>[\s\S]*?<\/svg><span><span class="sb-sr-only">Depends on <\/span><span class="sb-bp-ref-part"><button[^>]*data-bp-peek="a\.md"[^>]*>US-1<\/button>,<\/span> <button[^>]*data-bp-peek="b\.md"[^>]*>US-2<\/button><\/span><\/span>/);
+  const single = render({ ...data([epic, item('a.md', { parent: epic.key, id: 'US-1' }), item('c.md', { parent: epic.key, dependsOn: ['a.md'] })], epic.key), view: 'list' as const });
+  assert.equal(single.includes('sb-bp-ref-part'), false);
+});
+
+test('controller: pointerover marks is-blocker for blocked refs and is-dependency for waiting refs', () => {
+  const blocker = item('a.md', { id: 'US-1', parent: epic.key });
+  const waiter = item('b.md', { id: 'US-2', parent: epic.key });
+  const blocked = item('c.md', { id: 'US-3', status: 'Doing', parent: epic.key, dependsOn: ['a.md'] });
+  const waiting = item('d.md', { id: 'US-4', status: 'To Do', parent: epic.key, dependsOn: ['b.md'] });
+  const listeners = new Map<string, (event: unknown) => void>();
+  const makeTarget = () => {
+    const classes = new Set<string>();
+    const row = {
+      classList: {
+        add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+        remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+      },
+      classes,
+    };
+    return row;
+  };
+  const rows = new Map([['a.md', makeTarget()], ['b.md', makeTarget()]]);
+  const makeEl = (attrs: Record<string, string>, parents: Record<string, unknown> = {}) => ({
+    getAttribute: (n: string) => attrs[n] ?? null,
+    closest: (selector: string) => parents[selector] ?? null,
+  });
+  const names = [
+    makeEl({ 'data-bp-peek': 'a.md' }, { '.sb-bp-card, tr': rows.get('a.md') }),
+    makeEl({ 'data-bp-peek': 'b.md' }, { '.sb-bp-card, tr': rows.get('b.md') }),
+  ];
+  const element = {
+    innerHTML: '',
+    scrollTop: 0,
+    addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+    removeEventListener: (type: string) => listeners.delete(type),
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => {
+      if (selector === '.is-blocker, .is-dependency') return [...rows.values()].filter((r) => r.classes.has('is-blocker') || r.classes.has('is-dependency'));
+      if (selector === '.sb-bp-name') return names;
+      return [];
+    },
+  };
+  const page = createBoardPage(element as unknown as HTMLElement, { ...data([epic, blocker, waiter, blocked, waiting], epic.key), view: 'list' }, {
+    previewFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {},
+  }, {});
+  const point = (ref: unknown) => listeners.get('pointerover')!({ target: { closest: (s: string) => (s === '.sb-bp-ref' ? ref : null) } });
+
+  point(makeEl({ 'data-bp-peek': 'a.md' }, { '.sb-bp-blocked': {} }));
+  assert.deepEqual([...rows.get('a.md')!.classes], ['is-blocker']);
+  assert.deepEqual([...rows.get('b.md')!.classes], []);
+
+  point(makeEl({ 'data-bp-peek': 'b.md' }, {}));
+  assert.deepEqual([...rows.get('a.md')!.classes], []);
+  assert.deepEqual([...rows.get('b.md')!.classes], ['is-dependency']);
+
+  point(null);
+  assert.deepEqual([...rows.get('a.md')!.classes], []);
+  assert.deepEqual([...rows.get('b.md')!.classes], []);
+  page.destroy();
+});
+
+test('list: uses dynamic widths by default and marks is-resized when custom widths are set', () => {
+  const base: BoardPageData = { ...data([epic, item('a.md', { parent: epic.key })], epic.key), view: 'list' };
+  assert.equal(render(base).includes('is-resized'), false);
+  assert.match(render({ ...base, widths: [120, 90, 180] }), /<table class="sb-bp-list[^"]* is-resized" style="--sb-bp-w1:120px;--sb-bp-w2:90px;--sb-bp-w3:180px">/);
+});
+

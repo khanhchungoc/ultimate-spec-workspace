@@ -35,8 +35,10 @@ export function attachColumnResize(container: HTMLElement, done: (widths: number
     // A hidden column has no width and takes no part.
     return { table, at, start: heads.map((head) => head.offsetWidth).filter((width) => width > 0) };
   };
-  const show = (table: HTMLElement, widths: readonly number[]): void =>
+  const show = (table: HTMLElement, widths: readonly number[]): void => {
+    table.classList.add('is-resized');
     widths.slice(1).forEach((width, i) => table.style.setProperty(`--sb-bp-w${i + 1}`, `${Math.round(width)}px`));
+  };
 
   const onDown = (event: PointerEvent): void => {
     const edge = edgeOf(event);

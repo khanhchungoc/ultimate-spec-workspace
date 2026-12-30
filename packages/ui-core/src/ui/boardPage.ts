@@ -170,15 +170,15 @@ const kindHtml = (item: SpecItem): string =>
     ? `<span class="sb-bp-kind">${hidden('Type: ')}${escapeHtml(item.kind[0].toUpperCase() + item.kind.slice(1))}</span>`
     : '';
 
-/** A stop sign with the IDs that block the story, or the quiet "Depends on" of a story that has not started. On a card, only the stop sign. */
+/** A stop sign with the IDs that block the story, or a clock with the IDs that a non-started story depends on. On a card, only the stop sign. */
 function dependencyHtml(model: SpecModel, item: SpecItem, onCard: boolean): string {
   const open = openDependencies(item, model.items, model.statuses);
   if (!open || (open.kind === 'waiting' && onCard)) return '';
   const blocked = open.kind === 'blocked';
-  const refs = open.keys.map((k) => refHtml(model, k, blocked)).join(', ');
+  const refs = open.keys.map((k, i) => (i < open.keys.length - 1 ? `<span class="sb-bp-ref-part">${refHtml(model, k, blocked)},</span>` : refHtml(model, k, blocked))).join(' ');
   return blocked
     ? `<span class="sb-bp-blocked">${iconSvg('stop', 14)}<span>${hidden('Blocked by ')}${refs}</span></span>`
-    : `<span><span>Depends on ${refs}</span></span>`;
+    : `<span class="sb-bp-waiting" title="Depends on">${iconSvg('clock', 14)}<span>${hidden('Depends on ')}${refs}</span></span>`;
 }
 
 function conflictHtml(model: SpecModel, item: SpecItem): string {
@@ -259,7 +259,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
   const expanded = new Set(state.expanded);
   // Room for the arrow only if a row can open.
   const spacer = branchKeys(scope).length > 0 || leavesWithFiles(marks, scope).length > 0 ? TREE_SPACER_HTML : '';
-  let hasProgress = false;
+  let hasProgress = false, hasTickets = false, hasChanges = false;
   const row = (node: SpecNode, depth: number): string => {
     const { item } = node;
     const isStory = item?.level === 'story';
@@ -286,10 +286,13 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     const icon = item ? specIconHtml(specItemIcon(item, model.statuses)) : '';
     // A row has no button for the visuals, so a changed wireframe shows as a dot.
     const isBelow = hasChangeBelow(marks, node) || visualChangeOf(marks, item) !== undefined;
+    const ticket = ticketHtml(marks, item), change = changeHtml(marks, item, node, 'data-bp-peek', isBelow);
+    if (ticket) hasTickets = true;
+    if (change) hasChanges = true;
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${ticketHtml(marks, item)}${pinHtml(marks, item)}${copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek', isBelow)}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}<div class="sb-bp-item-end">${pinHtml(marks, item)}${copyHtml(item)}<span class="sb-bp-slot sb-bp-slot-ticket">${ticket}</span><span class="sb-bp-slot sb-bp-slot-change">${change}</span></div></div></td>` +
       `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
       `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
@@ -306,7 +309,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
   const body = rows(scope, 0);
   // Without progress, its column gives its room to the names.
   return (
-    `<table class="sb-bp-list${hasProgress ? '' : ' is-no-progress'}${branchKeys(scope).length > 0 ? '' : ' is-flat'}"${style}><thead><tr><th scope="col">Item</th><th scope="col" abbr="Status">${edge('Item')}Status</th>` +
+    `<table class="sb-bp-list${hasProgress ? '' : ' is-no-progress'}${branchKeys(scope).length > 0 ? '' : ' is-flat'}${hasTickets ? ' has-tickets' : ''}${hasChanges ? ' has-changes' : ''}${data.widths ? ' is-resized' : ''}"${style}><thead><tr><th scope="col">Item</th><th scope="col" abbr="Status">${edge('Item')}Status</th>` +
     `<th scope="col" abbr="Priority" class="sb-bp-wide">${edge('Status')}Priority</th><th scope="col" abbr="Progress" class="sb-bp-wide">${edge('Priority')}Progress</th></tr></thead><tbody>${body}</tbody></table>`
   );
 }
@@ -480,9 +483,7 @@ export function createBoardPage(
     scroller.scrollTop = pendingScroll;
     pendingScroll = undefined;
   };
-  const renderAll = (): void => {
-    container.innerHTML = renderBoardPageHtml(current, state);
-  };
+  const renderAll = (): void => { container.innerHTML = renderBoardPageHtml(current, state); };
   const part = (selector: string): HTMLElement | null => container.querySelector<HTMLElement>(selector);
   /** Leaves the search field alone, so focus and caret stay. */
   const renderResults = (): void => {
@@ -717,20 +718,20 @@ export function createBoardPage(
       host.openScope(ALL_SPECS);
     }
   };
-  /** Marks the card or list row that blocks the story whose link is under the pointer or has focus. A story inside a card marks that card. */
+  /** Marks the card or list row that blocks or delays the story whose link is under the pointer or has focus. A story inside a card marks that card. */
   const onPoint = (event: Event): void => {
-    const ref = (event.target as Element).closest('.sb-bp-blocked .sb-bp-ref');
+    const ref = (event.target as Element).closest('.sb-bp-ref');
     const key = ref?.getAttribute('data-bp-peek');
-    container.querySelectorAll('.is-blocker').forEach((el) => el.classList.remove('is-blocker'));
-    if (!key) return;
+    container.querySelectorAll('.is-blocker, .is-dependency').forEach((el) => el.classList.remove('is-blocker', 'is-dependency'));
+    if (!ref || !key) return;
     const named = (selector: string, attribute: string, value: string | undefined): Element | undefined =>
       [...container.querySelectorAll(selector)].find((el) => el.getAttribute(attribute) === value);
     const { model, scope } = current;
     const holder = model && boardCards(scopeNode(model, scope)).find((card) => model.nodes.get(card.key)?.stories.some((s) => s.key === key))?.key;
-    const blocker =
+    const target =
       (named('.sb-bp-cover', 'data-bp-peek', key) ?? named('.sb-bp-name', 'data-bp-peek', key))?.closest('.sb-bp-card, tr') ??
       (holder ? (named('.sb-bp-cover', 'data-bp-peek', holder) ?? named('.sb-bp-cover', 'data-bp-scope', holder))?.closest('.sb-bp-card') : null);
-    blocker?.classList.add('is-blocker');
+    target?.classList.add(ref.closest('.sb-bp-blocked') ? 'is-blocker' : 'is-dependency');
   };
   const onInput = (event: Event): void => {
     const input = event.target as HTMLInputElement;
