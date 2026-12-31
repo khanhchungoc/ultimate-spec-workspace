@@ -1,6 +1,6 @@
 /** The header, tabs, Board and List of the spec board and of a spec page. Every title, ID, status and path is untrusted text. */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
+import { BOARD_COLUMNS, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import { statusKey } from '../specStatus.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
@@ -172,9 +172,6 @@ function conflictHtml(model: SpecModel, item: SpecItem): string {
   return `<span class="sb-bp-check" title="${escapeHtml(hint)}">${iconSvg('alert-warning', 14)}<span>Check parent</span>${hidden(hint)}</span>`;
 }
 
-const activeStages = (item: SpecItem, column: BoardColumn | null): readonly DeliveryStage[] | null =>
-  column === 'progress' && item.stages?.length ? item.stages : null;
-
 /**
  * A story, or a higher item with its stories inside. A click on a story shows it in a sheet, and a click on any
  * higher item opens its board. A click on the title or the ID of a higher item shows its spec in the sheet.
@@ -188,7 +185,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const isReadable = Boolean(item.path) && change?.kind !== 'deleted';
   const title = isReadable && !isStory ? `<span class="sb-bp-full" data-bp-peek="${escapeHtml(item.key)}">${escapeHtml(item.title)}</span>` : escapeHtml(item.title);
   const column = itemColumn(model, item);
-  const stages = activeStages(item, column);
+  const stages = item.stages?.length ? item.stages : null;
   const level = levelIcon(item.level);
   const icon = `<span class="sb-bp-level" data-spec-tone="${level.tone}" title="${level.label}">${iconSvg(level.name, 16)}${hidden(`${level.label}: `)}</span>`;
   const meta: string[] = [];
@@ -264,7 +261,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
       ? `<button type="button" class="sb-bp-name" data-bp-peek="${key}" aria-haspopup="dialog">${escapeHtml(node.title)}</button>`
       : `<span class="sb-bp-name">${escapeHtml(node.title)}</span>`;
     const priority = item && isStory ? priorityOf(item) : null;
-    const stages = item && isStory ? activeStages(item, columnOf(item.status, model.statuses)) : null;
+    const stages = item && isStory && item.stages?.length ? item.stages : null;
     const notes = item ? dependencyHtml(model, item, false) + conflictHtml(model, item) : '';
     const progress = isStory ? (stages ? stageHtml(stages) : '') : progressHtml(model, node) || '<span>No stories yet</span>';
     if (progress || notes) hasProgress = true;
