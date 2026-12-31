@@ -552,8 +552,7 @@ function renderParagraph(block: SpecBlock): string {
       return `<p>${escapedAlt}</p>`;
     }
     const src = escapeHtml(safeSrc);
-    const caption = alt ? `<figcaption class="spec-image-caption">${escapedAlt}</figcaption>` : '';
-    return `<figure class="spec-image-figure"><img src="${src}" alt="${escapedAlt}" class="spec-inline-img" loading="lazy" />${caption}</figure>`;
+    return `<figure class="spec-image-figure"><img src="${src}" alt="${escapedAlt}" class="spec-inline-img" loading="lazy" /></figure>`;
   }
   return `<p>${renderInlineMarkdown(block.raw, false, block.linkDefinitions)}</p>`;
 }

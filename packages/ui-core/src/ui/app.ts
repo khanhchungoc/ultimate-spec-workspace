@@ -1,4 +1,5 @@
 import type { AccessHistoryEntry, ClearHistoryRange } from '../accessHistory.ts';
+import { afterClick, placeDiffCaret, resolveDiffClick, type DiffClick } from './diffClick.ts';
 import {
   clearHistoryByRange,
   deriveRecentPaths,
@@ -109,6 +110,8 @@ import { createStatusPill } from './statusPill.ts';
 import { contrastRatio } from './contrast.ts';
 import {
   acceptBlockDiff,
+  acceptListItemDiff,
+  rejectListItemDiff,
   acceptTableRowDiff,
   computeSpecDiff,
   rejectBlockDiff,
@@ -1950,6 +1953,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     editHostEl.hidden = !editing;
     if (!editing) {
       editHostEl.innerHTML = '';
+      // Every way out of an editor ends here. Wait: another editor may open at once.
+      afterClick(() => {
+        if (!session.diffPaused || session.activeEditor) return;
+        session.diffPaused = false;
+        renderDocument();
+      });
     }
     syncEditSep();
   }
@@ -8072,12 +8081,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyHeadingCollapse();
   }
 
+  async function editUnderDiff(clicked: SpecBlock, click: DiffClick) {
+    closeOrCommitActiveEditor();
+    const blocks = parseSpecBlocks(session.currentText);
+    let idx = blocks.findIndex((b) => b.id === clicked.id && b.raw === clicked.raw);
+    if (idx < 0) idx = blocks.findIndex((b) => b.raw === clicked.raw);
+    if (idx < 0) return;
+    const block = blocks[idx];
+    session.editingBlockId = block.id;
+    session.diffPaused = true;
+    renderDocument();
+    const el = docEl.querySelector<HTMLElement>(`.sb-block[data-block-id="${CSS.escape(block.id)}"]`);
+    if (!el) return;
+    const range = block.type === 'table' ? getTableLineRange(blocks, idx) : undefined;
+    await openBlockEditor(el, blocks, idx, range, click.cell);
+    if (session.activeEditor?.el === el && block.type !== 'frontmatter') placeDiffCaret(el, click);
+  }
   function wireDiffActions(wrapper: HTMLElement, entry: BlockDiffEntry) {
     wrapper.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button');
       if (!btn) return;
       const blockAct = btn.dataset.diffAct;
-      const rowAct = btn.dataset.diffRowAct;
+      const isItem = Boolean(btn.dataset.diffItemAct);
+      const rowAct = btn.dataset.diffRowAct ?? btn.dataset.diffItemAct;
       if (blockAct === 'accept') {
         e.stopPropagation();
         compare.acceptEntry(entry.id);
@@ -8097,19 +8123,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         saveRevertedText();
       } else if (rowAct === 'accept' || rowAct === 'reject') {
         e.stopPropagation();
-        const rowIndex = Number(btn.dataset.diffRow);
+        const rowIndex = Number(btn.dataset.diffRow ?? btn.dataset.diffItem);
+        const acceptRow = isItem ? acceptListItemDiff : acceptTableRowDiff;
+        const rejectRow = isItem ? rejectListItemDiff : rejectTableRowDiff;
         if (rowAct === 'accept') {
           if (session.compareSession) {
-            session.compareSession.baseText = acceptTableRowDiff(session.compareSession.baseText, session.currentText, entry.id, rowIndex);
+            session.compareSession.baseText = acceptRow(session.compareSession.baseText, session.currentText, entry.id, rowIndex);
           } else {
-            session.lastReviewedText = acceptTableRowDiff(session.lastReviewedText, session.currentText, entry.id, rowIndex);
+            session.lastReviewedText = acceptRow(session.lastReviewedText, session.currentText, entry.id, rowIndex);
           }
           recomputeDiffs();
           renderDocument();
         } else if (session.compareSession) {
-          compare.restoreText(rejectTableRowDiff(session.compareSession.baseText, session.currentText, entry.id, rowIndex));
+          compare.restoreText(rejectRow(session.compareSession.baseText, session.currentText, entry.id, rowIndex));
         } else {
-          applyDocumentMutation(rejectTableRowDiff(session.lastReviewedText, session.currentText, entry.id, rowIndex));
+          applyDocumentMutation(rejectRow(session.lastReviewedText, session.currentText, entry.id, rowIndex));
           recomputeDiffs();
           saveRevertedText();
         }
@@ -8628,8 +8656,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const reuseCounts = sameFile
       ? new Map(Array.from(reusableBlockPool, ([k, v]) => [k, v.length]))
       : null;
+    const shownDiff = (id: string) => (session.editingBlockId === id ? undefined : diffByNewId.get(id));
     const premeasuredTables = premeasureDocumentTables(blocks, docEl, (block, idx) => {
-      const activeDiff = diffByNewId.get(block.id);
+      const activeDiff = shownDiff(block.id);
       if (activeDiff && !activeDiff.isDiagram) {
         const td = activeDiff.tableDiff;
         const cols = td ? (td.columns ? td.columns.map((c) => c.header) : td.headers).length : 0;
@@ -8668,7 +8697,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       if (block.type === 'table') hasDocTablesToFit = true;
-      const activeDiff = diffByNewId.get(block.id);
+      const activeDiff = shownDiff(block.id);
       pushRemoved(removedBefore.get(block.id));
       if (i === duplicateTitleHeadingIdx) continue;
 
@@ -8685,7 +8714,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
 
-      if (block.type === 'frontmatter' && !activeDiff) {
+      if (block.type === 'frontmatter' && !activeDiff && session.editingBlockId !== block.id) {
         const parsedFm = parseYamlFrontmatter(block.value ?? '');
         if (parsedFm.entries.length > 0 || (block.value ?? '').trim()) {
           jiraFrontmatter = {
@@ -8705,8 +8734,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         continue;
       }
 
+      // Highlighted blocks are lines of the file too: without them the next block gets a false gap.
       const isBlankSpacerTarget =
-        !activeDiff &&
         block.type !== 'frontmatter' &&
         !(block.type === 'htmlComment' && block.details !== 'open' && !isRenderableHtmlBlock(block.raw));
       if (isBlankSpacerTarget && prevVisibleEndLine > 0 && block.startLine - prevVisibleEndLine > 2) {
@@ -8790,25 +8819,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         );
         wireDiffActions(wrapper, activeDiff);
 
-        // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode (disabled in read-only commit history)
+        // A click never accepts: it opens the current text, and the highlights pause while editing.
         if (block.type !== 'thematicBreak' && !session.compareSession?.isCommitCompare) {
           wrapper.addEventListener('click', (e) => {
-            const target = e.target as HTMLElement;
-            if (target.closest('[data-diff-act], [data-diff-row-act], a[data-spec-link="true"]')) return;
-            if (window.getSelection()?.toString().trim()) return;
-            compare.acceptEntry(activeDiff.id);
-            recomputeDiffs();
-            renderDocument();
-            const refreshedEl = docEl.querySelector(`[data-block-id="${CSS.escape(block.id)}"]`) as HTMLElement | null;
-            const refreshedBlocks = parseSpecBlocks(session.currentText);
-            const refreshedIdx = refreshedBlocks.findIndex((b) => b.id === block.id);
-            if (refreshedEl && refreshedIdx >= 0) {
-              const range =
-                refreshedBlocks[refreshedIdx].type === 'table'
-                  ? getTableLineRange(refreshedBlocks, refreshedIdx)
-                  : undefined;
-              openBlockEditor(refreshedEl, refreshedBlocks, refreshedIdx, range);
-            }
+            const click = resolveDiffClick(wrapper, e);
+            if (click) void editUnderDiff(block, click);
           });
         }
         nextChildren.push(wrapper);
@@ -10527,21 +10542,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     let editableEl = commonEl.closest('[contenteditable="true"]') as HTMLElement | null;
     if (!editableEl && !session.activeEditor) {
-      let blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      const blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const blockId = blockEl?.dataset.blockId;
       const selectedStr = sel.toString();
       if (blockEl && blockId) {
-        if (blockEl.classList.contains('sb-diff-block')) {
-          if (blockEl.classList.contains('sb-diff-removed')) return null;
-          const activeDiff = diffEntries.find((entry) => entry.newBlock?.id === blockId);
-          if (activeDiff) {
-            compare.acceptEntry(activeDiff.id);
-            recomputeDiffs();
-            renderDocument();
-            blockEl = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
-            if (!blockEl) return null;
-          }
-        }
+        // A selection never accepts a change: a highlighted block has no selection actions.
+        if (blockEl.classList.contains('sb-diff-block')) return null;
         const blocks = parseSpecBlocks(session.currentText);
         const idx = blocks.findIndex((b) => b.id === blockId);
         const block = idx >= 0 ? blocks[idx] : null;

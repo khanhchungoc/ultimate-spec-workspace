@@ -41,6 +41,8 @@ export interface AppSession {
   activeEditor: { el: HTMLElement; handle: EditorHandle } | null;
   activeEditorDirty: boolean;
   editingBlockId: string | null;
+  /** A highlighted block shows plain while it is edited: set until the diff is drawn again. */
+  diffPaused: boolean;
 
   /** What the page shows now. */
   renderedBlocks: SpecBlock[];
@@ -75,6 +77,7 @@ export function createAppSession(): AppSession {
     activeEditor: null,
     activeEditorDirty: false,
     editingBlockId: null,
+    diffPaused: false,
     renderedBlocks: [],
     diagramHandles: [],
     activeHtmlPage: null,

@@ -65,19 +65,19 @@ const ACTION_LABELS: Record<
 };
 
 /**
- * Accept / reject (Hide / Restore) buttons for a changed block (`change`) or table row (`row`).
- * `actAttr` is `data-diff-act` or `data-diff-row-act`; `extraAttrs` is pre-escaped attribute text.
+ * Accept / reject (Hide / Restore) buttons for a changed block (`change`), table row (`row`) or list item (`item`).
+ * `actAttr` is the `data-diff-*act` attribute of the target; `extraAttrs` is pre-escaped attribute text.
  */
 export function diffActionButtonsHtml(
-  target: 'change' | 'row',
-  actAttr: 'data-diff-act' | 'data-diff-row-act',
+  target: 'change' | 'row' | 'item',
+  actAttr: 'data-diff-act' | 'data-diff-row-act' | 'data-diff-item-act',
   extraAttrs: string,
   extraClass: string,
   mode: DiffUiMode = 'review'
 ): string {
   const l = ACTION_LABELS[mode];
   const acceptLabel = `${l.accept} ${target}`;
-  const rejectLabel = mode === 'compare' ? `Restore old ${target === 'row' ? 'row' : 'version'}` : `${l.reject} ${target}`;
+  const rejectLabel = mode === 'compare' ? `Restore old ${target === 'change' ? 'version' : target}` : `${l.reject} ${target}`;
   return (
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn${extraClass} sb-diff-accept" ${actAttr}="accept"${extraAttrs} title="${acceptLabel}" aria-label="${acceptLabel}">${iconSvg('check', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn${extraClass} sb-diff-reject" ${actAttr}="reject"${extraAttrs} title="${rejectLabel}" aria-label="${rejectLabel}">${iconSvg(l.rejectIcon, 14)}</button>`
@@ -271,8 +271,10 @@ function renderListBodyTokens(
   return tokens.map((tok) => renderTokenSpan(tok, false, renderInline)).join('');
 }
 
+type ListDiffLine = { tokens: WordDiffToken[]; kind: DiffLineKind; actions?: string };
+
 function renderListDiffHtml(
-  lines: Array<{ tokens: WordDiffToken[]; kind: DiffLineKind }>,
+  lines: ListDiffLine[],
   renderInline: (t: string, allowBr?: boolean) => string
 ): string {
   const stack: Array<{ tag: 'ul' | 'ol'; indent: number; liOpen: boolean }> = [];
@@ -330,6 +332,7 @@ function renderListDiffHtml(
       } else {
         out.push(`<li>${lineHtml}`);
       }
+      if (line.actions) out.push(line.actions);
       stack[stack.length - 1].liOpen = true;
     } else if (plainLine.trim() !== '') {
       const inner = renderListBodyTokens(line.tokens, line.kind, renderInline);
@@ -341,12 +344,34 @@ function renderListDiffHtml(
   return out.join('');
 }
 
+/** A list: one line group for each item row. Changed items get their own buttons on their first line. */
+function renderListRowsHtml(
+  entry: BlockDiffEntry,
+  renderInline: (t: string, allowBr?: boolean) => string,
+  mode: DiffUiMode
+): string {
+  const lines = entry.listRows!.flatMap((row): ListDiffLine[] => {
+    const whole = (kind: 'same' | 'add' | 'del', raw: string): ListDiffLine[] =>
+      raw.split('\n').map((text) => ({ tokens: [{ kind: kind === 'same' ? 'equal' : kind, text }], kind }));
+    const rowLines =
+      row.kind === 'modified'
+        ? splitTokensIntoLines(row.wordTokens!)
+        : row.kind === 'removed'
+          ? whole('del', row.oldUnit!.raw)
+          : whole(row.kind === 'added' ? 'add' : 'same', row.newUnit!.raw);
+    if (row.kind === 'unchanged' || mode === 'history') return rowLines;
+    const attrs = ` data-diff-entry="${escapeHtml(entry.id)}" data-diff-item="${row.rowIndex}"`;
+    const actions = `<span class="sb-diff-item-actions">${diffActionButtonsHtml('item', 'data-diff-item-act', attrs, '', mode)}</span>`;
+    return [{ ...rowLines[0], actions }, ...rowLines.slice(1)];
+  });
+  return `<div class="sb-diff-list">${renderListDiffHtml(lines, renderInline)}</div>`;
+}
+
 function renderTokensHtml(
   tokens: WordDiffToken[],
   isCode: boolean,
   renderInline: (t: string, allowBr?: boolean) => string,
-  isGherkin = false,
-  isList = false
+  isGherkin = false
 ): string {
   if (isGherkin) {
     let phase: StepPhase = null;
@@ -359,9 +384,6 @@ function renderTokensHtml(
         return out.html;
       })
       .join('');
-  }
-  if (isList) {
-    return renderListDiffHtml(splitTokensIntoLines(tokens), renderInline);
   }
   return splitTokensIntoLines(tokens)
     .map((line) => {
@@ -377,8 +399,7 @@ function renderWholeBlockHtml(
   kind: 'add' | 'del',
   isCode: boolean,
   renderInline: (t: string, allowBr?: boolean) => string,
-  isGherkin = false,
-  isList = false
+  isGherkin = false
 ): string {
   const tag = kind === 'add' ? 'ins' : 'del';
   if (isGherkin) {
@@ -399,13 +420,6 @@ function renderWholeBlockHtml(
         return `<div class="sb-diff-line is-changed is-${kind}"><div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${body}</div></div>`;
       })
       .join('');
-  }
-  if (isList) {
-    const lines = text.split('\n').map((line) => ({
-      tokens: [{ kind, text: line }] as WordDiffToken[],
-      kind,
-    }));
-    return renderListDiffHtml(lines, renderInline);
   }
   return text
     .split('\n')
@@ -440,8 +454,6 @@ function wrapProseContainer(block: SpecBlock, innerHtml: string, isGherkin = fal
     }
     case 'blockquote':
       return `<blockquote>${innerHtml}</blockquote>`;
-    case 'list':
-      return `<div class="sb-diff-list">${innerHtml}</div>`;
     case 'code': {
       const cls = isGherkin ? 'spec-code spec-gherkin' : 'spec-code';
       return `<pre class="${cls}" data-lang="${escapeHtml(block.lang ?? '')}"><code>${innerHtml}</code></pre>`;
@@ -586,53 +598,49 @@ export function renderDiffBlockHtml(
   const diagramBadge = entry.isDiagram ? '<span class="sb-diff-badge">Updated externally</span>' : '';
 
   const actionsHtml =
-    mode === 'history'
+    mode === 'history' || entry.listRows
       ? ''
       : `<div class="sb-diff-actions">` +
         diffActionButtonsHtml('change', 'data-diff-act', ` data-diff-entry="${escapedId}"`, ' sb-diff-btn', mode) +
         `</div>`;
 
-  const headerHtml =
-    `<div class="sb-diff-header">` +
-    `<span class="sb-diff-status sb-sr-only">${statusLabel}</span>` +
-    diagramBadge +
-    actionsHtml +
-    `</div>`;
+  const statusHtml = `<span class="sb-diff-status sb-sr-only">${statusLabel}</span>`;
+  // A list has its buttons on each changed item, so it needs no block toolbar.
+  const headerHtml = entry.listRows ? statusHtml : `<div class="sb-diff-header">${statusHtml}${diagramBadge}${actionsHtml}</div>`;
 
   let bodyHtml = '';
   const refBlock = entry.newBlock ?? entry.oldBlock;
 
-  if (entry.tableDiff) {
+  if (entry.listRows) {
+    bodyHtml = renderListRowsHtml(entry, renderInline, mode);
+  } else if (entry.tableDiff) {
     bodyHtml = renderTableDiffHtml(entry, renderInline, mode, tableColWidths);
   } else if (entry.isDiagram) {
     bodyHtml = renderDiagramBody(entry);
   } else if (entry.wordTokens && refBlock) {
     const isCode = refBlock.type === 'code';
     const isGherkin = isCode && isGherkinBlock(refBlock.value ?? refBlock.raw, refBlock.lang);
-    const isList = refBlock.type === 'list';
     bodyHtml = wrapProseContainer(
       refBlock,
-      renderTokensHtml(entry.wordTokens, isCode, renderInline, isGherkin, isList),
+      renderTokensHtml(entry.wordTokens, isCode, renderInline, isGherkin),
       isGherkin
     );
   } else if (entry.status === 'added' && entry.newBlock) {
     const isCode = entry.newBlock.type === 'code';
     const text = extractProseText(entry.newBlock);
     const isGherkin = isCode && isGherkinBlock(text, entry.newBlock.lang);
-    const isList = entry.newBlock.type === 'list';
     bodyHtml = wrapProseContainer(
       entry.newBlock,
-      renderWholeBlockHtml(text, 'add', isCode, renderInline, isGherkin, isList),
+      renderWholeBlockHtml(text, 'add', isCode, renderInline, isGherkin),
       isGherkin
     );
   } else if (entry.status === 'removed' && entry.oldBlock) {
     const isCode = entry.oldBlock.type === 'code';
     const text = extractProseText(entry.oldBlock);
     const isGherkin = isCode && isGherkinBlock(text, entry.oldBlock.lang);
-    const isList = entry.oldBlock.type === 'list';
     bodyHtml = wrapProseContainer(
       entry.oldBlock,
-      renderWholeBlockHtml(text, 'del', isCode, renderInline, isGherkin, isList),
+      renderWholeBlockHtml(text, 'del', isCode, renderInline, isGherkin),
       isGherkin
     );
   } else if (refBlock) {

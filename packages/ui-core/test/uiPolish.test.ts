@@ -80,7 +80,7 @@ test('renderBlockHtml renders standalone image paragraph as figure and omits emp
     raw: '![Flow](./assets/flow.png)',
   });
   assert.ok(withAlt.includes('<figure class="spec-image-figure">'));
-  assert.ok(withAlt.includes('<figcaption class="spec-image-caption">Flow</figcaption>'));
+  assert.ok(withAlt.includes('alt="Flow"') && !withAlt.includes('<figcaption'));
 
   const noAlt = renderBlockHtml({
     id: 'b-img-2',
