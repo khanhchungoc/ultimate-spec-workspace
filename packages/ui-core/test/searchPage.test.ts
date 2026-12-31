@@ -522,3 +522,46 @@ test('mountSearchPage keeps focus across a redraw and cancels superseded searche
   controller.destroy();
   assert.equal(signals[1].aborted, true);
 });
+
+test('renderSearchPageResultsHtml highlights ordered tokens for file and folder rows only', () => {
+  const groups: SuggestGroup[] = [
+    {
+      kind: 'files',
+      title: 'Files',
+      items: [{ group: 'files', id: 'file:to-be-flow.html', label: 'to-be-flow.html', path: 'specs/to-be-flow.html', kind: 'file', score: 100 }],
+    },
+    {
+      kind: 'bookmarks',
+      title: 'Bookmarks',
+      items: [{ group: 'bookmarks', id: 'bm:1', label: 'to-be-flow.html', path: 'specs/to-be-flow.html', kind: 'file', score: 90 }],
+    },
+  ];
+  const rendered = renderSearchPageResultsHtml(
+    {
+      query: 'to be html',
+      withinPath: '',
+      scope: 'spec',
+      activeTab: 'all',
+      status: 'complete',
+      groups,
+      textGroups: [],
+      textHitCount: 0,
+      textCapped: false,
+      recentQueries: [],
+      expandedGroups: new Set(),
+      collapsedTextFiles: new Set(),
+      expandedTextFiles: new Set(),
+      activeIndex: -1,
+      inputId: 'q',
+    },
+    false
+  );
+  assert.match(
+    rendered.html,
+    /aria-label="Files"[\s\S]*?<span class="sb-sp-row-label sb-truncate"><mark class="sb-search-highlight">to<\/mark>-<mark class="sb-search-highlight">be<\/mark>-flow\.<mark class="sb-search-highlight">html<\/mark><\/span>/
+  );
+  assert.match(
+    rendered.html,
+    /aria-label="Bookmarks"[\s\S]*?<span class="sb-sp-row-label sb-truncate">to-be-flow\.html<\/span>/
+  );
+});

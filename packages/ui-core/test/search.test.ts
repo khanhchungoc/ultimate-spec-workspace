@@ -5,6 +5,8 @@ import {
   isExcludedCodeFile,
   isSpecSearchFile,
   isWithinSearchPath,
+  matchOrderedTokens,
+  matchOrderedTokenRanges,
   matchRanges,
   sortSuggestGroups,
   fuzzyScore,
@@ -14,6 +16,8 @@ import {
   type SuggestGroup,
   type TextHit,
 } from '../src/search.ts';
+import { highlightHtml } from '../src/ui/searchShared.ts';
+import { renderSuggestionsHtml } from '../src/ui/suggestList.ts';
 import type { Bookmark } from '../src/bookmarks.ts';
 
 test('isExcludedCodeFile excludes code files and allows spec/doc/data files', () => {
@@ -300,4 +304,130 @@ test('suggest keeps up to 30 results per group and reports the full total', () =
   const [group] = suggest('note', { files });
   assert.equal(group.items.length, 30);
   assert.equal(group.total, 45);
+});
+
+test('matchOrderedTokens handles multi-word ordered matching, scoring, and rejection', () => {
+  assert.equal(matchOrderedTokens('single', 'single.html'), null);
+  assert.equal(matchOrderedTokens('   ', 'a.md'), null);
+
+  const m1 = matchOrderedTokens('to be html', 'to-be-flow.html');
+  assert.ok(m1);
+  assert.deepEqual(m1.ranges, [
+    { start: 0, end: 2 },
+    { start: 3, end: 5 },
+    { start: 11, end: 15 },
+  ]);
+
+  const m2 = matchOrderedTokens('TO Be HTML', 'To-Be-Flow.HTML');
+  assert.ok(m2);
+  assert.deepEqual(m2.ranges, m1.ranges);
+
+  assert.equal(matchOrderedTokens('to be html', 'be-to-flow.html'), null);
+  assert.equal(matchOrderedTokens('to be .html', 'to-be-html.md'), null);
+  assert.equal(matchOrderedTokens('to be html', 'to-flow.html'), null);
+});
+
+test('suggest matches ordered multi-word queries across files and folders while keeping single-word fuzzy and ranking exact phrases higher', () => {
+  const files = [
+    'specs/to-be-flow.html',
+    'specs/to_be.html',
+    'specs/offer-to-be-process.html',
+    'specs/be-to-flow.html',
+    'specs/to-be-html.md',
+    'specs/to be html.md',
+  ];
+  const folders = ['specs/to-be-flows', 'specs/be-to-flows', 'specs/to be'];
+
+  const htmlQuery = suggest('to be html', { files, folders });
+  const fileGroup = htmlQuery.find((g) => g.kind === 'files');
+  assert.ok(fileGroup);
+  const paths = fileGroup.items.map((i) => i.path);
+  assert.equal(paths[0], 'specs/to be html.md');
+  assert.ok(paths.includes('specs/to-be-flow.html'));
+  assert.ok(paths.includes('specs/to_be.html'));
+  assert.ok(paths.includes('specs/offer-to-be-process.html'));
+  assert.equal(paths.includes('specs/be-to-flow.html'), false);
+
+  const folderGroup = htmlQuery.find((g) => g.kind === 'folders');
+  assert.equal(folderGroup, undefined);
+
+  const folderMatches = suggest('to be', { files: [], folders });
+  assert.deepEqual(
+    folderMatches[0].items.map((i) => i.path),
+    ['specs/to be', 'specs/to-be-flows']
+  );
+
+  const dotHtml = suggest('to be .html', { files });
+  const dotPaths = dotHtml[0].items.map((i) => i.path);
+  assert.deepEqual(dotPaths.sort(), [
+    'specs/offer-to-be-process.html',
+    'specs/to-be-flow.html',
+    'specs/to_be.html',
+  ]);
+  assert.equal(dotPaths.includes('specs/to-be-html.md'), false);
+
+  // Single-word fuzzy search stays unchanged.
+  const fuzzySingle = suggest('tbf', { files: ['specs/to-be-flow.html'] });
+  assert.deepEqual(
+    fuzzySingle[0].items.map((i) => i.path),
+    ['specs/to-be-flow.html']
+  );
+});
+
+test('matchOrderedTokenRanges falls back to exact match, merges adjacent tokens, and rejects missing or wrong order', () => {
+  assert.deepEqual(matchOrderedTokenRanges('to be or to be', 'to be'), [
+    { start: 0, end: 5 },
+    { start: 9, end: 14 },
+  ]);
+  assert.deepEqual(matchOrderedTokenRanges('to-be-flow.html', 'to be html'), [
+    { start: 0, end: 2 },
+    { start: 3, end: 5 },
+    { start: 11, end: 15 },
+  ]);
+  assert.deepEqual(matchOrderedTokenRanges('tobe.html', 'to be'), [{ start: 0, end: 4 }]);
+  assert.deepEqual(matchOrderedTokenRanges('be-to-flow.html', 'to be html'), []);
+  assert.deepEqual(matchOrderedTokenRanges('to-be-html.md', 'to be .html'), []);
+  assert.deepEqual(matchOrderedTokenRanges('to-be-flow.html', 'xyz'), []);
+});
+
+test('highlightHtml highlights ordered tokens only when orderedTokens is true and preserves HTML escaping', () => {
+  assert.equal(
+    highlightHtml('<to-be-flow>.html', 'to be html', true),
+    '&lt;<mark class="sb-search-highlight">to</mark>-<mark class="sb-search-highlight">be</mark>-flow&gt;.<mark class="sb-search-highlight">html</mark>'
+  );
+  assert.equal(highlightHtml('to-be-flow.html', 'to be html'), 'to-be-flow.html');
+  assert.equal(highlightHtml('to-be-flow.html', 'to be html', false), 'to-be-flow.html');
+});
+
+test('renderSuggestionsHtml highlights ordered tokens for file/folder items and not for text items', () => {
+  const groups: SuggestGroup[] = [
+    {
+      kind: 'folders',
+      title: 'Folders',
+      items: [{ group: 'folders', id: 'folder:to-be-flows', label: 'to-be-flows', path: 'to-be-flows', kind: 'dir', score: 100 }],
+    },
+    {
+      kind: 'files',
+      title: 'Files',
+      items: [{ group: 'files', id: 'file:to-be-flow.html', label: 'to-be-flow.html', path: 'to-be-flow.html', kind: 'file', score: 100 }],
+    },
+    {
+      kind: 'text',
+      title: 'Text matches',
+      items: [{ group: 'text', id: 'text:a:1', label: 'to-be-flow.html', path: 'a.md', kind: 'file', line: 1, score: 50 }],
+    },
+  ];
+  const html = renderSuggestionsHtml(groups, -1, 'opt', 'to be');
+  assert.match(
+    html,
+    /to-be-flows[\s\S]*?<span class="sb-addr-item-label sb-truncate"><mark class="sb-search-highlight">to<\/mark>-<mark class="sb-search-highlight">be<\/mark>-flows<\/span>/
+  );
+  assert.match(
+    html,
+    /to-be-flow\.html[\s\S]*?<span class="sb-addr-item-label sb-truncate"><mark class="sb-search-highlight">to<\/mark>-<mark class="sb-search-highlight">be<\/mark>-flow\.html<\/span>/
+  );
+  assert.match(
+    html,
+    /Text matches[\s\S]*?<span class="sb-addr-item-label sb-truncate">to-be-flow\.html<\/span>/
+  );
 });
