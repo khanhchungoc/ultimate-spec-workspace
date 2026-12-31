@@ -579,7 +579,8 @@ function blockPairScore(a: SpecBlock, b: SpecBlock): number {
   if (a.type === 'thematicBreak') return 5;
   if (a.type === 'frontmatter') return 2 + 4 * wordSimilarity(a.value ?? '', b.value ?? '');
 
-  const text = (x: SpecBlock) => (x.type === 'list' ? listItemBody(x.raw) : extractTextForWordDiff(x));
+  // A bullet with only a change of capitals is still the same bullet.
+  const text = (x: SpecBlock) => (x.type === 'list' ? listItemBody(x.raw).toLowerCase() : extractTextForWordDiff(x));
   const sim = wordSimilarity(text(a), text(b));
   return sim >= 0.2 ? 0.5 + 4 * sim : -1;
 }

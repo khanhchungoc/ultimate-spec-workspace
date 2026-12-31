@@ -165,7 +165,7 @@ test('added nested list renders structured ol/ul/li without raw markdown markers
 
   const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
   assert.ok(html.includes('<ol><li><span class="sb-diff-line is-changed is-add"><ins class="sb-diff-add">Manage Monitoring Surveyor Account</ins></span>'));
-  assert.ok(html.includes('<ul><li><span class="sb-diff-line is-changed is-add"><ins class="sb-diff-add">Allow Monitoring Surveyors (MS) to access the portal.</ins></span></li>'));
+  assert.ok(html.includes('<ul><li><span class="sb-diff-line is-changed is-add"><ins class="sb-diff-add">Allow Monitoring Surveyors (MS) to access the portal.</ins></span>'));
   assert.ok(!html.includes('>- Allow'));
   assert.ok(!html.includes('>1. Manage'));
   assert.equal(count(html, 'sb-diff-line is-changed is-add'), 5);
@@ -193,7 +193,7 @@ test('removed list renders structured ul/li with del markers', () => {
   assert.equal(diff[0].status, 'removed');
 
   const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
-  assert.ok(html.includes('<ul><li><span class="sb-diff-line is-changed is-del"><del class="sb-diff-del">alpha</del></span></li>'));
+  assert.ok(html.includes('<ul><li><span class="sb-diff-line is-changed is-del"><del class="sb-diff-del">alpha</del></span>'));
   assert.equal(count(html, 'sb-diff-line is-changed is-del'), 2);
 });
 

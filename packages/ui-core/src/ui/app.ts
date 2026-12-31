@@ -10542,21 +10542,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     let editableEl = commonEl.closest('[contenteditable="true"]') as HTMLElement | null;
     if (!editableEl && !session.activeEditor) {
-      let blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      const blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const blockId = blockEl?.dataset.blockId;
       const selectedStr = sel.toString();
       if (blockEl && blockId) {
-        if (blockEl.classList.contains('sb-diff-block')) {
-          if (blockEl.classList.contains('sb-diff-removed')) return null;
-          const activeDiff = diffEntries.find((entry) => entry.newBlock?.id === blockId);
-          if (activeDiff) {
-            compare.acceptEntry(activeDiff.id);
-            recomputeDiffs();
-            renderDocument();
-            blockEl = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
-            if (!blockEl) return null;
-          }
-        }
+        // A selection never accepts a change: a highlighted block has no selection actions.
+        if (blockEl.classList.contains('sb-diff-block')) return null;
         const blocks = parseSpecBlocks(session.currentText);
         const idx = blocks.findIndex((b) => b.id === blockId);
         const block = idx >= 0 ? blocks[idx] : null;
