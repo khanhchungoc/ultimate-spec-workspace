@@ -12203,6 +12203,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if (isFindKey || isReplaceKey) {
       e.preventDefault();
       e.stopPropagation();
+      if (linkController.handleFindKey(isReplaceKey)) return;
       specPage.reveal();
       findBar.open(isReplaceKey);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -12261,6 +12262,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     } else if (e.key === 'Escape') {
       if (e.defaultPrevented) return;
+      // Search inside the preview sheet closes itself first; the sheet stays.
+      if ((e.target as HTMLElement | null)?.closest?.('.sb-link-modal :is(.sb-find-bar, .cm-search)')) return;
       if (document.querySelector('.sb-lightbox-backdrop')) {
         closeInlineLightbox?.();
         closeInlineLightbox = null;

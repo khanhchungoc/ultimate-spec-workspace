@@ -23,7 +23,7 @@ import {
   type LanguageSupport,
   type StreamParser,
 } from '@codemirror/language';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { highlightSelectionMatches, searchKeymap, openSearchPanel, search } from '@codemirror/search';
 import { unifiedMergeView } from '@codemirror/merge';
 import { classHighlighter } from '@lezer/highlight';
 import { json } from '@codemirror/lang-json';
@@ -61,6 +61,8 @@ export interface CodeFileView {
   setBaseline(baseline: string | null): void;
   lineCount(): number;
   selectRange(from: number, to: number): void;
+  /** Opens the search panel of the editor. */
+  openSearch(): void;
   /** Re-indents JSON; returns false when the text is not valid JSON. */
   format(): boolean;
   selection(): CodeSelection | null;
@@ -217,6 +219,8 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
         indentOnInput(),
         bracketMatching(),
         highlightSelectionMatches(),
+        // In a preview the search panel is at the top: at the bottom it lands in the middle of the sheet.
+        search({ top: Boolean(opts.readOnly) }),
         syntaxHighlighting(classHighlighter),
         keymap.of([{ key: 'Shift-Alt-f', run: () => (api.format(), true) }, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...searchKeymap, indentWithTab]),
         ...(lang ? [lang] : []),
@@ -263,6 +267,7 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
       view.dispatch({ effects: diffSlot.reconfigure(diffExt(baseline)) });
     },
     lineCount: () => view.state.doc.lines,
+    openSearch: () => void openSearchPanel(view),
     selectRange(from: number, to: number) {
       // Offsets count from getText(); the editor counts every line break as one character.
       const inEditor = (offset: number) => asEditorText(current.slice(0, Math.max(0, offset))).length;

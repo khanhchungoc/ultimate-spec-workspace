@@ -25,6 +25,7 @@ import './styles/app/diagrams.css';
 import './styles/app/diagram-creator.css';
 import './styles/app/diffs.css';
 import './styles/app/previews.css';
+import './styles/app/lightbox.css';
 import './styles/app/undo-and-move.css';
 import './styles/app/action-bar.css';
 import './styles/app/comments.css';

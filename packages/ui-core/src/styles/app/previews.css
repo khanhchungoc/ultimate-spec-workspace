@@ -212,60 +212,6 @@
   margin-top: var(--space-4);
 }
 
-.sb-lightbox-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--sb-z-modal) + 200);
-  background: var(--sb-overlay-strong);
-  display: flex;
-  flex-direction: column;
-}
-
-.sb-lightbox-bar {
-  justify-content: space-between;
-}
-
-.sb-lightbox-title {
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-}
-
-.sb-lightbox-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  flex-shrink: 0;
-}
-
-.sb-lightbox-zoom-label {
-  min-width: 44px;
-  text-align: center;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.sb-lightbox-stage {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  user-select: none;
-}
-
-.sb-lightbox-stage.is-dragging {
-  cursor: grabbing;
-}
-
-.sb-lightbox-img {
-  max-width: 90vw;
-  max-height: 82vh;
-  object-fit: contain;
-  transform-origin: center center;
-  transition: transform 0.05s linear;
-}
-
 /* Excel & Delimited Data Preview */
 /* Laid out like a spreadsheet app: filter on top, the grid takes all free height, sheet tabs along the bottom. */
 .sb-spreadsheet-preview {

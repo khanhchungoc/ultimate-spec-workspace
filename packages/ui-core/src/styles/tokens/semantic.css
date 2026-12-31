@@ -148,6 +148,10 @@
   --sb-error-fg: #fef2f2;
   --sb-overlay: rgba(0, 0, 0, 0.5);
   --sb-overlay-strong: rgba(15, 23, 42, 0.88);
+  /* Text and controls on the strong overlay (image viewer), the same in every theme. */
+  --sb-overlay-fg: #ffffff;
+  --sb-overlay-control: rgba(255, 255, 255, 0.14);
+  --sb-overlay-control-hover: rgba(255, 255, 255, 0.28);
   --sb-checker-bg: #ffffff;
   --sb-checker-cell: #e6e6e6;
 

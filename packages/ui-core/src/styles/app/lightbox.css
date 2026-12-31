@@ -1,0 +1,83 @@
+/* Image viewer over the page: pan and zoom on a dark backdrop. */
+.sb-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--sb-z-modal) + 200);
+  background: var(--sb-overlay-strong);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Dark like the backdrop, so that nobody takes it for the page toolbar. */
+.sb-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  box-sizing: border-box;
+  min-height: var(--sb-bar-height);
+  padding: var(--space-12) var(--space-16);
+  color: var(--sb-overlay-fg);
+}
+
+.sb-lightbox-bar .sb-btn:not(.primary) {
+  background: var(--sb-overlay-control);
+  border-color: transparent;
+  color: var(--sb-overlay-fg);
+}
+
+.sb-lightbox-bar .sb-btn:not(.primary):hover {
+  background: var(--sb-overlay-control-hover);
+}
+
+.sb-lightbox-bar .sb-btn.sb-lightbox-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin-left: var(--space-12);
+  border-radius: var(--radius-pill);
+}
+
+.sb-lightbox-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-lightbox-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex-shrink: 0;
+}
+
+.sb-lightbox-zoom-label {
+  min-width: 44px;
+  text-align: center;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-lightbox-stage {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+}
+
+.sb-lightbox-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.sb-lightbox-img {
+  max-width: 90vw;
+  max-height: 82vh;
+  object-fit: contain;
+  transform-origin: center center;
+  transition: transform 0.05s linear;
+}
