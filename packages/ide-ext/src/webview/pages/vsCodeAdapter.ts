@@ -365,6 +365,10 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
         call('remoteComments', {
           request: { op: 'fetchComments', ticket, forceRefresh: opts?.forceRefresh },
         }) as Promise<import('../../../../shared/src/remoteComments.ts').RemoteCommentsFetchResult>,
+      fetchStatus: (ticket) =>
+        call('remoteComments', { request: { op: 'fetchStatus', ticket } }) as Promise<
+          import('../../../../shared/src/remoteStatus.ts').RemoteTicketStatusResult
+        >,
       runAction: (platform, action) =>
         call('remoteComments', { request: { op: 'runAction', platform, action } }) as Promise<
           import('../../../../shared/src/remoteComments.ts').RemoteCliActionResult

@@ -19,6 +19,7 @@ import type {
   RemoteImageFetchRequest,
   RemoteImageFetchResult,
 } from '../../shared/src/remoteCommentsReply.ts';
+import type { RemoteTicketStatusResult } from '../../shared/src/remoteStatus.ts';
 import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { TextHit } from './search.ts';
 import type { ReadSpecFile, SavedSpecStore } from './specSource.ts';
@@ -29,6 +30,8 @@ export interface RemoteCommentsAccess {
   checkStatus(platform: RemoteTrackerPlatform): Promise<RemoteCliStatus>;
   fetchComments(ticket: RemoteTicketRef, options?: { forceRefresh?: boolean }): Promise<RemoteCommentsFetchResult>;
   runAction(platform: RemoteTrackerPlatform, action: RemoteCliAction): Promise<RemoteCliActionResult>;
+  /** The current status of a ticket, for the Board, the List and the header of a spec. */
+  fetchStatus?(ticket: RemoteTicketRef): Promise<RemoteTicketStatusResult>;
   fetchImage?(req: RemoteImageFetchRequest): Promise<RemoteImageFetchResult>;
   postComment?(payload: RemoteCommentPostPayload): Promise<RemoteCommentPostResult>;
 }

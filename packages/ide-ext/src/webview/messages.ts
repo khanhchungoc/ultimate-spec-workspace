@@ -26,11 +26,13 @@ import type {
   RemoteImageFetchRequest,
   RemoteImageFetchResult,
 } from '../../../shared/src/remoteCommentsReply.ts';
+import type { RemoteTicketStatusResult } from '../../../shared/src/remoteStatus.ts';
 import type { MenuAction } from './menuActions.ts';
 
 export type RemoteCommentsHostRequest =
   | { op: 'checkStatus'; platform: RemoteTrackerPlatform }
   | { op: 'fetchComments'; ticket: RemoteTicketRef; forceRefresh?: boolean }
+  | { op: 'fetchStatus'; ticket: RemoteTicketRef }
   | { op: 'runAction'; platform: RemoteTrackerPlatform; action: RemoteCliAction }
   | { op: 'fetchImage'; req: RemoteImageFetchRequest }
   | { op: 'postComment'; payload: RemoteCommentPostPayload };
@@ -40,7 +42,8 @@ export type RemoteCommentsHostResponse =
   | RemoteCommentsFetchResult
   | RemoteCliActionResult
   | RemoteImageFetchResult
-  | RemoteCommentPostResult;
+  | RemoteCommentPostResult
+  | RemoteTicketStatusResult;
 
 /** A request of the page, and what the extension answers. */
 interface Call<Args = NoArgs, Result = void> {

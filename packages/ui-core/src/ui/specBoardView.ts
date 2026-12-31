@@ -25,6 +25,7 @@ import { createSpecConfigFile, createSpecPins, createTeamSetupSync } from './spe
 import { labelSpecRefs } from './specHeaderExtras.ts';
 import { createSpecFoldersView } from './specFoldersView.ts';
 import { specFiles, type SpecFiles } from './specTree.ts';
+import { ticketStatusStore } from './ticketStatus.ts';
 import type { StoryMapData } from './storyMap.ts';
 
 export interface SpecBoardDeps {
@@ -223,6 +224,12 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** The items that `boardVisuals` was made of. */
   let boardVisualsOf: readonly SpecItem[] | null = null;
   const boardTickets = createBoardTickets((path) => textOf(path));
+  const ticketStatuses = adapter.capabilities.remoteComments ? ticketStatusStore(adapter.remoteComments) : null;
+  ticketStatuses?.subscribe(() => {
+    if (!activeBoardPage) return;
+    if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
+    else redrawItemPage();
+  });
   /** Specs changed while this tab was hidden. */
   let specsStale = false;
   /** The files in the folders of stories, and what they were made of. */
@@ -376,7 +383,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   }
 
   function mountPage(container: HTMLElement, view: SpecTab) {
-    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), pinning: pins.canEdit(), folder: session.settings.specFolders?.roots?.[0], visuals: boardVisuals, files: readBoardFiles(), tickets: boardTickets(boardVisuals, boardItems, boardModel?.unmarked, session.knownFiles, session.settings.remoteComments), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
+    const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), pinning: pins.canEdit(), folder: session.settings.specFolders?.roots?.[0], visuals: boardVisuals, files: readBoardFiles(), tickets: boardTickets(boardVisuals, boardItems, boardModel?.unmarked, session.knownFiles, session.settings.remoteComments), ticketStatus: ticketStatuses?.lookup(), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
     if (activeBoardPage && pageContainer !== container) destroyBoardPage();
     if (activeBoardPage) {
       activeBoardPage.update(data);

@@ -114,7 +114,7 @@ function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData): string
   const status = item?.status ? renderStatusPillHtml(item.status) : '';
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
-  return `${specTrailHtml(model, node, changeHtml(data, item))}<div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${urgent}</div>${aboutHtml(node, data)}`;
+  return `${specTrailHtml(model, node, changeHtml(data, item))}<div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${ticketHtml(data, item)}${urgent}</div>${aboutHtml(node, data)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -196,11 +196,13 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item, isReadable && !isStory));
-  meta.push(kindHtml(item), ticketHtml(marks, item));
+  meta.push(kindHtml(item));
   // The column title already says a status with the same name.
   if (isStory && item.status.trim() && statusKey(item.status) !== statusKey(COLUMN_NAMES[column ?? 'none'])) {
     meta.push(`<span class="sb-bp-state sb-truncate" title="${escapeHtml(item.status)}">${hidden('Status: ')}${escapeHtml(item.status)}</span>`);
   }
+  // Beside the spec's own status.
+  meta.push(ticketHtml(marks, item));
   if (stages) meta.push(stageHtml(stages));
   const inside = itemsHtml(marks, item, state, node?.children ?? [], found);
   const buttons = visualsHtml(marks, item) + inside.button + filesButtonHtml(marks, item, state);
@@ -273,13 +275,15 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     // A row has no button for the visuals, so a changed wireframe shows as a dot.
     const isBelow = hasChangeBelow(marks, node) || visualChangeOf(marks, item) !== undefined;
     const ticket = ticketHtml(marks, item), change = changeHtml(marks, item, node, 'data-bp-peek', isBelow);
-    if (ticket) hasTickets = true;
+    // A live status stands below the spec's own status. A link alone stays beside the name.
+    const [link, live] = marks.ticketStatus ? ['', ticket] : [ticket, ''];
+    if (link) hasTickets = true;
     if (change) hasChanges = true;
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}<div class="sb-bp-item-end">${pinHtml(marks, item)}${copyHtml(item)}<span class="sb-bp-slot sb-bp-slot-ticket">${ticket}</span><span class="sb-bp-slot sb-bp-slot-change">${change}</span></div></div></td>` +
-      `<td>${isStory ? `<span class="sb-bp-line sb-bp-status" title="${status}">${icon}<span>${status}</span></span>` : status}</td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}<div class="sb-bp-item-end">${pinHtml(marks, item)}${copyHtml(item)}<span class="sb-bp-slot sb-bp-slot-ticket">${link}</span><span class="sb-bp-slot sb-bp-slot-change">${change}</span></div></div></td>` +
+      `<td>${isStory ? `<span class="sb-bp-line sb-bp-status" title="${status}">${icon}<span>${status}</span></span>` : status}${live}</td>` +
       `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
       `</tr>` +
@@ -747,7 +751,7 @@ export function createBoardPage(
       const focused = container.ownerDocument?.activeElement;
       const focus = focused && container.contains(focused) ? FOCUS_KEYS.find((name) => focused.hasAttribute(name)) : undefined;
       const sameScope = next.scope === current.scope;
-      if (sameScope && next.model === current.model && next.sort === current.sort && next.times === current.times && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.tickets === current.tickets && next.files === current.files && next.widths === current.widths && next.failed === current.failed && next.about?.summary === current.about?.summary && next.page?.tabs === current.page?.tabs) return;
+      if (sameScope && next.model === current.model && next.sort === current.sort && next.times === current.times && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.tickets === current.tickets && next.ticketStatus === current.ticketStatus && next.files === current.files && next.widths === current.widths && next.failed === current.failed && next.about?.summary === current.about?.summary && next.page?.tabs === current.page?.tabs) return;
       const keepTools = sameScope && next.view === current.view && hasTools(current) && hasTools(next);
       const scrollTop = scroller.scrollTop;
       current = next;

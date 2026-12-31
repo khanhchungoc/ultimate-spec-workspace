@@ -1,5 +1,5 @@
 /** Which specs on the Board link to a Jira issue or an ADO work item. The rules are those of the Comments tab. */
-import { resolveSpecRemoteReference, type RemoteCommentsConfig, type RemoteTrackerPlatform } from '../../../shared/src/remoteComments.ts';
+import { resolveSpecRemoteReference, type RemoteCommentsConfig, type RemoteTicketRef, type RemoteTrackerPlatform } from '../../../shared/src/remoteComments.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { siblingSpecPaths } from './remoteCommentsFeature.ts';
 
@@ -7,6 +7,8 @@ export interface BoardTicket {
   platform: RemoteTrackerPlatform;
   /** The ticket. Without it, the spec names several. */
   url?: string;
+  /** What to ask for the status. */
+  ref?: RemoteTicketRef;
   /** Several tickets, of both trackers. */
   mixed?: boolean;
 }
@@ -25,7 +27,7 @@ export function findBoardTickets(
     if (!path || row || unmarked.has(key)) continue;
     const siblingFiles = siblingSpecPaths(knownFiles, path).map((p) => ({ path: p, content: textOf(p) }));
     const found = resolveSpecRemoteReference({ path, content: textOf(path), siblingFiles }, config);
-    if (found.kind === 'resolved') tickets.set(key, { platform: found.ref.platform, url: found.ref.url });
+    if (found.kind === 'resolved') tickets.set(key, { platform: found.ref.platform, url: found.ref.url, ref: found.ref });
     else if (found.kind === 'ambiguous') {
       const { platform } = found.candidates[0].ref;
       tickets.set(key, { platform, mixed: found.candidates.some((c) => c.ref.platform !== platform) });

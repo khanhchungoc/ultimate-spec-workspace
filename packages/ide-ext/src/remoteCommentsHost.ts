@@ -14,6 +14,7 @@ import type { RemoteCommentsHostResponse } from './webview/messages.ts';
 import { createRemoteCommentsCli } from './remoteCommentsCli';
 import { createRemoteCommentsMedia } from './remoteCommentsMedia';
 import { createRemoteCommentsTerminal } from './remoteCommentsTerminal';
+import { fetchTicketStatus } from './remoteStatusCli';
 
 const VALID_ACTIONS = new Set<RemoteCliAction>([
   'login',
@@ -122,6 +123,9 @@ export async function handleRemoteCommentsRequest(raw: unknown): Promise<RemoteC
   if (req.op === 'fetchComments') {
     const ticket = parseTicketRef(req.ticket);
     return sharedCli.fetchComments(ticket, { forceRefresh: req.forceRefresh === true });
+  }
+  if (req.op === 'fetchStatus') {
+    return fetchTicketStatus(parseTicketRef(req.ticket));
   }
   if (req.op === 'runAction') {
     if (!isPlatform(req.platform)) throw new Error('Invalid platform.');

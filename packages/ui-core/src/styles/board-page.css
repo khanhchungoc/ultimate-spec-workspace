@@ -212,6 +212,11 @@
 /* The ticket mark keeps the height of its line. */
 .sb-bp .sb-bp-ticket { margin-block: calc(-1 * var(--space-2)); color: var(--sb-muted); opacity: 0.5; }
 .sb-bp .sb-bp-ticket:is(:hover, :focus-visible) { background: var(--sb-action-hover); color: var(--sb-accent); opacity: 1; }
+/* With the live status it is an outlined label, unlike the filled pill of the spec's own status. */
+.sb-bp .sb-bp-ticket.is-label { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; margin-block: 0; padding: 0 var(--space-6); border: 1px solid var(--sb-border); border-radius: var(--radius-sm); font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: var(--leading-normal); opacity: 1; }
+.sb-bp-ticket.is-label > svg { flex: none; }
+.sb-bp .sb-bp-ticket.is-label[data-state="unavailable"] { border-style: dashed; }
+.sb-bp .sb-bp-list .sb-bp-ticket.is-label { display: flex; width: fit-content; max-width: 192px; margin-top: var(--space-2); }
 .sb-bp-high { color: var(--sb-spec-high); }
 .sb-bp-medium { color: var(--sb-spec-medium); }
 .sb-bp-low { color: var(--sb-spec-low); }
@@ -295,6 +300,7 @@
   .sb-bp-edge { display: none; }
   .sb-bp-list :is(th, td):nth-child(2) { max-width: 160px; }
   .sb-bp-list { --sb-bp-step: 8px; }
+  .sb-bp .sb-bp-list .sb-bp-ticket.is-label { max-width: 144px; }
 }
 
 /* Too narrow for one row: the tools take a second line, below the line of the tabs. */
