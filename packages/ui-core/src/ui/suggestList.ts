@@ -162,7 +162,7 @@ export function renderSuggestionsHtml(
           return (
             `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}"${expandedAttr} data-addr-idx="${idx}"${titleAttr}>` +
             `${toggleHtml}${itemIconHtml(item, isExpanded)}` +
-            `<span class="sb-addr-item-label sb-truncate">${highlightHtml(item.label, query)}</span>` +
+            `<span class="sb-addr-item-label sb-truncate">${highlightHtml(item.label, query, item.group === 'files' || item.group === 'folders')}</span>` +
             (detailHtml ? `<span class="sb-addr-item-detail sb-truncate">${detailHtml}</span>` : '') +
             (opts.folderSearch && item.kind === 'dir' && !item.missing
               ? `<button type="button" class="sb-addr-folder-search sb-icon-btn is-sm" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`

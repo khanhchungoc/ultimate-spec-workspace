@@ -1,6 +1,7 @@
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
+  matchOrderedTokenRanges,
   matchRanges,
   type SearchScope,
   type SuggestGroupKind,
@@ -19,11 +20,12 @@ export function isImeComposingEnter(e: KeyboardEvent): boolean {
   return Boolean(e.isComposing || e.keyCode === 229);
 }
 
-/** Escape `value` and wrap literal case-insensitive query occurrences in `<mark>`. */
-export function highlightHtml(value: string, query: string): string {
+/** Escape `value` and wrap matched query occurrences in `<mark>`. */
+export function highlightHtml(value: string, query: string, orderedTokens = false): string {
+  const ranges = orderedTokens ? matchOrderedTokenRanges(value, query) : matchRanges(value, query);
   let cursor = 0;
   let html = '';
-  for (const { start, end } of matchRanges(value, query)) {
+  for (const { start, end } of ranges) {
     html += `${escapeHtml(value.slice(cursor, start))}<mark class="sb-search-highlight">${escapeHtml(value.slice(start, end))}</mark>`;
     cursor = end;
   }

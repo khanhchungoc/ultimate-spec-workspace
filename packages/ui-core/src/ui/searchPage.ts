@@ -456,7 +456,7 @@ export function renderSearchPageResultsHtml(
         `<button type="button" class="sb-sp-row-main" data-sp-idx="${idx}">` +
         `${itemIconHtml(item, isDirExpanded, 15)}` +
         `<span class="sb-sp-row-text">` +
-        `<span class="sb-sp-row-label sb-truncate">${highlightHtml(item.label, model.query)}</span>` +
+        `<span class="sb-sp-row-label sb-truncate">${highlightHtml(item.label, model.query, item.group === 'files' || item.group === 'folders')}</span>` +
         (detailHtml ? `<span class="sb-sp-row-detail sb-truncate">${detailHtml}</span>` : '') +
         `</span>` +
         `</button>` +
