@@ -276,7 +276,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     const isBelow = hasChangeBelow(marks, node) || visualChangeOf(marks, item) !== undefined;
     const ticket = ticketHtml(marks, item), change = changeHtml(marks, item, node, 'data-bp-peek', isBelow);
     // A live status stands below the spec's own status. A link alone stays beside the name.
-    const [link, live] = marks.ticketStatus ? ['', ticket] : [ticket, ''];
+    const [link, live] = ticket.includes('is-label') ? ['', ticket] : [ticket, ''];
     if (link) hasTickets = true;
     if (change) hasChanges = true;
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';

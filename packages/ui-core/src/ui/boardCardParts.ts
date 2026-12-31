@@ -143,32 +143,27 @@ export function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: 
   return `<span class="sb-bp-change${own.cls}"${item?.path ? ` ${opens}="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
-/** What the button says, and its hint. */
-function ticketText(ticket: BoardTicket, lookup: TicketStatusLookup | undefined): { text: string; hint: string; state: string } {
+/** The status for the label, empty if there is none to show, and the hint. */
+function ticketText(ticket: BoardTicket, lookup: TicketStatusLookup | undefined): { label: string; hint: string } {
   const name = ticket.platform === 'jira' ? 'Jira' : 'ADO';
-  if (!ticket.url) {
-    return { text: 'Several tickets', state: 'several', hint: `Several ${ticket.mixed ? 'Jira/ADO' : name} tickets. Open the spec to choose.` };
-  }
+  if (!ticket.url) return { label: '', hint: `Several ${ticket.mixed ? 'Jira/ADO' : name} tickets. Open the spec to choose.` };
   const found = lookup && ticket.ref ? lookup(ticket.ref) : null;
-  if (!found) return { text: '', state: '', hint: `Linked to ${name}` };
-  if (found.state === 'ok') return { text: `${name}: ${found.status}`, state: found.state, hint: `${name}: ${found.status}. Open the ticket.` };
-  if (found.state === 'loading') return { text: `${name}: …`, state: found.state, hint: `${name}: reading the status. Open the ticket.` };
-  return { text: 'Status unavailable', state: found.state, hint: `${name} status unavailable. ${found.reason} Open the ticket.` };
+  if (found?.state !== 'ok') return { label: '', hint: `Linked to ${name}` };
+  return { label: found.status, hint: `${name}: ${found.status}. Open the ticket.` };
 }
 
 /**
- * The mark of a spec with a ticket: its status where the host can read one, else a small link. A click opens the ticket,
+ * The mark of a spec with a ticket: its status where the host can read it, else a small link. A click opens the ticket,
  * or the spec if it names several. No ticket number.
  */
 export function ticketHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const ticket = item && marks.tickets?.get(item.key);
   if (!ticket || changeOf(marks, item)?.kind === 'deleted') return '';
-  const { text, hint, state } = ticketText(ticket, marks.ticketStatus);
-  const label = marks.ticketStatus && text;
+  const { label, hint } = ticketText(ticket, marks.ticketStatus);
   const action = ticket.url ? 'data-bp-ticket' : 'data-bp-peek';
   const look = label ? 'sb-bp-ticket is-label' : 'sb-bp-ticket sb-icon-btn is-sm';
   const inside = `${iconSvg('external', 11)}${label ? `<span class="sb-truncate">${escapeHtml(label)}</span>` : ''}`;
-  return `<button type="button" class="${look}"${label ? ` data-state="${state}"` : ''} ${action}="${escapeHtml(item.key)}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">${inside}</button>`;
+  return `<button type="button" class="${look}" ${action}="${escapeHtml(item.key)}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">${inside}</button>`;
 }
 
 /** The pin button of a parent, on a card or a list row. A deleted item has none. */

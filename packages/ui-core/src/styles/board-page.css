@@ -215,7 +215,6 @@
 /* With the live status it is an outlined label, unlike the filled pill of the spec's own status. */
 .sb-bp .sb-bp-ticket.is-label { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; margin-block: 0; padding: 0 var(--space-6); border: 1px solid var(--sb-border); border-radius: var(--radius-sm); font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: var(--leading-normal); opacity: 1; }
 .sb-bp-ticket.is-label > svg { flex: none; }
-.sb-bp .sb-bp-ticket.is-label[data-state="unavailable"] { border-style: dashed; }
 .sb-bp .sb-bp-list .sb-bp-ticket.is-label { display: flex; width: fit-content; max-width: 192px; margin-top: var(--space-2); }
 .sb-bp-high { color: var(--sb-spec-high); }
 .sb-bp-medium { color: var(--sb-spec-medium); }
