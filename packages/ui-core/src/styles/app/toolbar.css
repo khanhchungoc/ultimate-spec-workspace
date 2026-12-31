@@ -280,7 +280,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--sb-accent);
-  background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--sb-accent) 12%, var(--sb-bg));
   white-space: nowrap;
 }
 
