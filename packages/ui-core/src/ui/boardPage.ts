@@ -155,15 +155,19 @@ const kindHtml = (item: SpecItem): string =>
     ? `<span class="sb-bp-kind">${hidden('Type: ')}${escapeHtml(item.kind[0].toUpperCase() + item.kind.slice(1))}</span>`
     : '';
 
-/** A stop sign with the IDs that block the story, or a clock with the IDs that a non-started story depends on. On a card, only the stop sign. */
+/** A stop sign with the IDs that block the story, or a clock with the IDs that a non-started story depends on. On a card, only the stop sign; a list row names one ID. */
 function dependencyHtml(model: SpecModel, item: SpecItem, onCard: boolean): string {
   const open = openDependencies(item, model.items, model.statuses);
   if (!open || (open.kind === 'waiting' && onCard)) return '';
   const blocked = open.kind === 'blocked';
-  const refs = open.keys.map((k, i) => (i < open.keys.length - 1 ? `<span class="sb-bp-ref-part">${refHtml(model, k, blocked)},</span>` : refHtml(model, k, blocked))).join(' ');
-  return blocked
-    ? `<span class="sb-bp-blocked">${iconSvg('stop', 14)}<span>${hidden('Blocked by ')}${refs}</span></span>`
-    : `<span class="sb-bp-waiting" title="Depends on">${iconSvg('clock', 14)}<span>${hidden('Depends on ')}${refs}</span></span>`;
+  // A list row is one line: the other IDs are a count, and the hint names them all.
+  const keys = onCard ? open.keys : open.keys.slice(0, 1);
+  const more = open.keys.length - keys.length;
+  const refs = keys.map((k, i) => (i < keys.length - 1 ? `<span class="sb-bp-ref-part">${refHtml(model, k, blocked)},</span>` : refHtml(model, k, blocked))).join(' ') + (more ? ` +${more}` : '');
+  const word = blocked ? 'Blocked by' : 'Depends on';
+  const names = open.keys.map((k) => model.items.get(k)!).map((other) => `${other.id} ${other.title}`.trim()).join(', ');
+  const hint = onCard ? (blocked ? '' : word) : `${word} ${names}`;
+  return `<span class="sb-bp-${blocked ? 'blocked' : 'waiting'}"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${iconSvg(blocked ? 'stop' : 'clock', 14)}<span>${hidden(`${word} `)}${refs}</span></span>`;
 }
 
 function conflictHtml(model: SpecModel, item: SpecItem): string {
@@ -256,10 +260,10 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
       ? `<button type="button" class="sb-bp-twist" data-bp-toggle="${key}" aria-expanded="${open}" aria-label="${branch ? 'Items' : 'Files'} in ${escapeHtml(node.title)}"${locked ? ' disabled' : ''}>${treeChevronHtml(open)}</button>`
       : spacer;
     const name = !isStory
-      ? `<button type="button" class="sb-bp-name" data-bp-scope="${key}" title="Open the board of this item">${escapeHtml(node.title)}</button>`
+      ? `<button type="button" class="sb-bp-name sb-truncate" data-bp-scope="${key}" title="${escapeHtml(node.title)}">${escapeHtml(node.title)}</button>`
       : item.path
-      ? `<button type="button" class="sb-bp-name" data-bp-peek="${key}" aria-haspopup="dialog">${escapeHtml(node.title)}</button>`
-      : `<span class="sb-bp-name">${escapeHtml(node.title)}</span>`;
+      ? `<button type="button" class="sb-bp-name sb-truncate" data-bp-peek="${key}" aria-haspopup="dialog" title="${escapeHtml(node.title)}">${escapeHtml(node.title)}</button>`
+      : `<span class="sb-bp-name sb-truncate" title="${escapeHtml(node.title)}">${escapeHtml(node.title)}</span>`;
     const priority = item && isStory ? priorityOf(item) : null;
     const stages = item && isStory && item.stages?.length ? item.stages : null;
     const notes = item ? dependencyHtml(model, item, false) + conflictHtml(model, item) : '';
@@ -275,7 +279,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
       `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}<div class="sb-bp-item-end">${pinHtml(marks, item)}${copyHtml(item)}<span class="sb-bp-slot sb-bp-slot-ticket">${ticket}</span><span class="sb-bp-slot sb-bp-slot-change">${change}</span></div></div></td>` +
-      `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
+      `<td>${isStory ? `<span class="sb-bp-line sb-bp-status" title="${status}">${icon}<span>${status}</span></span>` : status}</td>` +
       `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
       `</tr>` +
