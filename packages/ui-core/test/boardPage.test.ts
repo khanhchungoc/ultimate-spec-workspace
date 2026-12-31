@@ -83,6 +83,15 @@ test('stage word is the current stage', () => {
   assert.ok(html.includes('BA: Published, Dev: Not started, Test: Not started'));
 });
 
+test('the stage bar shows in every column, on cards and in the list', () => {
+  const stages: SpecItem['stages'] = [{ name: 'BA', value: 'Published', state: 'done' }];
+  for (const status of ['To Do', 'Doing', 'Done']) {
+    const d = data([item('a.md', { status, stages })]);
+    assert.equal(count(render(d), 'class="sb-bp-stage"'), 1, `card, ${status}`);
+    assert.equal(count(render({ ...d, view: 'list' }, { expanded: [':no-parent'] }), 'class="sb-bp-stage"'), 1, `list, ${status}`);
+  }
+});
+
 test('new and changed files have the mark of the file list, and parents have a dot', () => {
   const d = data([epic, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md')]);
   assert.equal(render(d).includes('sb-tree-change'), false);
