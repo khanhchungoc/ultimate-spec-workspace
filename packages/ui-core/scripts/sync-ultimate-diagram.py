@@ -230,7 +230,8 @@ def main() -> None:
             io_path = type_dir / "io.js"
             mermaid_path = type_dir / "mermaid.js"
             if io_path.is_file() and not mermaid_path.is_file():
-                io_src = io_path.read_text(encoding="utf8")
+                xml_path = type_dir / "xml.js"
+                io_src = (xml_path.read_text(encoding="utf8") + "\n" if xml_path.is_file() else "") + io_path.read_text(encoding="utf8")
                 io_fn = (
                     f"export function createBpmnIO() {{\n"
                     f"{io_src}\n"
@@ -254,6 +255,10 @@ def main() -> None:
             shell_helpers = [
                 (assets / "shell" / name).read_text(encoding="utf8")
                 for name in meta.get("shellHelpers", ())
+            ]
+            shell_helpers += [
+                (type_dir / name).read_text(encoding="utf8")
+                for name in meta.get("engineHelpers", ())
             ]
             route_path = type_dir / "route.js"
             route_src = route_path.read_text(encoding="utf8") if route_path.is_file() else ""
