@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  SPEC_SORTS, ancestorsOf, boardCards, buildSpecModel, canPin, columnCounts, findDeletedSpecs, itemColumn, lastIdParts, mapRows, searchSpecs,
+  SPEC_SORTS, ancestorsOf, boardCards, buildSpecModel, canPin, columnCounts, findDeletedSpecs, itemColumn, lastIdParts, mapRows, carriedQuery, searchSpecs,
   shortenIds, sortChildren, sortSpecs, specFilePath,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, specFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
@@ -93,6 +93,18 @@ test('sorts by priority with the ID as second rule, and searches ID and title', 
   assert.ok(searchSpecs(m.all, `${first.title} us-1`)!.has(first.key));
   assert.equal(searchSpecs(m.all, 'no such words')!.size, 0);
   assert.equal(searchSpecs(m.all, '  '), null);
+});
+
+test('a board opened from a search result keeps the words that find something on it', () => {
+  const m = model(epic, story(26, { title: 'Export the month' }), story(2, { title: 'Pick a date' }));
+  const carried = (query: string) => carriedQuery(m, epic.path, query);
+  assert.equal(carried('US-26'), 'US-26');
+  const own = m.items.get(epic.path)!;
+  assert.equal(carried(`${own.id} us-26`), 'us-26', 'the words that name the epic are dropped');
+  assert.equal(carried(own.id), '', 'only the epic itself matches');
+  assert.equal(carried(`${own.id} nothing`), '');
+  assert.equal(carried('  '), '');
+  assert.equal(carriedQuery(m, 'gone.md', 'us-26'), '');
 });
 
 test('sidebar rows: synthetic paths, counts, state icons and escaped text', () => {
