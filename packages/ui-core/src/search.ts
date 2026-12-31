@@ -146,6 +146,80 @@ export function matchFuzzyRanges(text: string, query: string): SearchMatchRange[
   return ranges;
 }
 
+/**
+ * Match multi-word queries as ordered contiguous substrings left-to-right.
+ * Returns null for single-token queries or when any token fails to match in order.
+ */
+export function matchOrderedTokens(
+  query: string,
+  target: string
+): { score: number; ranges: SearchMatchRange[] } | null {
+  const q = query.trim();
+  if (!q || !target) return null;
+  const tokens = q.split(/\s+/);
+  if (tokens.length < 2) return null;
+
+  const tLower = target.toLowerCase();
+  const normalized = target.replace(/\\/g, '/');
+  const basenameStart = normalized.lastIndexOf('/') + 1;
+
+  const ranges: SearchMatchRange[] = [];
+  let cursor = 0;
+  let score = 50;
+  let firstIdx = -1;
+  let gapTotal = 0;
+
+  for (const tok of tokens) {
+    const tokLower = tok.toLowerCase();
+    const idx = tLower.indexOf(tokLower, cursor);
+    if (idx < 0) return null;
+    if (firstIdx < 0) firstIdx = idx;
+    else gapTotal += idx - cursor;
+
+    const end = idx + tokLower.length;
+    ranges.push({ start: idx, end });
+
+    score += 10 * tok.length;
+    if (isWordBoundary(target, idx)) score += 18;
+    if (end === target.length || SEPARATOR_CHARS.has(target[end])) score += 18;
+    if (idx >= basenameStart) score += 12;
+
+    cursor = end;
+  }
+
+  const startPenalty = firstIdx === 0 || firstIdx === basenameStart ? 0 : Math.min(firstIdx, 20) * 0.5;
+  const gapPenalty = Math.min(gapTotal, 40) * 0.5;
+  const lenPenalty = Math.min(target.length, 120) * 0.1;
+  const total = score - startPenalty - gapPenalty - lenPenalty;
+
+  return { score: Math.round(total * 100) / 100, ranges };
+}
+
+/**
+ * Return literal substring ranges when found; otherwise for multi-word queries,
+ * return merged non-overlapping ranges when all tokens match in typed order.
+ */
+export function matchOrderedTokenRanges(text: string, query: string): SearchMatchRange[] {
+  const literal = matchRanges(text, query);
+  if (literal.length > 0) return literal;
+  const q = query.trim();
+  if (!q || !/\s/.test(q)) return [];
+  const ordered = matchOrderedTokens(q, text);
+  if (!ordered || ordered.ranges.length === 0) return [];
+
+  const merged: SearchMatchRange[] = [{ ...ordered.ranges[0] }];
+  for (let i = 1; i < ordered.ranges.length; i++) {
+    const prev = merged[merged.length - 1];
+    const cur = ordered.ranges[i];
+    if (cur.start <= prev.end) {
+      prev.end = Math.max(prev.end, cur.end);
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
 function normalizeSearchPath(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   return normalized === '.' ? '' : normalized;
@@ -405,6 +479,14 @@ function bookmarkToSuggestItem(
   };
 }
 
+function scoreSuggestTarget(query: string, target: string): number | null {
+  if (!/\s/.test(query)) return fuzzyScore(query, target)?.score ?? null;
+  if (target.toLowerCase().includes(query.toLowerCase())) {
+    return fuzzyScore(query, target)?.score ?? null;
+  }
+  return matchOrderedTokens(query, target)?.score ?? null;
+}
+
 /**
  * Produce grouped, ranked address-bar suggestions for `query`.
  * Code files are excluded from files, headings, recents, and textHits (bookmarks stay visible).
@@ -460,8 +542,8 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
     }
 
     for (const folderPath of folders) {
-      const match = fuzzyScore(q, matchTarget(q, folderPath));
-      if (!match) continue;
+      const score = scoreSuggestTarget(q, matchTarget(q, folderPath));
+      if (score === null) continue;
       byGroup.folders.push({
         group: 'folders',
         id: `folder:${folderPath}`,
@@ -469,14 +551,14 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
         detail: dirnameOf(folderPath),
         path: folderPath,
         kind: 'dir',
-        score: match.score,
+        score,
       });
     }
 
     for (const filePath of files) {
       if (isExcludedCodeFile(filePath) && scope !== 'full') continue;
-      const match = fuzzyScore(q, matchTarget(q, filePath));
-      if (!match) continue;
+      const score = scoreSuggestTarget(q, matchTarget(q, filePath));
+      if (score === null) continue;
       const boost = recentRank.has(filePath) ? 25 + (recentRank.get(filePath) ?? 0) : 0;
       byGroup.files.push({
         group: 'files',
@@ -485,7 +567,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
         detail: dirnameOf(filePath),
         path: filePath,
         kind: 'file',
-        score: match.score + boost,
+        score: score + boost,
       });
     }
 
