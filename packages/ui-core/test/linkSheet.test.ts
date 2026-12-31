@@ -258,3 +258,13 @@ test('Escape gives the focus back, also if the page was drawn again while the sh
   controller.closeAll();
   assert.deepEqual(focused, ['pressed', 'drawn again'], 'a change of page leaves the focus alone');
 });
+
+test('find keys belong to the sheet only while one is open, and replace keys open nothing there', () => {
+  const { root, controller } = setupLink('other.md', 'spec.md');
+  assert.equal(controller.handleFindKey(false), false, 'no sheet: the page handles the key');
+  controller.preview('plan.md');
+  assert.equal(controller.handleFindKey(true), true);
+  assert.equal(root.querySelector('.sb-find-bar'), null);
+  controller.closeAll();
+  assert.equal(controller.handleFindKey(true), false);
+});
