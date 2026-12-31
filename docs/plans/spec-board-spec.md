@@ -166,7 +166,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - Read the stages only from a file with `type: story/progress` in the story folder. Use the table with the columns **Stages** and **Status**.
 - Show a small bar with three parts, in the order BA, Dev, Test, and one word for the current stage, such as "Dev". Green means done, blue means in progress, and gray means not started.
 - The hint gives the exact values, such as "BA: Published, Dev: Initiated, Test: Not started".
-- Show the bar only for stories in progress, on cards, in the List tab, and in the Overview tab.
+- Show the bar for every story with a progress file, in every column: on cards, in the List tab, and in the Overview tab.
 - The current stage is the last stage with a value. If that stage is done, it is the next one.
 - The last status in each stage means done. All other values mean in progress. An empty value means not started.
 - The done values are: Published or Approved for BA, Completed for Dev, and User Story Resolved for Test.

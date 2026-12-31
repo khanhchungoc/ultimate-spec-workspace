@@ -83,6 +83,15 @@ test('stage word is the current stage', () => {
   assert.ok(html.includes('BA: Published, Dev: Not started, Test: Not started'));
 });
 
+test('the stage bar shows in every column, on cards and in the list', () => {
+  const stages: SpecItem['stages'] = [{ name: 'BA', value: 'Published', state: 'done' }];
+  for (const status of ['To Do', 'Doing', 'Done']) {
+    const d = data([item('a.md', { status, stages })]);
+    assert.equal(count(render(d), 'class="sb-bp-stage"'), 1, `card, ${status}`);
+    assert.equal(count(render({ ...d, view: 'list' }, { expanded: [':no-parent'] }), 'class="sb-bp-stage"'), 1, `list, ${status}`);
+  }
+});
+
 test('new and changed files have the mark of the file list, and parents have a dot', () => {
   const d = data([epic, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md')]);
   assert.equal(render(d).includes('sb-tree-change'), false);
@@ -265,13 +274,13 @@ test('board: epics in the "No initiative" group also show', () => {
 test('list: the status icon of a story is in the status column, and the arrow and progress columns need content', () => {
   const stories = [item('a.md', { parent: epic.key, status: 'Doing' }), item('b.md', { parent: epic.key })];
   const inEpic = render({ ...data([epic, ...stories], epic.key), view: 'list' });
-  assert.match(inEpic, /<td><span class="sb-bp-line sb-bp-status"><span[^>]*data-spec-tone="progress"/);
+  assert.match(inEpic, /<td><span class="sb-bp-line sb-bp-status" title="[^"]*"><span[^>]*data-spec-tone="progress"/);
   assert.ok(inEpic.includes('sb-bp-list is-no-progress'));
   assert.equal(inEpic.includes('sb-tree-spacer'), false, 'no row can open, so nothing is indented');
   const all = render({ ...data([epic, ...stories, item('loose.md')]), view: 'list' }, { expanded: [epic.key] });
   assert.equal(all.includes('is-no-progress'), false);
   assert.ok(all.includes('sb-tree-spacer'));
-  assert.ok(all.includes(`class="sb-bp-name" data-bp-scope="${epic.key}"`), 'an epic opens its board, not its file');
+  assert.ok(all.includes(`class="sb-bp-name sb-truncate" data-bp-scope="${epic.key}"`), 'an epic opens its board, not its file');
   const blocked = render({ ...data([epic, stories[1], { ...stories[0], dependsOn: ['b.md'] }], epic.key), view: 'list' });
   assert.equal(blocked.includes('is-no-progress'), false, 'the blocked line needs the column');
 });
@@ -315,7 +324,7 @@ test('nothing on the page opens the full page: titles, IDs and links show the sh
   assert.match(card, /class="sb-bp-ref" data-bp-peek="b\.md"/);
   const list = render({ ...d, view: 'list' });
   assert.match(list, /class="sb-bp-ref" data-bp-peek="b\.md"/);
-  assert.match(list, /class="sb-bp-name" data-bp-peek="a\.md"/);
+  assert.match(list, /class="sb-bp-name sb-truncate" data-bp-peek="a\.md"/);
   // The ID of a parent on its card shows its spec. The header has the ID before its title, which shows no spec.
   assert.match(list, /class="sb-bp-title" data-bp-top [^>]*>Book loans</);
   assert.match(render({ ...d, scope: ALL_SPECS }), /class="sb-bp-id" data-bp-peek="loans\/epic\.md"/);
@@ -754,13 +763,13 @@ test('list: tracks has-tickets and has-changes classes and orders trailing contr
   assert.ok(rowEnd.slice(changeSlotIdx).includes('class="sb-bp-change'));
 });
 
-test('list: waiting dependencies use clock icon, sr-only text, and sb-bp-ref-part for multiple IDs', () => {
+test('list: more than one dependency is one ID and a count, and the hint names them all', () => {
   const waiting = item('c.md', { parent: epic.key, status: 'To Do', dependsOn: ['a.md', 'b.md'] });
   const d = { ...data([epic, item('a.md', { parent: epic.key, id: 'US-1' }), item('b.md', { parent: epic.key, id: 'US-2' }), waiting], epic.key), view: 'list' as const };
   const html = render(d);
-  assert.match(html, /<span class="sb-bp-waiting" title="Depends on"><svg[^>]*>[\s\S]*?<\/svg><span><span class="sb-sr-only">Depends on <\/span><span class="sb-bp-ref-part"><button[^>]*data-bp-peek="a\.md"[^>]*>US-1<\/button>,<\/span> <button[^>]*data-bp-peek="b\.md"[^>]*>US-2<\/button><\/span><\/span>/);
+  assert.match(html, /<span class="sb-bp-waiting" title="Depends on US-1 Title a\.md, US-2 Title b\.md"><svg[^>]*>[\s\S]*?<\/svg><span><span class="sb-sr-only">Depends on <\/span><button[^>]*data-bp-peek="a\.md"[^>]*>US-1<\/button> \+1<\/span><\/span>/);
   const single = render({ ...data([epic, item('a.md', { parent: epic.key, id: 'US-1' }), item('c.md', { parent: epic.key, dependsOn: ['a.md'] })], epic.key), view: 'list' as const });
-  assert.equal(single.includes('sb-bp-ref-part'), false);
+  assert.equal(single.includes(' +'), false);
 });
 
 test('controller: pointerover marks is-blocker for blocked refs and is-dependency for waiting refs', () => {
