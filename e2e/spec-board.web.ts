@@ -1239,6 +1239,25 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story');
   });
 
+  test('a parent in the search results opens its board with the search, and Back keeps the first one', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await allSpecs(page).click();
+    const search = page.getByRole('searchbox', { name: 'Search epics and stories' });
+    const cards = page.locator('.sb-bp-card');
+    await search.fill('US-26');
+    await expect(cards).toHaveCount(1);
+    await openEpic(page, 'Room booking');
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await expect(search).toHaveValue('US-26');
+    await expect(cards).toHaveCount(1);
+    await search.fill('');
+    await expect(cards).not.toHaveCount(1);
+    await page.locator('.sb-bp h1').click();
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await expect(search).toHaveValue('US-26');
+  });
+
   test('a card from inside a file opens the file at its heading, also in a new tab, and Back returns', async ({ page, context }) => {
     const filler = Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join('\n\n');
     await openFolder(page, {

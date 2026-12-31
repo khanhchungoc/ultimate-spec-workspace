@@ -409,3 +409,16 @@ export function searchSpecs(node: SpecNode, query: string): ReadonlySet<string> 
   node.children.forEach((child) => walk(child, ''));
   return shown;
 }
+
+/**
+ * The search of a board, for the board of `key` that a result of it opens. Without the words that only name that
+ * item or one above it, if the whole search finds nothing there. '' if nothing below it matches at all.
+ */
+export function carriedQuery(model: SpecModel, key: string, query: string): string {
+  const node = model.nodes.get(key);
+  if (!node) return '';
+  if (searchSpecs(node, query)?.size) return query;
+  const names = [...ancestorsOf(model, key), node].map(({ item }) => (item ? `${item.id} ${item.title}` : '')).join(' ').toLowerCase();
+  const rest = query.split(/\s+/).filter((word) => !names.includes(word.toLowerCase())).join(' ');
+  return searchSpecs(node, rest)?.size ? rest : '';
+}

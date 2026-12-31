@@ -3,7 +3,7 @@ import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { BOARD_COLUMNS, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import { statusKey } from '../specStatus.ts';
-import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
+import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, columnCounts, boardCards, carriedQuery, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
 import { changeHtml, changeOf, filesButtonHtml, filesHtml, filesKey, filesOf, fileParts, hasChangeBelow, hidden, itemsHtml, itemsKey, mark, pinHtml, ticketHtml, visualChangeOf, visualsHtml, type BoardPageMarks } from './boardCardParts.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuEntry, type ContextMenuItem } from './contextMenu.ts';
@@ -52,7 +52,7 @@ export interface BoardPageHost {
    */
   peekSpec?(path: string, heading: string | null, findOpener: () => HTMLElement | null): void;
   /** Shows another item's board. */
-  openScope(scope: string): void;
+  openScope(scope: string, search?: string): void;
   /** Ends the pick of one folder. */
   showAllFolders?(): void;
   /** Pins or unpins a parent. */
@@ -662,7 +662,8 @@ export function createBoardPage(
     } else if (visuals !== null) {
       host.openVisuals(visuals);
     } else if (scope !== null) {
-      host.openScope(scope);
+      // A result of a search: its board keeps the search.
+      host.openScope(scope, state.query.trim() && el.closest('.sb-bp-results') ? carriedQuery(current.model!, scope, state.query) : undefined);
     } else if (el.getAttribute('data-bp-options') !== null) {
       openOptions(el);
     } else if (view) {

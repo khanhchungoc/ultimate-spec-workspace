@@ -193,3 +193,41 @@ test('pins come from personal workspace settings and ignore the team file', asyn
   await new Promise((resolve) => setTimeout(resolve, 350));
   assert.deepEqual([...board.model()!.pinned], ['personal.md']);
 });
+
+test('a board opened from a search result starts with the search, and Back has the first one again', async () => {
+  const listeners = new Map<string, (event: unknown) => void>();
+  const inputs: string[] = [];
+  let html = '';
+  const docEl = {
+    scrollTop: 0,
+    get innerHTML() { return html; },
+    set innerHTML(next: string) {
+      html = next;
+      const query = /data-bp-input="query"[^>]*value="([^"]*)"/.exec(next);
+      if (query) inputs.push(query[1]);
+    },
+    addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+    removeEventListener: (type: string) => listeners.delete(type),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    contains: () => false,
+  };
+  const { session, board } = openWorkspace({ deps: { docEl: docEl as unknown as HTMLElement } });
+  // A story without a file of its own epic keeps the parent without a file: its board is reused.
+  session.knownFiles = [STORY];
+  await board.refresh();
+  const parent = [...board.model()!.nodes.keys()].find((key) => key !== ALL_SPECS && !board.pageOf(key))!;
+  const show = (scope: string) => {
+    board.setScope(scope);
+    session.activePath = BOARD_VIEW_PATH;
+    board.render();
+  };
+  show(ALL_SPECS);
+  listeners.get('input')!({ target: { value: 'us-1', getAttribute: () => 'query' } });
+  board.open(parent, 'pay');
+  show(parent);
+  assert.equal(inputs.at(-1), 'pay');
+  show(ALL_SPECS);
+  assert.equal(inputs.at(-1), 'us-1');
+  board.destroyPage();
+});

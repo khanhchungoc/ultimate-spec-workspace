@@ -835,3 +835,21 @@ test('list: uses dynamic widths by default and marks is-resized when custom widt
   assert.match(render({ ...base, widths: [120, 90, 180] }), /<table class="sb-bp-list[^"]* is-resized" style="--sb-bp-w1:120px;--sb-bp-w2:90px;--sb-bp-w3:180px">/);
 });
 
+
+test('controller: a result of a search opens its board with the search, a crumb does not', () => {
+  const story = item('s.md', { parent: epic.key, id: 'US-7' });
+  const dom = fakeContainer();
+  const calls: [string, string | undefined][] = [];
+  const page = createBoardPage(dom.element as unknown as HTMLElement, data([epic, story]), {
+    openScope: (scope, search) => calls.push([scope, search]),
+    previewFile: () => {}, openVisuals: () => {}, onSortChange: () => {}, onViewChange: () => {},
+  }, { query: 'ep-1 us-7' });
+  const press = (inResults: boolean) => {
+    const el = { getAttribute: (n: string) => (n === 'data-bp-scope' ? epic.key : null), closest: (s: string) => (inResults && s === '.sb-bp-results' ? {} : null), matches: () => false };
+    dom.listeners.get('click')!({ target: { closest: () => el } });
+  };
+  press(true);
+  press(false);
+  assert.deepEqual(calls, [[epic.key, 'us-7'], [epic.key, undefined]]);
+  page.destroy();
+});

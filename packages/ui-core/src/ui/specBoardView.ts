@@ -93,7 +93,7 @@ export interface SpecBoard {
   /** True when the given virtual path is owned by the Specs view (Board or Spec Folders). */
   handles(path: string): boolean;
   label(scope: string): string;
-  open(scope: string): void;
+  open(scope: string, search?: string): void;
   /** Opens the Spec Folders configuration page in the main tab. */
   openFolders(dir: string, mode: SpecLevelsMode): void;
   /** Offers a dragged file or folder to an open Spec folders page. */
@@ -212,6 +212,12 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   let boardScope = ALL_SPECS;
   /** Search, cards shown and scroll position, for Back. */
   let savedBoard: { scope: string; state: BoardPageState } | null = null;
+  /** A board that a search result opens, with the search that it starts with. */
+  let opening: { scope: string; query: string } | null = null;
+  /** The boards that a search result led away from, for Back. */
+  const returnStates = new Map<string, BoardPageState>();
+  /** The scope of `activeBoardPage`: `boardScope` changes before the page does. */
+  let pageScope = '';
   let boardModel: SpecModel | null = null;
   /** What `boardModel` was made of. */
   let boardItems: SpecItem[] | null = null;
@@ -279,8 +285,10 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
     return item?.path && !item.row && !boardDeleted.includes(item) ? { path: item.path, heading: item.heading } : null;
   }
 
-  function openBoardView(scope: string) {
+  function openBoardView(scope: string, search?: string) {
     if (session.activePath === BOARD_VIEW_PATH && boardScope === scope) return;
+    opening = search === undefined ? null : { scope, query: search };
+    if (opening && activeBoardPage) returnStates.set(boardScope, activeBoardPage.getState());
     filesScope = '';
     places.clear();
     void loadFile(BOARD_VIEW_PATH, scope);
@@ -378,10 +386,22 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   function mountPage(container: HTMLElement, view: SpecTab) {
     const data: BoardPageData = { model: boardModel, failed: boardFailed, scope: boardScope, sort: session.settings.specSort ?? 'priority', times: adapter.getFileMtimes ? boardTimes.all() : undefined, view, changes: readBoardChanges(), pinning: pins.canEdit(), folder: session.settings.specFolders?.roots?.[0], visuals: boardVisuals, files: readBoardFiles(), tickets: boardTickets(boardVisuals, boardItems, boardModel?.unmarked, session.knownFiles, session.settings.remoteComments), about: boardAbout(boardModel, boardScope, boardDeleted, textOf), widths: session.settings.tableColWidths?.[BOARD_WIDTHS], page: itemPage ? { tabs: itemPage.tabs } : undefined };
     if (activeBoardPage && pageContainer !== container) destroyBoardPage();
+    const given = opening?.scope === boardScope ? { query: opening.query, scrollTop: 0 } : returnStates.get(boardScope);
+    // The open page is of another board and has another search, so it is not reused.
+    if (activeBoardPage && given && pageScope !== boardScope) {
+      activeBoardPage.destroy();
+      activeBoardPage = null;
+    }
+    pageScope = boardScope;
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
       pageContainer = container;
+      if (given) {
+        savedBoard = { scope: boardScope, state: { shown: {}, expanded: [], ...given } };
+        opening = null;
+        returnStates.delete(boardScope);
+      }
       activeBoardPage = createBoardPage(
         container,
         data,
