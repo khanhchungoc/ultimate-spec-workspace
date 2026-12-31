@@ -25,7 +25,7 @@ import { createSpecConfigFile, createSpecPins, createTeamSetupSync } from './spe
 import { labelSpecRefs } from './specHeaderExtras.ts';
 import { createSpecFoldersView } from './specFoldersView.ts';
 import { specFiles, type SpecFiles } from './specTree.ts';
-import { ticketStatusStore } from './ticketStatus.ts';
+import { watchTicketStatuses } from './ticketStatus.ts';
 import type { StoryMapData } from './storyMap.ts';
 
 export interface SpecBoardDeps {
@@ -230,8 +230,7 @@ export function createSpecBoard(session: AppSession, deps: SpecBoardDeps): SpecB
   /** The items that `boardVisuals` was made of. */
   let boardVisualsOf: readonly SpecItem[] | null = null;
   const boardTickets = createBoardTickets((path) => textOf(path));
-  const ticketStatuses = adapter.capabilities.remoteComments ? ticketStatusStore(adapter.remoteComments) : null;
-  ticketStatuses?.subscribe(() => {
+  const ticketStatuses = watchTicketStatuses(adapter, () => {
     if (!activeBoardPage) return;
     if (session.activePath === BOARD_VIEW_PATH) renderBoardView();
     else redrawItemPage();

@@ -1,7 +1,7 @@
 /** The live status of the tickets that specs link to, by ticket URL, so a changed link never shows the old status. */
 import type { RemoteTicketRef } from '../../../shared/src/remoteComments.ts';
 import type { RemoteTicketStatusResult } from '../../../shared/src/remoteStatus.ts';
-import type { RemoteCommentsAccess } from '../adapter.ts';
+import type { RemoteCommentsAccess, StorageAdapter } from '../adapter.ts';
 
 export type TicketStatus =
   | { state: 'loading' }
@@ -106,5 +106,12 @@ export function ticketStatusStore(remote: RemoteCommentsAccess | undefined): Tic
     stores.set(remote, (store = made));
     if (typeof window !== 'undefined') window.addEventListener('focus', () => made.retryFailed());
   }
+  return store;
+}
+
+/** The store of a host with tickets, told to `changed` after each change. Null on other hosts. */
+export function watchTicketStatuses(adapter: StorageAdapter, changed: () => void): TicketStatusStore | null {
+  const store = adapter.capabilities.remoteComments ? ticketStatusStore(adapter.remoteComments) : null;
+  store?.subscribe(changed);
   return store;
 }
