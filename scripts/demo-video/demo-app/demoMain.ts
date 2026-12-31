@@ -46,11 +46,13 @@ if (BMAD) {
 }
 
 // `?tickets`: the demo acts as a host that can read the status of Jira and ADO tickets. A script can set
-// `window.__TICKET_SAMPLE__` first: its own files, and the answer for each ticket ID.
+// `window.__TICKET_SAMPLE__` first: its own files, and the answer for each ticket ID,
+// after `delayMs`.
 const TICKETS = new URLSearchParams(location.search).has('tickets');
 const ticketSample: {
   files?: Record<string, string>;
   statuses?: Record<string, { status?: string; error?: string }>;
+  delayMs?: number;
 } = (TICKETS && (window as unknown as { __TICKET_SAMPLE__?: object }).__TICKET_SAMPLE__) || {};
 if (ticketSample.files) {
   files.clear();
@@ -61,7 +63,7 @@ const ticketAccess: NonNullable<StorageAdapter['remoteComments']> = {
   fetchComments: async (ticket) => ({ ok: true, ticket, comments: [], fetchedAt: new Date().toISOString() }),
   runAction: async () => ({ ok: true }),
   fetchStatus: async (ticket) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, ticketSample.delayMs ?? 300));
     const found = ticketSample.statuses?.[ticket.id] ?? { status: 'In Progress' };
     return found.status
       ? { ok: true, status: found.status }

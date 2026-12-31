@@ -153,17 +153,20 @@ function ticketText(ticket: BoardTicket, lookup: TicketStatusLookup | undefined)
 }
 
 /**
- * The mark of a spec with a ticket: its status where the host can read it, else a small link. A click opens the ticket,
- * or the spec if it names several. No ticket number.
+ * The mark of a spec with a ticket: a small link. A click opens the ticket, or the spec if it names several. No ticket
+ * number. Where the host can read a status, every mark has a box of one size, so that nothing moves when the status
+ * arrives in it.
  */
 export function ticketHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const ticket = item && marks.tickets?.get(item.key);
   if (!ticket || changeOf(marks, item)?.kind === 'deleted') return '';
   const { label, hint } = ticketText(ticket, marks.ticketStatus);
   const action = ticket.url ? 'data-bp-ticket' : 'data-bp-peek';
-  const look = label ? 'sb-bp-ticket is-label' : 'sb-bp-ticket sb-icon-btn is-sm';
+  const look = marks.ticketStatus ? 'class="sb-bp-ticket"' : 'class="sb-bp-ticket sb-icon-btn is-sm"';
+  const state = label ? ' data-state="ok"' : '';
   const inside = `${iconSvg('external', 11)}${label ? `<span class="sb-truncate">${escapeHtml(label)}</span>` : ''}`;
-  return `<button type="button" class="${look}" ${action}="${escapeHtml(item.key)}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">${inside}</button>`;
+  const button = `<button type="button" ${look}${state} ${action}="${escapeHtml(item.key)}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">${inside}</button>`;
+  return marks.ticketStatus ? `<span class="sb-bp-ticket-slot">${button}</span>` : button;
 }
 
 /** The pin button of a parent, on a card or a list row. A deleted item has none. */

@@ -9,7 +9,7 @@ import {
   runRemoteCliCommand,
   validateRemoteTicket,
   type CliExecFn,
-} from './remoteCommentsCli';
+} from './remoteCommentsCli.ts';
 
 const fail = (errorCode: RemoteCliErrorCode, errorMessage: string): RemoteTicketStatusResult => ({ ok: false, errorCode, errorMessage });
 

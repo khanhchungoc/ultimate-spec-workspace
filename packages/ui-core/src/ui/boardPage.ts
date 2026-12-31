@@ -114,7 +114,7 @@ function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData): string
   const status = item?.status ? renderStatusPillHtml(item.status) : '';
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
-  return `${specTrailHtml(model, node, changeHtml(data, item))}<div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${ticketHtml(data, item)}${urgent}</div>${aboutHtml(node, data)}`;
+  return `${specTrailHtml(model, node, changeHtml(data, item))}<div class="sb-bp-sub">${renderSpecProgressHtml(model, node)}${status}${urgent}${data.ticketStatus ? ticketHtml(data, item) : ''}</div>${aboutHtml(node, data)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -196,13 +196,13 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item, isReadable && !isStory));
-  meta.push(kindHtml(item));
+  meta.push(kindHtml(item), marks.ticketStatus ? '' : ticketHtml(marks, item));
   // The column title already says a status with the same name.
   if (isStory && item.status.trim() && statusKey(item.status) !== statusKey(COLUMN_NAMES[column ?? 'none'])) {
     meta.push(`<span class="sb-bp-state sb-truncate" title="${escapeHtml(item.status)}">${hidden('Status: ')}${escapeHtml(item.status)}</span>`);
   }
-  // Beside the spec's own status.
-  meta.push(ticketHtml(marks, item));
+  // A live status goes beside the spec's own status.
+  if (marks.ticketStatus) meta.push(ticketHtml(marks, item));
   if (stages) meta.push(stageHtml(stages));
   const inside = itemsHtml(marks, item, state, node?.children ?? [], found);
   const buttons = visualsHtml(marks, item) + inside.button + filesButtonHtml(marks, item, state);
@@ -276,7 +276,7 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     const isBelow = hasChangeBelow(marks, node) || visualChangeOf(marks, item) !== undefined;
     const ticket = ticketHtml(marks, item), change = changeHtml(marks, item, node, 'data-bp-peek', isBelow);
     // A live status stands below the spec's own status. A link alone stays beside the name.
-    const [link, live] = ticket.includes('is-label') ? ['', ticket] : [ticket, ''];
+    const [link, live] = marks.ticketStatus ? ['', ticket] : [ticket, ''];
     if (link) hasTickets = true;
     if (change) hasChanges = true;
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';

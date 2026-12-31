@@ -27,6 +27,7 @@ export function createTicketStatusStore(fetch: (ticket: RemoteTicketRef) => Prom
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
+  /** After its time, an answer is still shown while the ticket is asked again, so the label does not blink. */
   const get = (ticket: RemoteTicketRef): TicketStatus => {
     const hit = cache.get(ticket.url);
     if (hit && now() - hit.at < TTL_MS) return hit.value;
@@ -36,7 +37,7 @@ export function createTicketStatusStore(fetch: (ticket: RemoteTicketRef) => Prom
       // After the current draw.
       queueMicrotask(next);
     }
-    return { state: 'loading' };
+    return hit?.value ?? { state: 'loading' };
   };
   let lookup: TicketStatusLookup = (ticket) => get(ticket);
 

@@ -35,6 +35,7 @@ The **Specs** section shows your epics, features and user stories as a tree. The
 - Click an epic to see its stories on the board, or select the **List** tab for rows with status, priority and progress.
 - Click a card to read the story over the board. Click **Open** for the full page.
 - Click the **pin** button to keep an epic at the top. Your team does not see your pins.
+- In the editor extension, the board, the list and the spec page show the live status of the linked Jira or Azure DevOps ticket. It needs the same command line tool as the comments.
 
 The board reads these frameworks. Each demo runs in your browser. You can edit a demo, and a page reload restores it.
 
