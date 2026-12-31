@@ -129,6 +129,10 @@ export interface FindHost {
   prepareReplace(): string;
   /** Applies new Markdown source (one undo step) and re-renders. */
   applySource(next: string): void;
+  /** Prefix of the highlight names. A second find bar needs its own, so the two do not erase each other. */
+  highlight?: string;
+  /** Find only: no replace controls. */
+  readOnly?: boolean;
 }
 
 export interface FindController {
@@ -150,8 +154,6 @@ const SKIP_TEXT =
 const SKIP_SHADOW_TEXT = 'script, style, [aria-hidden="true"]';
 const BLOCK_SEL = '.sb-block[data-start-line][data-end-line]';
 const TEXT_BOX = 'td, th, li, p, h1, h2, h3, h4, h5, h6, pre, dt, dd';
-const HL_ALL = 'sb-find';
-const HL_CURRENT = 'sb-find-current';
 
 type HighlightRegistry = Map<string, unknown>;
 type HighlightCtor = new (...ranges: Range[]) => unknown;
@@ -235,10 +237,12 @@ function scrollParent(el: HTMLElement): HTMLElement {
 }
 
 export function createFindBar(doc: Document, host: FindHost): FindController {
+  const hlAll = host.highlight ?? 'sb-find';
+  const hlCurrent = `${hlAll}-current`;
   const el = doc.createElement('div');
   el.className = 'sb-find-bar';
   el.setAttribute('role', 'search');
-  el.setAttribute('aria-label', 'Find and replace in this file');
+  el.setAttribute('aria-label', host.readOnly ? 'Find in preview' : 'Find and replace in this file');
   el.hidden = true;
   el.innerHTML = `
     <button class="sb-btn sb-btn-compact sb-find-toggle-replace" type="button" aria-expanded="false" aria-label="Show replace" title="Show replace (Ctrl+H)">${iconSvg('chevron-right', 14)}</button>
@@ -267,6 +271,8 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
   const countEl = el.querySelector('.sb-find-count') as HTMLElement;
   const noteEl = el.querySelector('.sb-find-note') as HTMLElement;
   const replaceBtns = el.querySelectorAll<HTMLButtonElement>('[data-find-act="replace"], [data-find-act="replace-all"]');
+
+  if (host.readOnly) toggleReplaceBtn.remove();
 
   const opts: FindOptions = { caseSensitive: false, wholeWord: false };
   let domMatches: DomMatch[] = [];
@@ -309,14 +315,14 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     const api = highlightApi();
     if (!api) return;
     if (domMatches.length === 0) {
-      api.registry.delete(HL_ALL);
-      api.registry.delete(HL_CURRENT);
+      api.registry.delete(hlAll);
+      api.registry.delete(hlCurrent);
       return;
     }
-    api.registry.set(HL_ALL, new api.Ctor(...domMatches.map((m) => m.range)));
+    api.registry.set(hlAll, new api.Ctor(...domMatches.map((m) => m.range)));
     // A workbook marks the current cell itself.
-    if (workbookMatches) api.registry.delete(HL_CURRENT);
-    else api.registry.set(HL_CURRENT, new api.Ctor(domMatches[current].range));
+    if (workbookMatches) api.registry.delete(hlCurrent);
+    else api.registry.set(hlCurrent, new api.Ctor(domMatches[current].range));
   }
 
   function updateUi() {
@@ -491,7 +497,8 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     toggleReplaceBtn.innerHTML = iconSvg(on ? 'chevron-down' : 'chevron-right', 14);
   }
 
-  function open(withReplace: boolean) {
+  function open(replaceAsked: boolean) {
+    const withReplace = replaceAsked && !host.readOnly;
     const selected = doc.getSelection()?.toString() ?? '';
     if (selected && !selected.includes('\n') && selected.length <= 200 && !el.contains(doc.activeElement)) {
       findInput.value = selected;

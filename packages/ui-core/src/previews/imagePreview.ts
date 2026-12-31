@@ -1,4 +1,5 @@
 import type { FileMetadata } from '../adapter.ts';
+import { iconSvg } from '../ui/icons.ts';
 import {
   REPO_BLOAT_BYTES,
   formatByteSize,
@@ -20,6 +21,8 @@ export interface LightboxOptions {
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8;
 const ZOOM_STEP = 0.25;
+/** How far the pointer may move and still count as a click. */
+const CLICK_SLOP_PX = 4;
 
 function clampZoom(value: number): number {
   const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
@@ -312,9 +315,18 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
     }
   };
 
+  // A pan can start on the image and end on the dark area, which must not close the viewer.
+  let press: { target: EventTarget | null; x: number; y: number } | null = null;
+  const onPress = (ev: PointerEvent) => {
+    press = { target: ev.target, x: ev.clientX, y: ev.clientY };
+  };
+
   const onBackdropClick = (ev: MouseEvent) => {
-    // Allow synthetic mock clicks (no target) or direct backdrop clicks to dismiss.
-    if (!ev || ev.target === undefined || ev.target === backdrop) {
+    const from = press;
+    press = null;
+    if (from && (from.target === img || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > CLICK_SLOP_PX)) return;
+    // The dark area around the image closes. A click with no target (tests) does too.
+    if (!ev || ev.target === undefined || ev.target === backdrop || ev.target === stage || ev.target === bar) {
       close();
     }
   };
@@ -323,14 +335,15 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
     if (closed) return;
     closed = true;
     doc.removeEventListener('keydown', onKeyDown);
+    backdrop.removeEventListener('pointerdown', onPress, true);
     backdrop.removeEventListener('click', onBackdropClick);
     panZoom.destroy();
     backdrop.remove();
   }
 
-  controls.appendChild(
-    createControlButton(doc, 'Close', 'sb-btn sb-lightbox-close', 'Close', close)
-  );
+  const closeBtn = createControlButton(doc, '', 'sb-btn sb-lightbox-close', 'Close', close, 'Close (Esc)');
+  closeBtn.innerHTML = iconSvg('close', 20);
+  controls.appendChild(closeBtn);
   bar.appendChild(controls);
 
   stage.appendChild(img);
@@ -338,6 +351,7 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   backdrop.appendChild(stage);
 
   doc.addEventListener('keydown', onKeyDown);
+  backdrop.addEventListener('pointerdown', onPress, true);
   backdrop.addEventListener('click', onBackdropClick);
 
   (opts.host ?? doc.body).appendChild(backdrop);

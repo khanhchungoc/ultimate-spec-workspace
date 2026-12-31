@@ -470,9 +470,10 @@ test('openImageLightbox clamps zoom to [0.25, 8] and closes on close button or b
   for (let i = 0; i < 50; i++) zoomOutBtn.click();
   assert.equal(zoomLabel.textContent, '25%');
 
-  // Clicking inner stage should NOT dismiss backdrop
-  const stage = backdrop.findAll((el) => el.classList.contains('sb-lightbox-stage'))[0];
-  backdrop.dispatchEvent('click', { target: stage });
+  // Clicking the image or a control does NOT dismiss
+  const img = backdrop.findAll((el) => el.classList.contains('sb-lightbox-img'))[0];
+  backdrop.dispatchEvent('click', { target: img });
+  backdrop.dispatchEvent('click', { target: zoomInBtn });
   assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 1);
 
   // Clicking backdrop directly dismisses it
@@ -489,4 +490,31 @@ test('openImageLightbox clamps zoom to [0.25, 8] and closes on close button or b
   // Calling returned close functions again is safe and idempotent
   close();
   close2();
+});
+
+test('openImageLightbox: a click on the dark area closes, a drag that ends there does not', () => {
+  const doc = new MockDocument();
+  const open = () => {
+    openImageLightbox(doc as unknown as Document, { src: 'blob:test' });
+    const backdrop = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'))[0];
+    const part = (name: string) => backdrop.findAll((el) => el.classList.contains(name))[0];
+    return { backdrop, img: part('sb-lightbox-img'), stage: part('sb-lightbox-stage'), bar: part('sb-lightbox-bar') };
+  };
+  const count = () => doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length;
+  const press = (v: ReturnType<typeof open>, from: unknown, to: unknown, x: number) => {
+    v.backdrop.dispatchEvent('pointerdown', { target: from, clientX: 10, clientY: 10 });
+    v.backdrop.dispatchEvent('click', { target: to, clientX: x, clientY: 10 });
+  };
+
+  const viewer = open();
+  press(viewer, viewer.img, viewer.stage, 10);
+  assert.equal(count(), 1, 'pressed on the image, released on the dark area');
+  press(viewer, viewer.stage, viewer.stage, 200);
+  assert.equal(count(), 1, 'a drag over the dark area');
+  press(viewer, viewer.stage, viewer.stage, 12);
+  assert.equal(count(), 0, 'a click on the empty stage');
+
+  const again = open();
+  press(again, again.bar, again.bar, 10);
+  assert.equal(count(), 0, 'a click on the empty bar');
 });

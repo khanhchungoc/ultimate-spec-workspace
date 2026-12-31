@@ -6,6 +6,7 @@ import {
 import { wantsNewTab } from './contextMenu.ts';
 import { iconSvg } from './icons.ts';
 import { isMotionEnabled } from './motion.ts';
+import { createSheetTools, type SheetTools } from './sheetTools.ts';
 import { escapeHtml, isSafeLocalFileUrl, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
@@ -56,6 +57,8 @@ export interface LinkActionController {
    * file, or its section in the spec. The buttons open in the same tab, and Ctrl+click opens a new tab.
    */
   previewVisuals: (path: string, excerpt: string, visuals: NonNullable<ParsedLocalLink['visuals']>, findOpener: () => HTMLElement | null, openHere: OpenTarget) => void;
+  /** Ctrl+F or replace keys while the sheet is open: find works in the sheet. False when no sheet is open. */
+  handleFindKey: (replace: boolean) => boolean;
   /** `restoreFocus`: the user closed it and stays on the page. */
   closeAll: (restoreFocus?: boolean) => void;
 }
@@ -95,7 +98,8 @@ async function mountLinkPreviewBody(
   bodyEl: HTMLElement,
   parsed: ParsedLocalLink,
   callbacks: LinkPreviewCallbacks,
-  isCancelled: () => boolean
+  isCancelled: () => boolean,
+  onSearch?: (open: () => void) => void
 ): Promise<(() => void) | void> {
   if (parsed.isMarkdown) {
     const { html, sourceMarkdown } = await loadRenderedPreview(parsed, callbacks);
@@ -128,6 +132,7 @@ async function mountLinkPreviewBody(
     host.className = 'sb-code-file';
     bodyEl.appendChild(host);
     const view = mountCodeFileView(host, { text: rawText, ext: getFileExtension(parsed.targetPath), readOnly: true, onChange: () => {} });
+    onSearch?.(() => view.openSearch());
     return () => view.destroy();
   }
   const ext = getFileExtension(parsed.targetPath).replace(/^\./, '');
@@ -136,11 +141,12 @@ async function mountLinkPreviewBody(
 
 /** Title of the sheet: the folder is quiet and gets shorter first, so the file name stays readable. */
 function sheetTitleHtml(parsed: ParsedLocalLink): string {
-  if (parsed.visuals) return `<span class="sb-link-modal-file sb-truncate">${escapeHtml(parsed.visuals.title)}</span>`;
+  const copy = `${iconSvg('copy', 14)}<span class="sb-link-modal-copied" role="status"></span>`;
+  if (parsed.visuals) return `<span class="sb-link-modal-file sb-truncate">${escapeHtml(parsed.visuals.title)}</span>${copy}`;
   const cut = parsed.targetPath.lastIndexOf('/') + 1;
   const folder = parsed.targetPath.slice(0, cut);
   const file = formatLinkTargetLabel(parsed).slice(cut);
-  return `${folder ? `<span class="sb-link-modal-folder sb-truncate">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file sb-truncate">${escapeHtml(file)}</span>`;
+  return `${folder ? `<span class="sb-link-modal-folder sb-truncate">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file sb-truncate">${escapeHtml(file)}</span>${copy}`;
 }
 
 /** Says for each visual whether it is a linked file or a drawing in the spec, next to a button that opens exactly that. */
@@ -182,7 +188,7 @@ function sheetMarkup(parsed: ParsedLocalLink, bodyClass: string, bodyHtml: strin
   return `
       <div class="sb-link-modal-header">
         ${nav}
-        <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${sheetTitleHtml(parsed)}</button>
+        <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="Copy path: ${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${sheetTitleHtml(parsed)}</button>
         <button class="sb-btn" type="button" data-link-act="open-tab">${openLabel}</button>
         <button class="sb-btn sb-btn-icon sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview" title="Close">${iconSvg('close', 16)}</button>
       </div>
@@ -215,6 +221,7 @@ export function createLinkActionController(
   let modalReqId = 0;
   let currentModalParsed: ParsedLocalLink | null = null;
   let modalBodyCleanup: (() => void) | void;
+  let sheetTools: SheetTools | null = null;
   // Links followed inside the sheet, so Back / Forward can retrace them.
   let modalTrail: ParsedLocalLink[] = [];
   let modalPos = -1;
@@ -305,6 +312,8 @@ export function createLinkActionController(
     if (restoreFocus) {
       modalPrevFocus = null;
     }
+    sheetTools?.destroy();
+    sheetTools = null;
     modalBodyCleanup?.();
     modalBodyCleanup = undefined;
     modalCleanup?.();
@@ -418,6 +427,7 @@ export function createLinkActionController(
         (explicitPrevFocus?.closest?.('dialog[open]') as HTMLElement | null) ?? getOverlayHost();
       modalHost.appendChild(backdrop);
       activeModalBackdrop = backdrop;
+      sheetTools = createSheetTools(modal);
       setModalScrollLock(true);
       // Force layout before adding .is-open so backdrop opacity and sheet transform transition in.
       void (backdrop as unknown as { offsetHeight?: number }).offsetHeight;
@@ -435,6 +445,7 @@ export function createLinkActionController(
 
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
+          if (e.defaultPrevented) return;
           if (doc.querySelector?.('.sb-lightbox-backdrop')) return;
           closeModal(true);
           return;
@@ -488,14 +499,18 @@ export function createLinkActionController(
         }
         const titleBtn = modal.querySelector('[data-link-act="copy-path"]') as HTMLElement | null;
         if (titleBtn) {
+          const note = titleBtn.querySelector?.('.sb-link-modal-copied');
           titleBtn.setAttribute('data-copied', 'true');
           titleBtn.title = `Copied: ${text}`;
+          if (note) note.textContent = 'Copied';
           clearTimeout(copyResetTimer);
           copyResetTimer = setTimeout(() => {
             if (!titleBtn.isConnected) return;
             titleBtn.removeAttribute('data-copied');
             const latest = currentModalParsed ? formatLinkTargetLabel(currentModalParsed) : text;
-            titleBtn.title = latest;
+            titleBtn.title = `Copy path: ${latest}`;
+            const shown = titleBtn.querySelector?.('.sb-link-modal-copied');
+            if (shown) shown.textContent = '';
           }, 1500);
         }
       });
@@ -524,12 +539,13 @@ export function createLinkActionController(
       const titleEl = modal.querySelector('.sb-link-modal-title') as HTMLElement | null;
       if (titleEl) {
         titleEl.innerHTML = sheetTitleHtml(parsed);
-        titleEl.title = targetLabel;
+        titleEl.title = `Copy path: ${targetLabel}`;
         titleEl.setAttribute('aria-label', `Copy path: ${targetLabel}`);
         titleEl.removeAttribute?.('data-copied');
       }
       const openBtn = modal.querySelector('[data-link-act="open-tab"]');
       if (openBtn) openBtn.innerHTML = openLabelHtml(parsed);
+      sheetTools?.reset();
       modalBodyCleanup?.();
       modalBodyCleanup = undefined;
       const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
@@ -544,13 +560,14 @@ export function createLinkActionController(
 
     const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
     try {
-      const cleanup = await mountLinkPreviewBody(bodyEl, parsed, callbacks, () => reqId !== modalReqId);
+      const cleanup = await mountLinkPreviewBody(bodyEl, parsed, callbacks, () => reqId !== modalReqId, (open) => sheetTools?.setSearch(open));
       if (reqId !== modalReqId) {
         cleanup?.();
         return;
       }
       modalBodyCleanup = cleanup;
       if (parsed.visuals) addVisualHeads(bodyEl, parsed, openFromSheet);
+      if (parsed.isMarkdown) sheetTools?.showOutline();
     } catch (err) {
       if (reqId !== modalReqId) return;
       const msg = err instanceof Error ? err.message : String(err);
@@ -859,5 +876,10 @@ export function createLinkActionController(
       void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: true, excerpt, visuals });
     },
     closeAll,
+    handleFindKey: (replace) => {
+      if (!activeModalBackdrop) return false;
+      if (!replace) sheetTools?.openFind();
+      return true;
+    },
   };
 }

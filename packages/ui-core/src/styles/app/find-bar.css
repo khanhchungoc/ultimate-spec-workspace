@@ -101,10 +101,21 @@
   color: var(--sb-muted);
 }
 
-::highlight(sb-find) {
+::highlight(sb-find),
+::highlight(sb-find-sheet) {
   background-color: var(--sb-find-highlight);
 }
 
-::highlight(sb-find-current) {
+::highlight(sb-find-current),
+::highlight(sb-find-sheet-current) {
   background-color: var(--sb-find-match);
+}
+
+/* In the preview sheet the bar floats over the top of the content. */
+.sb-link-modal > .sb-find-bar {
+  position: absolute;
+  top: calc(var(--sb-bar-height) + var(--space-8));
+  right: var(--space-24);
+  margin: 0;
+  max-width: calc(100% - 2 * var(--space-24));
 }

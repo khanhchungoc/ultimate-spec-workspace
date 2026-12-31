@@ -61,14 +61,20 @@ export interface OutlineDots {
   layout(box: { top: number; right: number; height: number }): void;
   /** False hides it, for example in the source view. */
   setEnabled(on: boolean): void;
+  /** Removes the page listener, for outline dots that go away with their host. */
+  destroy(): void;
 }
+
+/** The page and the preview sheet each have outline dots, so each list needs its own ID. */
+let panelCount = 0;
 
 export function createOutlineDots(el: HTMLElement, onOpen: (id: string) => void): OutlineDots {
   el.classList.add('sb-dots');
   el.setAttribute('aria-label', 'Outline');
+  const panelId = `sb-dots-panel-${++panelCount}`;
   el.innerHTML =
-    `<button type="button" class="sb-dots-rail" aria-expanded="false" aria-controls="sb-dots-panel" aria-label="Outline"></button>` +
-    `<div class="sb-dots-panel" id="sb-dots-panel"></div>`;
+    `<button type="button" class="sb-dots-rail" aria-expanded="false" aria-controls="${panelId}" aria-label="Outline"></button>` +
+    `<div class="sb-dots-panel" id="${panelId}"></div>`;
   const railEl = el.querySelector('.sb-dots-rail') as HTMLButtonElement;
   const panelEl = el.querySelector('.sb-dots-panel') as HTMLElement;
 
@@ -173,9 +179,10 @@ export function createOutlineDots(el: HTMLElement, onOpen: (id: string) => void)
     if (!el.contains(event.relatedTarget as Node | null) && !el.matches(':hover')) setOpen(false);
   });
   // A tap next to the list closes it.
-  document.addEventListener('pointerdown', (event) => {
+  const onPagePointerDown = (event: Event) => {
     if (open && !el.contains(event.target as Node)) setOpen(false);
-  });
+  };
+  document.addEventListener('pointerdown', onPagePointerDown);
 
   syncShown();
   return {
@@ -209,6 +216,10 @@ export function createOutlineDots(el: HTMLElement, onOpen: (id: string) => void)
       if (enabled === on) return;
       enabled = on;
       syncShown();
+    },
+    destroy() {
+      cancelTimer();
+      document.removeEventListener('pointerdown', onPagePointerDown);
     },
   };
 }
