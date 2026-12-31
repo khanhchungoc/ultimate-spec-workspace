@@ -5,7 +5,7 @@
  */
 import type { AccessHistoryEntry } from '../../../shared/src/accessHistory.ts';
 import type {
-  BootstrapData, CommentOrigin, ConfirmDialogRequest, ExternalChangeEvent, FileActivityEvent, FileMetadata, FileOp,
+  BootstrapData, CommentOrigin, ConfirmDialogRequest, ExternalChangeEvent, FileActivityEvent, FileMetadata, RemoteFileLink, FileOp,
   FileOpResult, FileTreeNode, FindReferencesResult, GitCommitAndPushResult, GitDiscardResult, GitLogResult,
   GitSelectionLogResult, GitSetupState, GitWorkingChange, OpenTabItem, ReviewedScanResult, ReviewSyncState,
   SendToChatOutcome, SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
@@ -133,6 +133,7 @@ export interface SpecCalls extends CommonCalls {
   getAssetUrl: Call<FileArgs, string>;
   getFileInfo: Call<FileArgs, FileMetadata>;
   openExternal: Call<FileArgs>;
+  getRemoteFileLink: Call<{ relativePath: string }, RemoteFileLink | null>;
   openExternalUrl: Call<{ url: string }>;
   saveFile: Call<{ relativePath: string; content: string }>;
   openFile: Call<{ relativePath: string; headingSlug?: string | null; boardScope?: string; view?: SpecPageView; from?: SpecPageSpot; deferTabSwap?: boolean }>;

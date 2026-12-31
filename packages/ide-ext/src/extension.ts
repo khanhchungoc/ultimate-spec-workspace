@@ -62,6 +62,7 @@ import {
   stageCommitAndPush,
   suggestCommitMessage,
 } from './gitStatus';
+import { getRemoteFileLink } from './remoteLink';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import { createReviewSnipStore, MAX_SNIP_BYTES, type ReviewSnipStore } from './reviewSnips';
 import {
@@ -102,6 +103,11 @@ import { maybePromptDiagramSkillInstall, runDiagramSkillInstall } from './diagra
 
 /** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
+async function readFileMetadata(filePath: string) {
+  const stat = await statAsync(filePath);
+  return stat?.isFile() ? { name: path.basename(filePath), size: stat.size, modifiedAt: stat.mtime.toISOString() } : null;
+}
+
 /** The `git` program VS Code itself uses (its Git extension's setting), else `git` from PATH. */
 async function resolveGitPath(): Promise<string> {
   try {
@@ -1768,16 +1774,14 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolvePanelReadablePath(rel, docRel);
-          const stat = target ? await statAsync(target.resolved) : undefined;
-          if (!stat?.isFile()) {
-            reply(false, undefined, `File not found: ${rel}`);
-            break;
-          }
-          reply(true, {
-            name: path.basename(target!.resolved),
-            size: stat.size,
-            modifiedAt: stat.mtime.toISOString(),
-          });
+          const info = target ? await readFileMetadata(target.resolved) : null;
+          if (info) reply(true, info);
+          else reply(false, undefined, `File not found: ${rel}`);
+          break;
+        }
+        case 'getRemoteFileLink': {
+          const target = await resolvePanelReadablePath(String(msg.relativePath ?? ''), undefined);
+          reply(true, target ? await getRemoteFileLink(await resolveGitPath(), target.resolved) : null);
           break;
         }
         case 'openExternal': {

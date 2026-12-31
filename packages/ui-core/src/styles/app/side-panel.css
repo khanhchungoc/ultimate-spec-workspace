@@ -475,6 +475,20 @@
   word-break: break-word;
 }
 
+.sb-file-meta-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--sb-accent);
+  cursor: pointer;
+}
+
+.sb-file-meta-link:hover {
+  text-decoration: underline;
+}
+
 .sb-file-meta-copy-btn {
   opacity: 0;
   transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
