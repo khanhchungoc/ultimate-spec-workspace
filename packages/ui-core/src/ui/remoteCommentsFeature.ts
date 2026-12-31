@@ -10,6 +10,7 @@ import {
   createRemoteCommentsSection,
   type RemoteCommentsSectionController,
 } from './remoteCommentsSection.ts';
+import { ticketStatusStore } from './ticketStatus.ts';
 
 export interface RemoteCommentsFeatureDeps {
   adapter: StorageAdapter;
@@ -199,7 +200,8 @@ export function createRemoteCommentsFeature(
       },
       checkStatus: (platform) => remote.checkStatus(platform),
       fetchComments: (ticket, opts) => remote.fetchComments(ticket, opts),
-      runAction: (platform, action) => remote.runAction(platform, action),
+      // A sign in or out changes what the tickets answer.
+      runAction: (platform, action) => remote.runAction(platform, action).finally(() => ticketStatusStore(remote)?.clear()),
       ...(remote.fetchImage ? { fetchImage: (req) => remote.fetchImage!(req) } : {}),
       ...(remote.postComment ? { postComment: (payload) => remote.postComment!(payload) } : {}),
       openExternalUrl: (url) => openRemoteUrl(adapter, url),

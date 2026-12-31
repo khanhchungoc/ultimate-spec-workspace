@@ -45,6 +45,32 @@ if (BMAD) {
   for (const [p, entry] of Object.entries(README_FILES)) files.set(p, { ...entry });
 }
 
+// `?tickets`: the demo acts as a host that can read the status of Jira and ADO tickets. A script can set
+// `window.__TICKET_SAMPLE__` first: its own files, and the answer for each ticket ID,
+// after `delayMs`.
+const TICKETS = new URLSearchParams(location.search).has('tickets');
+const ticketSample: {
+  files?: Record<string, string>;
+  statuses?: Record<string, { status?: string; error?: string }>;
+  delayMs?: number;
+} = (TICKETS && (window as unknown as { __TICKET_SAMPLE__?: object }).__TICKET_SAMPLE__) || {};
+if (ticketSample.files) {
+  files.clear();
+  for (const [p, content] of Object.entries(ticketSample.files)) files.set(p, { content, modifiedAt: '2026-12-01T09:00:00Z' });
+}
+const ticketAccess: NonNullable<StorageAdapter['remoteComments']> = {
+  checkStatus: async (platform) => ({ platform, installed: true, authenticated: true }),
+  fetchComments: async (ticket) => ({ ok: true, ticket, comments: [], fetchedAt: new Date().toISOString() }),
+  runAction: async () => ({ ok: true }),
+  fetchStatus: async (ticket) => {
+    await new Promise((resolve) => setTimeout(resolve, ticketSample.delayMs ?? 300));
+    const found = ticketSample.statuses?.[ticket.id] ?? { status: 'In Progress' };
+    return found.status
+      ? { ok: true, status: found.status }
+      : { ok: false, errorCode: 'not_authenticated', errorMessage: found.error ?? 'Sign in first.' };
+  },
+};
+
 const reviewed = new Map([...files].map(([p, e]) => [p, e.content]));
 
 const svgBlob = new Blob([IMAGE.svg], { type: 'image/svg+xml' });
@@ -210,7 +236,9 @@ const adapter: StorageAdapter = {
     gitPush: true,
     sidebarFileBrowser: true,
     hostShowsFilePath: true,
+    remoteComments: TICKETS,
   },
+  remoteComments: TICKETS ? ticketAccess : undefined,
   async getActivePath() {
     return activePath;
   },
@@ -225,8 +253,8 @@ const adapter: StorageAdapter = {
     const resolved = resolvePath(relativePath, docRelativePath ?? activePath);
     return files.get(resolved)?.content ?? '';
   },
-  // Only the BMAD sample shows specs: the README sample stays as e2e knows it.
-  readMarkdownFiles: BMAD
+  // Only the BMAD and ticket samples show specs: the README sample stays as e2e knows it.
+  readMarkdownFiles: BMAD || TICKETS
     ? async (paths: string[]) => paths.map((path) => ({ path, text: files.get(path)?.content ?? '', modifiedAt: files.get(path)?.modifiedAt ?? '' }))
     : undefined,
   async readBinary(relativePath: string) {
@@ -630,6 +658,8 @@ const demoApi = {
     switchFileListeners.forEach((cb) => cb(p, null));
   },
   rawSpec: (p: string) => files.get(p)?.content ?? '',
+  /** Marks a file as changed, as a write from outside the app does. */
+  noteChange: (p: string) => fileActivityListeners.forEach((cb) => cb(p, 'changed')),
   getClipboard: () => lastClipboardText,
   startCameraLog: () => {
     cameraEvents.length = 0;

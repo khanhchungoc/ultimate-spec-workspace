@@ -212,6 +212,12 @@
 /* The ticket mark keeps the height of its line. */
 .sb-bp .sb-bp-ticket { margin-block: calc(-1 * var(--space-2)); color: var(--sb-muted); opacity: 0.5; }
 .sb-bp .sb-bp-ticket:is(:hover, :focus-visible) { background: var(--sb-action-hover); color: var(--sb-accent); opacity: 1; }
+/* With a live status, every ticket mark has a box of one size, so nothing moves when the status arrives. */
+.sb-bp-ticket-slot { display: flex; width: 168px; height: calc(var(--text-sm) * var(--leading-normal) + 2px); }
+.sb-bp .sb-bp-ticket-slot > .sb-bp-ticket { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; height: 100%; margin: 0; padding: 0 var(--space-6); border: 1px solid transparent; border-radius: var(--radius-sm); font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: var(--leading-normal); }
+.sb-bp .sb-bp-ticket-slot > .sb-bp-ticket[data-state="ok"] { border-color: var(--sb-border); opacity: 1; }
+.sb-bp-ticket-slot > .sb-bp-ticket > svg { flex: none; }
+.sb-bp-list .sb-bp-ticket-slot { margin-top: var(--space-2); }
 .sb-bp-high { color: var(--sb-spec-high); }
 .sb-bp-medium { color: var(--sb-spec-medium); }
 .sb-bp-low { color: var(--sb-spec-low); }
@@ -295,6 +301,7 @@
   .sb-bp-edge { display: none; }
   .sb-bp-list :is(th, td):nth-child(2) { max-width: 160px; }
   .sb-bp-list { --sb-bp-step: 8px; }
+  .sb-bp-ticket-slot { width: 144px; }
 }
 
 /* Too narrow for one row: the tools take a second line, below the line of the tabs. */

@@ -33,6 +33,7 @@ Mục **Specs** hiện epic, feature và user story dạng cây. Bảng đọc t
 - Nhấn vào một epic để xem story trên bảng, hoặc chọn thẻ **List** để xem theo hàng, kèm trạng thái, độ ưu tiên và tiến độ.
 - Nhấn vào một thẻ để đọc story ngay trên bảng. Nhấn **Open** để mở toàn trang.
 - Nhấn nút **pin** để giữ epic ở đầu. Cả nhóm không thấy mục ghim của bạn.
+- Trong tiện ích của trình soạn thảo, bảng, danh sách và trang đặc tả hiện trạng thái hiện tại của ticket Jira hoặc Azure DevOps được gắn. Cần cùng công cụ dòng lệnh như phần bình luận.
 
 Bảng đọc được các framework sau. Mỗi demo chạy trên trình duyệt. Bạn có thể sửa demo, tải lại trang để về bản gốc.
 

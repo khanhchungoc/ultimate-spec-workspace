@@ -10,6 +10,7 @@ import type { FileChangeState } from './fileTreeFilter.ts';
 import { iconSvg, treeFileIconHtml } from './icons.ts';
 import { pinButtonHtml } from './pinButton.ts';
 import { specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
+import type { TicketStatusLookup } from './ticketStatus.ts';
 
 /** What the cards and list rows show about files, by path. */
 export interface BoardPageMarks {
@@ -20,6 +21,8 @@ export interface BoardPageMarks {
   visuals?: ReadonlyMap<string, readonly SpecVisual[]>;
   /** The Jira issue or ADO work item of each spec. */
   tickets?: ReadonlyMap<string, BoardTicket>;
+  /** The live status of a ticket. Without it, a ticket is only a small link mark. */
+  ticketStatus?: TicketStatusLookup;
   /** The other files in the folder of each item. */
   files?: SpecFiles;
   /** This workspace can save pins. */
@@ -140,14 +143,30 @@ export function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: 
   return `<span class="sb-bp-change${own.cls}"${item?.path ? ` ${opens}="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
-/** The mark of a spec with a ticket. A click opens the ticket, or the spec if it names several. No ticket number. */
+/** The status for the label, empty if there is none to show, and the hint. */
+function ticketText(ticket: BoardTicket, lookup: TicketStatusLookup | undefined): { label: string; hint: string } {
+  const name = ticket.platform === 'jira' ? 'Jira' : 'ADO';
+  if (!ticket.url) return { label: '', hint: `Several ${ticket.mixed ? 'Jira/ADO' : name} tickets. Open the spec to choose.` };
+  const found = lookup && ticket.ref ? lookup(ticket.ref) : null;
+  if (found?.state !== 'ok') return { label: '', hint: `Linked to ${name}` };
+  return { label: found.status, hint: `${name}: ${found.status}. Open the ticket.` };
+}
+
+/**
+ * The mark of a spec with a ticket: a small link. A click opens the ticket, or the spec if it names several. No ticket
+ * number. Where the host can read a status, every mark has a box of one size, so that nothing moves when the status
+ * arrives in it.
+ */
 export function ticketHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const ticket = item && marks.tickets?.get(item.key);
   if (!ticket || changeOf(marks, item)?.kind === 'deleted') return '';
-  const name = ticket.platform === 'jira' ? 'Jira' : 'ADO';
-  const text = ticket.url ? `Linked to ${name}` : `Several ${ticket.mixed ? 'Jira/ADO' : name} tickets. Open the spec to choose.`;
+  const { label, hint } = ticketText(ticket, marks.ticketStatus);
   const action = ticket.url ? 'data-bp-ticket' : 'data-bp-peek';
-  return `<button type="button" class="sb-bp-ticket sb-icon-btn is-sm" ${action}="${escapeHtml(item.key)}" title="${text}" aria-label="${text}">${iconSvg('external', 11)}</button>`;
+  const look = marks.ticketStatus ? 'class="sb-bp-ticket"' : 'class="sb-bp-ticket sb-icon-btn is-sm"';
+  const state = label ? ' data-state="ok"' : '';
+  const inside = `${iconSvg('external', 11)}${label ? `<span class="sb-truncate">${escapeHtml(label)}</span>` : ''}`;
+  const button = `<button type="button" ${look}${state} ${action}="${escapeHtml(item.key)}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">${inside}</button>`;
+  return marks.ticketStatus ? `<span class="sb-bp-ticket-slot">${button}</span>` : button;
 }
 
 /** The pin button of a parent, on a card or a list row. A deleted item has none. */
