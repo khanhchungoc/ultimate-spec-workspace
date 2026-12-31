@@ -193,6 +193,7 @@ import {
 import { createReviewMode } from './reviewMode.ts';
 import { createCompareView } from './compareView.ts';
 import { createQuickDiffPill } from './quickDiffPill.ts';
+import { createScrollTopPill } from './scrollTopPill.ts';
 import { createReferencesFeature } from './referencesFeature.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createEditorUndo } from './editorUndo.ts';
@@ -2330,7 +2331,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
   });
 
-  const jumpPill = createJumpPillController(rootEl, {
+  function initCornerPills() {
+    const el = document.createElement('div');
+    el.className = 'sb-corner-pills';
+    rootEl.appendChild(el);
+    return el;
+  }
+
+  const cornerPillsEl = initCornerPills();
+  const jumpPill = createJumpPillController(cornerPillsEl, {
     onJump: (entryId) => {
       const target = docEl.querySelector(`[data-diff-entry="${CSS.escape(entryId)}"]`) as HTMLElement | null;
       scrollDiffTargetIntoView(target);
@@ -2379,11 +2388,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onCompareExit: () => quickDiff.refresh(),
   });
 
-  const quickDiff = createQuickDiffPill(session, {
-    adapter, rootEl, enterSinceHead: (c) => compare.enter(c, { prevCommit: null, isSinceHead: true }),
-    isDocumentView: () => !isSpecialView(session.activePath) && !specPage.hidesFile() && !activeCodeView && !detectMergeConflict(session.currentText),
-    isReviewMode: () => session.reviewMode,
-  });
+  function initDocPills() {
+    const quick = createQuickDiffPill(session, {
+      adapter, rootEl: cornerPillsEl, enterSinceHead: (c) => compare.enter(c, { prevCommit: null, isSinceHead: true }),
+      isDocumentView: () => !isSpecialView(session.activePath) && !specPage.hidesFile() && !activeCodeView && !detectMergeConflict(session.currentText),
+      isReviewMode: () => session.reviewMode,
+    });
+    const toTop = createScrollTopPill(session, {
+      hostEl: cornerPillsEl,
+      scrollerEl: isContainerScroller ? container : null,
+      isDocumentView: () => !isSpecialView(session.activePath) && !specPage.hidesFile(),
+      isReviewMode: () => session.reviewMode,
+      focusTarget: docEl,
+    });
+    return { quick, toTop };
+  }
+
+  const { quick: quickDiff, toTop: scrollTop } = initDocPills();
 
   function bottomLeftOffset(): number {
     return !dockedPanel && !hostFileList && drawerEl.classList.contains('open')
@@ -3286,6 +3307,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (relPath !== session.activePath) references.clear();
     session.activePath = relPath;
     quickDiff.syncVisibility();
+    scrollTop.syncVisibility();
     // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
     reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
@@ -3630,6 +3652,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     renderDocument();
     quickDiff.refresh();
+    scrollTop.syncVisibility();
     if (isOtherPage) fadeInContent(docEl);
     if (specPage.hidesFile()) {
       pendingBlockAnchor = null;
@@ -8234,6 +8257,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } finally {
       mainScrollbar.sync();
       quickDiff.syncVisibility();
+      scrollTop.syncVisibility();
     }
   }
 
@@ -9547,7 +9571,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (showsFile && !detailsEl && !specPage.isDeferred()) topEl.appendChild(createDetailsAccordion(lastJiraFrontmatter ?? { block: null, blockIdx: -1 }));
     else if (!showsFile) detailsEl?.remove();
     remoteComments.syncDocBottom();
-    if (specPage.hidesFile()) quickDiff.syncVisibility(); else quickDiff.refresh();
+    if (specPage.hidesFile()) quickDiff.syncVisibility(); else quickDiff.refresh(); scrollTop.syncVisibility();
     mainScrollbar.sync();
     requestAnimationFrame(() => { applyStickyOffsets(); updateStickyHeaders(); diffOverview.refresh(); mainScrollbar.sync(); });
   }
@@ -9813,7 +9837,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl,
     reviewBtnEl,
     saveStatusEl,
-    showReviewState: (state) => { fileBrowser.setReviewState(state); if (state.active) quickDiff.syncVisibility(); else quickDiff.refresh(); },
+    showReviewState: (state) => { fileBrowser.setReviewState(state); if (state.active) quickDiff.syncVisibility(); else quickDiff.refresh(); scrollTop.syncVisibility(); },
     scheduleViewStateSave,
     exitCompare: compare.exit,
     closeOrCommitActiveEditor,
