@@ -205,3 +205,21 @@ test('createFileMetadataSection builds semantic <details>/<summary> and emits on
   details.dispatchToggle(true);
   assert.deepEqual(toggleEvents, [false, true]);
 });
+
+test('the Remote row follows Path: a link with a copy button, "Not pushed yet", or no row', () => {
+  const base = { relativePath: 'a.md', text: '', fileMeta: null, loadState: 'ready' as const };
+  const url = 'https://github.com/o/r/blob/main/a.md';
+  const linked = buildFileMetadataEntries({ ...base, remoteLink: { service: 'GitHub', url } });
+  assert.deepEqual(linked.map((e) => e.key).slice(1, 4), ['path', 'remote', 'size']);
+  const html = renderFileMetadataRowsHtml(linked);
+  assert.match(html, /data-open-url="https:\/\/github\.com\/o\/r\/blob\/main\/a\.md">Open on GitHub</);
+  assert.match(html, /data-copy-value="https:[^"]*" aria-label="Copy Remote link"/);
+
+  const unpushed = buildFileMetadataEntries({ ...base, remoteLink: { service: 'GitHub' } });
+  assert.equal(unpushed[2].value, 'Not pushed yet');
+  assert.doesNotMatch(renderFileMetadataRowsHtml(unpushed), /data-open-url/);
+
+  const unsafe = buildFileMetadataEntries({ ...base, remoteLink: { service: 'GitHub', url: 'javascript:alert(1)' } });
+  assert.equal(unsafe[2].href, undefined);
+  assert.ok(buildFileMetadataEntries(base).every((e) => e.key !== 'remote'));
+});

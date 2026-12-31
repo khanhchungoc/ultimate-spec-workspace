@@ -41,6 +41,12 @@ export interface FileMetadata {
   modifiedAt: string;
 }
 
+/** The page of a file on its Git host, on the current branch. No `url`: the file or branch is not pushed yet. */
+export interface RemoteFileLink {
+  service: 'GitHub' | 'GitLab' | 'Bitbucket' | 'Azure DevOps';
+  url?: string;
+}
+
 export interface UserSettings {
   fontSize: 'small' | 'medium' | 'large';
   /** Reading font: bundled Inter (default), bundled Geist, or the VS Code UI font. */

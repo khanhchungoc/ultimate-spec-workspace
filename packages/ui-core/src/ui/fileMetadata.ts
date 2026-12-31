@@ -1,4 +1,4 @@
-import type { FileMetadata } from '../adapter.ts';
+import type { FileMetadata, RemoteFileLink } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { formatByteSize, formatModifiedDate, getFileBasename } from '../previews/previewTypes.ts';
 import { iconSvg } from './icons.ts';
@@ -15,6 +15,8 @@ export interface FileMetadataEntry {
   value: string;
   title?: string;
   muted?: boolean;
+  /** Shown as a link that opens this address, with a copy button for it. */
+  href?: string;
 }
 
 export type FileMetaLoadState = 'idle' | 'loading' | 'ready' | 'error';
@@ -24,12 +26,15 @@ export interface BuildFileMetadataInput {
   text: string;
   fileMeta: FileMetadata | null;
   loadState: FileMetaLoadState;
+  /** null or absent: no Remote row. */
+  remoteLink?: RemoteFileLink | null;
 }
 
 export interface CreateFileMetadataSectionOptions {
   entries: FileMetadataEntry[];
   open: boolean;
   onToggle: (isOpen: boolean) => void;
+  onOpenUrl?: (url: string) => void;
 }
 
 /**
@@ -83,7 +88,7 @@ export function buildFileMetadataEntries(input: BuildFileMetadataInput): FileMet
   const tokenValue = stats.tokens === 0 ? '0' : `~${stats.tokens.toLocaleString()}`;
   const tokenTitle = `Estimated ~${stats.tokens.toLocaleString()} tokens (~4 chars/token, ${input.text.length.toLocaleString()} chars)`;
 
-  return [
+  const entries: FileMetadataEntry[] = [
     { key: 'name', label: 'Name', value: name, title: name },
     { key: 'path', label: 'Path', value: input.relativePath, title: input.relativePath },
     { key: 'size', label: 'Size', value: sizeValue, title: sizeTitle, muted: sizeMuted },
@@ -92,6 +97,19 @@ export function buildFileMetadataEntries(input: BuildFileMetadataInput): FileMet
     { key: 'words', label: 'Words', value: stats.words.toLocaleString() },
     { key: 'tokens', label: 'Token size (est.)', value: tokenValue, title: tokenTitle },
   ];
+  if (input.remoteLink) {
+    const { service, url } = input.remoteLink;
+    // Only https addresses become a link.
+    const href = url?.startsWith('https://') ? url : undefined;
+    entries.splice(2, 0, href
+      ? { key: 'remote', label: 'Remote', value: `Open on ${service}`, title: href, href }
+      : { key: 'remote', label: 'Remote', value: 'Not pushed yet', muted: true });
+  }
+  return entries;
+}
+
+function copyButtonHtml(copyLabel: string, value: string): string {
+  return `<button type="button" class="sb-file-meta-copy-btn sb-icon-btn is-sm" data-copy-value="${escapeHtml(value)}" aria-label="${escapeHtml(copyLabel)}" title="${escapeHtml(copyLabel)}">${iconSvg('copy', 12)}</button>`;
 }
 
 /**
@@ -102,9 +120,13 @@ export function renderFileMetadataRowsHtml(entries: FileMetadataEntry[]): string
     .map((entry) => {
       const valClass = entry.muted ? 'sb-file-meta-val sb-file-meta-val-muted' : 'sb-file-meta-val';
       const titleAttr = entry.title ? ` title="${escapeHtml(entry.title)}"` : '';
-      if (entry.key === 'name') {
-        const copyLabel = `Copy ${entry.label}`;
-        return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass} sb-file-meta-val-copyable"${titleAttr}><span class="sb-file-meta-val-text">${escapeHtml(entry.value)}</span><button type="button" class="sb-file-meta-copy-btn sb-icon-btn is-sm" data-copy-value="${escapeHtml(entry.value)}" aria-label="${escapeHtml(copyLabel)}" title="${escapeHtml(copyLabel)}">${iconSvg('copy', 12)}</button></dd>`;
+      const copyValue = entry.href ?? (entry.key === 'name' ? entry.value : '');
+      if (copyValue) {
+        const text = entry.href
+          ? `<span class="sb-file-meta-val-text"><button type="button" class="sb-file-meta-link" data-open-url="${escapeHtml(entry.href)}">${escapeHtml(entry.value)}</button></span>`
+          : `<span class="sb-file-meta-val-text">${escapeHtml(entry.value)}</span>`;
+        const copyLabel = entry.href ? `Copy ${entry.label} link` : `Copy ${entry.label}`;
+        return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass} sb-file-meta-val-copyable"${titleAttr}>${text}${copyButtonHtml(copyLabel, copyValue)}</dd>`;
       }
       return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass}"${titleAttr}>${escapeHtml(entry.value)}</dd>`;
     })
@@ -139,6 +161,11 @@ export function createFileMetadataSection(
   grid.innerHTML = renderFileMetadataRowsHtml(opts.entries);
   grid.addEventListener('click', (event) => {
     const target = event.target as HTMLElement | null;
+    const link = target?.closest?.('.sb-file-meta-link') as HTMLElement | null;
+    if (link?.dataset.openUrl) {
+      opts.onOpenUrl?.(link.dataset.openUrl);
+      return;
+    }
     const copyBtn = target?.closest?.('.sb-file-meta-copy-btn') as HTMLButtonElement | null;
     if (!copyBtn) return;
     const value = copyBtn.dataset.copyValue ?? '';

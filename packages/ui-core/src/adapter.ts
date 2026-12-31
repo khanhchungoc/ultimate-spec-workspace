@@ -2,7 +2,7 @@ import type { SpecPageSpot, SpecPageView } from '../../shared/src/specs.ts';
 import type {
   BootstrapData, CommentOrigin, ExternalChangeEvent, FileActivityEvent, FileMetadata, FileOp, FileOpResult,
   FileTreeNode, FindReferencesResult, GitCommitAndPushResult, GitDiscardResult, GitLogResult, GitSelectionLogResult,
-  GitSetupState, GitWorkingChange, OpenTabItem, ReviewSyncState, ReviewedScanResult, SendToChatOutcome,
+  GitSetupState, GitWorkingChange, OpenTabItem, RemoteFileLink, ReviewSyncState, ReviewedScanResult, SendToChatOutcome,
   SendToChatPayload, UndoHistorySnapshot, UndoHistoryWindow, UserSettings,
 } from '../../shared/src/adapterTypes.ts';
 import type {
@@ -108,6 +108,8 @@ export interface StorageAdapter {
   getAssetUrl?(relativePath: string, docRelativePath?: string): Promise<string>;
   getFileInfo?(relativePath: string, docRelativePath?: string): Promise<FileMetadata>;
   openExternal?(relativePath: string, docRelativePath?: string): Promise<void>;
+  /** null: no Git, no remote, a detached HEAD, or a host that is not known. */
+  getRemoteFileLink?(relativePath: string): Promise<RemoteFileLink | null>;
   saveFile(relativePath: string, content: string): Promise<void>;
   /**
    * '' means that no file is open. `headingSlug` and `line` say where to land when the host shows the

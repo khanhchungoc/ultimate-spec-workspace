@@ -125,7 +125,7 @@ export function parseGitStatusPorcelain(stdout: string, pathPrefix = ''): GitWor
   return out;
 }
 
-async function runGit(gitPath: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+export async function runGit(gitPath: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
     const { stdout, stderr } = await execFileAsync(gitPath, args, {
       cwd,

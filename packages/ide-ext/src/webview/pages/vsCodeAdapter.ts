@@ -337,6 +337,7 @@ export function createVsCodeAdapter({ vscode, showConfirmDialog }: VsCodeAdapter
     loadUndoWindow: (relativePath, opts) => call('loadUndoWindow', { relativePath, opts }),
     saveUndoWindow: (relativePath, window) => call('saveUndoWindow', { relativePath, window }),
     openExternalUrl: (url) => call('openExternalUrl', { url }),
+    getRemoteFileLink: (relativePath) => call('getRemoteFileLink', { relativePath }),
     clearAllLocalData: () => call('clearAllLocalData'),
     dirtyStateChanged: (state) => note('dirtyStateChanged', state),
     viewReady: () => note('viewReady', {}),

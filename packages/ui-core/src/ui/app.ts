@@ -22,6 +22,7 @@ import { attachAdapterTabsMenu } from './openTabsMenu.ts';
 import type {
   ExternalChangeEvent,
   FileMetadata,
+  RemoteFileLink,
   FileTreeNode,
   GitCommitInfo,
   StorageAdapter,
@@ -586,6 +587,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeFileMeta: FileMetadata | null = null;
   let activeFileMetaPath = '';
   let activeFileMetaState: FileMetaLoadState = 'idle';
+  let activeRemoteLink: RemoteFileLink | null = null;
   let activeFileMetaSeq = 0;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
   const collapsedHeadings = new Set<string>();
@@ -2147,6 +2149,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeFileMeta = null;
     activeFileMetaPath = '';
     activeFileMetaState = 'idle';
+    activeRemoteLink = null;
   }
 
   function updateRightPanelMetadata() {
@@ -2159,6 +2162,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       text: session.currentText,
       fileMeta: metaForActive,
       loadState: activeFileMetaState,
+      remoteLink: activeFileMetaPath === session.activePath ? activeRemoteLink : null,
     });
     const html = renderFileMetadataRowsHtml(entries);
     grids.forEach((grid) => {
@@ -2177,10 +2181,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (activeFileMetaPath !== relPath) {
       activeFileMeta = null;
+      activeRemoteLink = null;
       activeFileMetaPath = relPath;
     }
     activeFileMetaState = 'loading';
     updateRightPanelMetadata();
+    // Not awaited: Git is slower than the size and the date.
+    if (isMarkdownFile(relPath)) {
+      void adapter.getRemoteFileLink?.(relPath).then((link) => {
+        if (seq !== activeFileMetaSeq || relPath !== session.activePath) return;
+        activeRemoteLink = link;
+        updateRightPanelMetadata();
+      }, () => {});
+    }
     try {
       const info = await adapter.getFileInfo(relPath);
       if (seq !== activeFileMetaSeq || relPath !== session.activePath) return;
@@ -9652,8 +9665,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         text: session.currentText,
         fileMeta: metaForActive,
         loadState: activeFileMetaState,
+        remoteLink: activeFileMetaPath === session.activePath ? activeRemoteLink : null,
       }),
       open: panelMetaOpen,
+      onOpenUrl: (url) => void adapter.openExternalUrl?.(url),
       onToggle: (isOpen) => {
         panelMetaOpen = isOpen;
       },
