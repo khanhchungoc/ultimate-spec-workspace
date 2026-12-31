@@ -401,10 +401,11 @@ test('navbar hides undo/redo buttons and moves History + Settings submenu under 
   assert.match(css, /\.sb-settings-submenu/);
 });
 
-test('right panel scrollbar hides at rest and shows on hover', () => {
+test('right panel scrollbar keeps one width, so hover does not move the content', () => {
   const css = readAppCss();
-  assert.match(css, /\.sb-right-panel-pane\s*\{[\s\S]*scrollbar-width:\s*none;/);
-  assert.match(css, /\.sb-right-panel:hover \.sb-right-panel-pane[\s\S]*scrollbar-width:\s*thin;/);
+  assert.match(css, /\.sb-right-panel-pane\s*\{[^}]*scrollbar-width:\s*thin;/);
+  assert.doesNotMatch(css, /\.sb-right-panel-pane[^{}]*\{[^}]*scrollbar-width:\s*none;/);
+  assert.doesNotMatch(css, /\.sb-right-panel:(hover|focus-within) \.sb-right-panel-pane[^{}]*\{[^}]*width:/);
 });
 
 test('cross-block Delete arms non-text table/code targets and dirty restore preserves reviewInSync', () => {
