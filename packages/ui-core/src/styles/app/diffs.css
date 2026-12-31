@@ -137,6 +137,34 @@ tr.sb-diff-row-modified > :first-child {
   pointer-events: auto;
 }
 
+/* A list has Accept / Reject on each changed item, shown on hover or focus of that item. */
+.sb-diff-list li {
+  position: relative;
+}
+
+.sb-diff-item-actions {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: var(--sb-z-local);
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-2);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--sb-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+li:hover > .sb-diff-item-actions,
+li:focus-within > .sb-diff-item-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .sb-diff-header .sb-diff-badge {
   margin-left: var(--space-4);
 }

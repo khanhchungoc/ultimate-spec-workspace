@@ -15,6 +15,17 @@ import {
 } from '../markdown/frontmatter.ts';
 import { parseYamlFrontmatter } from '../markdown/renderer.ts';
 import { parseTableConfigComment } from '../markdown/tableCells.ts';
+import {
+  applyListRows,
+  expandListItems,
+  groupListSteps,
+  listItemBody,
+  sameListItem,
+  type ListApplyContext,
+  type ListGroup,
+  type ListRow,
+  type UnitStep,
+} from './listDiff.ts';
 
 export type DiffDisplayMode = 'sticky' | 'flash';
 
@@ -50,6 +61,8 @@ export interface BlockDiffEntry {
   wordTokens?: WordDiffToken[];
   tableDiff?: { headers: string[]; columns?: TableColumnDiff[]; rows: TableRowDiff[] };
   isDiagram?: boolean;
+  /** Lists only: one row for each item (with its sub-items); `modified` rows have word tokens. */
+  listRows?: Array<ListRow & { wordTokens?: WordDiffToken[] }>;
   /**
    * Removed blocks only: id of the current-document block it stood before, so the page can
    * show it where it used to be. Absent when it stood after the last remaining block.
@@ -57,10 +70,7 @@ export interface BlockDiffEntry {
   beforeNewBlockId?: string;
 }
 
-type AlignedStep =
-  | { kind: 'pair'; oldIdx: number; newIdx: number }
-  | { kind: 'removed'; oldIdx: number }
-  | { kind: 'added'; newIdx: number };
+type AlignedStep = UnitStep;
 
 function isDiagramBlock(block: SpecBlock | undefined): boolean {
   if (!block) return false;
@@ -531,6 +541,7 @@ function areTableConfigsEquivalentIgnoringWidths(a: SpecBlock, b: SpecBlock): bo
 function blockPairScore(a: SpecBlock, b: SpecBlock): number {
   if (a.type !== b.type) return -1;
   if (a.raw.trim() === b.raw.trim()) return 10;
+  if (a.type === 'list' && sameListItem(a.raw, b.raw)) return 9;
   if (areTableConfigsEquivalentIgnoringWidths(a, b)) return 10;
 
   if (a.type === 'table') {
@@ -568,7 +579,8 @@ function blockPairScore(a: SpecBlock, b: SpecBlock): number {
   if (a.type === 'thematicBreak') return 5;
   if (a.type === 'frontmatter') return 2 + 4 * wordSimilarity(a.value ?? '', b.value ?? '');
 
-  const sim = wordSimilarity(extractTextForWordDiff(a), extractTextForWordDiff(b));
+  const text = (x: SpecBlock) => (x.type === 'list' ? listItemBody(x.raw) : extractTextForWordDiff(x));
+  const sim = wordSimilarity(text(a), text(b));
   return sim >= 0.2 ? 0.5 + 4 * sim : -1;
 }
 
@@ -727,7 +739,6 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
   if (
     oldBlock.type === 'paragraph' ||
     oldBlock.type === 'heading' ||
-    oldBlock.type === 'list' ||
     oldBlock.type === 'blockquote' ||
     oldBlock.type === 'tagged' ||
     oldBlock.type === 'code'
@@ -739,28 +750,85 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
   return { id, status: 'modified', oldBlock, newBlock };
 }
 
+function listEntry(group: ListGroup): BlockDiffEntry {
+  const { oldBlock, newBlock } = group;
+  const rows = group.rows as NonNullable<BlockDiffEntry['listRows']>;
+  if (!newBlock) return { id: `diff-rem-${oldBlock!.id}`, status: 'removed', oldBlock, listRows: rows };
+  if (rows.every((r) => r.kind === 'added')) return { id: `diff-add-${newBlock.id}`, status: 'added', newBlock, listRows: rows };
+  return { id: `diff-mod-${oldBlock?.id ?? ''}-${newBlock.id}`, status: 'modified', oldBlock, newBlock, listRows: rows };
+}
+
 function analyzeSpecDiff(lastReviewedMd: string, currentMd: string) {
   const oldBlocks = parseSpecBlocks(lastReviewedMd);
   const newBlocks = parseSpecBlocks(currentMd);
-  const steps = alignBlocks(oldBlocks, newBlocks);
-  const entries: BlockDiffEntry[] = [];
-  const stepToEntryId = new Map<number, string>();
+  const old = expandListItems(oldBlocks);
+  const now = expandListItems(newBlocks);
+  const steps = alignBlocks(old.units, now.units);
+  const found: Array<{ entry: BlockDiffEntry; stepIdx: number; lastStepIdx: number }> = [];
 
   steps.forEach((step, stepIdx) => {
-    const entry = buildEntryFromStep(step, oldBlocks, newBlocks);
-    if (entry) {
-      if (entry.status === 'removed') {
-        const next = steps
-          .slice(stepIdx + 1)
-          .find((s): s is Exclude<AlignedStep, { kind: 'removed' }> => s.kind !== 'removed');
-        if (next) entry.beforeNewBlockId = newBlocks[next.newIdx]?.id;
-      }
-      entries.push(entry);
-      stepToEntryId.set(stepIdx, entry.id);
+    const unit = step.kind === 'removed' ? old.units[step.oldIdx] : now.units[step.newIdx];
+    if (unit.type === 'list') return;
+    const entry = buildEntryFromStep(step, old.units, now.units);
+    if (entry) found.push({ entry, stepIdx, lastStepIdx: stepIdx });
+  });
+  for (const group of groupListSteps(steps, old, now, computeWordDiff)) {
+    found.push({ entry: listEntry(group), stepIdx: group.stepIdx, lastStepIdx: group.lastStepIdx });
+  }
+  found.sort((a, b) => a.stepIdx - b.stepIdx);
+
+  const stepToEntryId = new Map<number, string>();
+  const entries = found.map(({ entry, stepIdx, lastStepIdx }) => {
+    if (entry.status === 'removed') {
+      const next = steps
+        .slice(lastStepIdx + 1)
+        .find((s): s is Exclude<AlignedStep, { kind: 'removed' }> => s.kind !== 'removed');
+      if (next) entry.beforeNewBlockId = now.owners[next.newIdx]?.id;
     }
+    stepToEntryId.set(stepIdx, entry.id);
+    return entry;
   });
 
-  return { oldBlocks, newBlocks, steps, entries, stepToEntryId };
+  return { oldBlocks, newBlocks, old, now, steps, entries, stepToEntryId };
+}
+
+/** Writes list rows into the reviewed copy (`accept`) or the current document (`reject`). */
+function applyListDiff(
+  analysis: ReturnType<typeof analyzeSpecDiff>,
+  targetMd: string,
+  rows: ListRow[],
+  mode: 'accept' | 'reject'
+): string {
+  const { steps, old, now } = analysis;
+  const insertApart: ListApplyContext['insertApart'] = (md, raw, stepIdx) => {
+    const side = mode === 'accept' ? 'old' : 'new';
+    const { prev, next } = findInsertionAnchors(steps, stepIdx, side, old.units, now.units);
+    // Right after another list, Markdown would join the two: go before the next block if it can.
+    const after = prev?.type === 'list' && next && next.type !== 'list' ? undefined : prev;
+    return insertBlockRelative(md, after, next, raw);
+  };
+  return applyListRows(targetMd, rows, mode, { steps, old, now, insertApart });
+}
+
+function mutateListItem(
+  lastReviewedMd: string,
+  currentMd: string,
+  entryId: string,
+  rowIndex: number,
+  mode: 'accept' | 'reject'
+): string {
+  const analysis = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const targetMd = mode === 'accept' ? lastReviewedMd : currentMd;
+  const row = analysis.entries.find((e) => e.id === entryId)?.listRows?.find((r) => r.rowIndex === rowIndex);
+  return row && row.kind !== 'unchanged' ? applyListDiff(analysis, targetMd, [row], mode) : targetMd;
+}
+
+export function acceptListItemDiff(lastReviewedMd: string, currentMd: string, entryId: string, rowIndex: number): string {
+  return mutateListItem(lastReviewedMd, currentMd, entryId, rowIndex, 'accept');
+}
+
+export function rejectListItemDiff(lastReviewedMd: string, currentMd: string, entryId: string, rowIndex: number): string {
+  return mutateListItem(lastReviewedMd, currentMd, entryId, rowIndex, 'reject');
 }
 
 export function computeSpecDiff(lastReviewedMd: string, currentMd: string): BlockDiffEntry[] {
@@ -844,9 +912,11 @@ function insertBlockRelative(
 }
 
 export function acceptBlockDiff(lastReviewedMd: string, currentMd: string, entryId: string): string {
-  const { oldBlocks, newBlocks, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const analysis = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const { old, now, steps, entries, stepToEntryId } = analysis;
   const entry = entries.find((e) => e.id === entryId);
   if (!entry) return lastReviewedMd;
+  if (entry.listRows) return applyListDiff(analysis, lastReviewedMd, entry.listRows, 'accept');
 
   if (entry.status === 'modified' && entry.oldBlock && entry.newBlock) {
     return spliceBlockLines(lastReviewedMd, entry.oldBlock.startLine, entry.oldBlock.endLine, entry.newBlock.raw);
@@ -862,16 +932,18 @@ export function acceptBlockDiff(lastReviewedMd: string, currentMd: string, entry
         break;
       }
     }
-    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, 'old', oldBlocks, newBlocks);
+    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, 'old', old.units, now.units);
     return insertBlockRelative(lastReviewedMd, prev, next, entry.newBlock.raw);
   }
   return lastReviewedMd;
 }
 
 export function rejectBlockDiff(lastReviewedMd: string, currentMd: string, entryId: string): string {
-  const { oldBlocks, newBlocks, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const analysis = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const { old, now, steps, entries, stepToEntryId } = analysis;
   const entry = entries.find((e) => e.id === entryId);
   if (!entry) return currentMd;
+  if (entry.listRows) return applyListDiff(analysis, currentMd, entry.listRows, 'reject');
 
   if (entry.status === 'modified' && entry.oldBlock && entry.newBlock) {
     return spliceBlockLines(currentMd, entry.newBlock.startLine, entry.newBlock.endLine, entry.oldBlock.raw);
@@ -887,7 +959,7 @@ export function rejectBlockDiff(lastReviewedMd: string, currentMd: string, entry
         break;
       }
     }
-    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, 'new', oldBlocks, newBlocks);
+    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, 'new', old.units, now.units);
     return insertBlockRelative(currentMd, prev, next, entry.oldBlock.raw);
   }
   return currentMd;
@@ -1016,7 +1088,7 @@ function mutateTableRow(
   rowIndex: number,
   mode: 'accept' | 'reject'
 ): string {
-  const { oldBlocks, newBlocks, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const { old, now, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
   const entry = entries.find((e) => e.id === entryId);
   const targetMd = mode === 'accept' ? lastReviewedMd : currentMd;
   if (!entry || !entry.tableDiff) return targetMd;
@@ -1049,7 +1121,7 @@ function mutateTableRow(
       }
     }
     const side = mode === 'accept' ? 'old' : 'new';
-    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, side, oldBlocks, newBlocks);
+    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, side, old.units, now.units);
     return insertBlockRelative(targetMd, prev, next, tableMd);
   }
 
