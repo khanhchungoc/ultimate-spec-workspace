@@ -65,6 +65,10 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
 }
 
+.sb-right-panel:focus-within .sb-right-panel-pane {
+  --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
+}
+
 @media (prefers-contrast: more) {
   html,
   body,

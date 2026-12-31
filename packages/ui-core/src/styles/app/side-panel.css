@@ -145,29 +145,13 @@
   gap: var(--space-12);
   /* One scrollbar per pane; only the Outline list scrolls on its own. */
   overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.sb-right-panel:hover .sb-right-panel-pane,
-.sb-right-panel:focus-within .sb-right-panel-pane {
+  /* Always thin: a width that changes on hover moves the content. base.css shows the thumb. */
   scrollbar-width: thin;
-  scrollbar-color: var(--sb-border) transparent;
 }
 
 @supports not (scrollbar-color: auto) {
   .sb-right-panel-pane {
     scrollbar-width: auto;
-  }
-
-  .sb-right-panel-pane::-webkit-scrollbar {
-    width: 0;
-    height: 0;
-  }
-
-  .sb-right-panel:hover .sb-right-panel-pane::-webkit-scrollbar,
-  .sb-right-panel:focus-within .sb-right-panel-pane::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
   }
 }
 
